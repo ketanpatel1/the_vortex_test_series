@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>CCE 2 Test Series</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="CCE 2 Test Series home">
+        <span class="brand-mark">CCE</span>
+        <span><strong>CCE 2</strong><small>TEST SERIES</small></span>
+      </a>
+      <span class="header-note">Responsive practice portal</span>
+    </div>
+  </header>
+
+  <main class="home-wrap">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">GSSSB · COMBINED COMPETITIVE EXAMINATION</p>
+        <h1>Your CCE practice, paper by paper.</h1>
+        <p class="hero-description">Choose a shift, attempt the full 150-question paper, and review your answers when you submit.</p>
+      </div>
+      <div class="hero-tag">2026<br><span>QUESTION PAPERS</span></div>
+    </section>
+
+    <section class="stats-grid" aria-label="Test series overview">
+      <article class="stat-card"><span class="stat-number">{{ paper_count }}</span><span class="stat-label">Full papers</span></article>
+      <article class="stat-card"><span class="stat-number">{{ '{:,}'.format(question_count) }}</span><span class="stat-label">Questions</span></article>
+      <article class="stat-card"><span class="stat-number">5</span><span class="stat-label">Sections</span></article>
+      <article class="stat-card"><span class="stat-number">120</span><span class="stat-label">Minutes per paper</span></article>
+    </section>
+
+    <section class="section-overview">
+      <div>
+        <p class="eyebrow">PAPER STRUCTURE</p>
+        <h2>Five sections in every paper</h2>
+      </div>
+      <div class="section-pills">
+        {% for section in sections %}<span class="section-pill">{{ section }}</span>{% endfor %}
+      </div>
+    </section>
+
+    <section class="papers-section">
+      <div class="papers-heading">
+        <div>
+          <p class="eyebrow">SELECT A SHIFT</p>
+          <h2>Available test papers</h2>
+        </div>
+        <label class="search-wrap"><span class="sr-only">Search papers</span><input id="paperSearch" type="search" placeholder="Search date or shift…"></label>
+      </div>
+
+      <div class="papers-grid" id="papersGrid">
+        {% for paper in papers %}
+        <article class="paper-card" data-search="{{ paper.title|lower }} {{ paper.date|lower }} {{ paper.time|lower }}">
+          <div class="paper-card-top">
+            <span class="paper-id">PAPER {{ '%02d'|format(paper.id) }}</span>
+            <span class="paper-duration">{{ paper.duration_minutes }} min</span>
+          </div>
+          <h3>{{ paper.date }}</h3>
+          <p class="paper-slot">{{ paper.time }}</p>
+          <div class="paper-meta">
+            <span><strong>{{ paper.question_count }}</strong> questions</span>
+            <span>PDF pages {{ paper.source_pages[0] }}–{{ paper.source_pages[1] }}</span>
+          </div>
+          <a class="primary-link" href="{{ url_for('test_page', paper_id=paper.id) }}">Open paper <span aria-hidden="true">→</span></a>
+        </article>
+        {% endfor %}
+      </div>
+      <p id="noPapers" class="empty-search" hidden>No papers match that search.</p>
+    </section>
+
+    <section class="notice-row">
+      <span class="notice-icon">i</span>
+      <p><strong>Practice scoring:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} for a wrong answer. This is a default practice setting, not a claim about the official marking scheme. The answer key follows the green-marked choices in the supplied PDF.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">Built from the uploaded GSSSB CBRT Adv 378 CCE 2026 PDF · Runs locally from your computer</footer>
+  <script>
+    const searchBox = document.getElementById('paperSearch');
+    const cards = [...document.querySelectorAll('.paper-card')];
+    const noPapers = document.getElementById('noPapers');
+    searchBox.addEventListener('input', () => {
+      const term = searchBox.value.trim().toLowerCase();
+      let visible = 0;
+      cards.forEach(card => {
+        const show = card.dataset.search.includes(term);
+        card.hidden = !show;
+        if (show) visible++;
+      });
+      noPapers.hidden = visible !== 0;
+    });
+  </script>
+</body>
+</html>

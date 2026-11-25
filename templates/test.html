@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>{{ paper.title }} · CCE 2 Test Series</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="test-page">
+  <header class="test-header">
+    <div class="test-header-inner">
+      <a href="/" class="back-link">← <span>All papers</span></a>
+      <div class="test-title-block">
+        <strong>{{ paper.title }}</strong>
+        <small>{{ paper.date }} · {{ paper.time }}</small>
+      </div>
+      <div class="timer-box" id="timerBox">
+        <span class="timer-label">TIME LEFT</span>
+        <strong id="timer">02:00:00</strong>
+      </div>
+    </div>
+  </header>
+
+  <main class="test-layout" id="testLayout">
+    <section class="test-main">
+      <div class="test-summary-bar">
+        <div><span class="summary-label">QUESTION</span><strong id="questionCounter">1 / 150</strong></div>
+        <div><span class="summary-label">SECTION</span><strong id="sectionName">English</strong></div>
+        <div><span class="summary-label">ANSWERED</span><strong id="answeredCount">0 / 150</strong></div>
+      </div>
+
+      <article class="question-card" id="questionCard" aria-live="polite">
+        <div class="question-card-head">
+          <div><span class="question-number" id="questionNumber">Question 1</span><span class="question-section" id="questionSection">English</span></div>
+          <span class="source-page" id="sourcePage">PDF page 1</span>
+        </div>
+        <div class="question-text" id="questionText">Loading question…</div>
+        <div class="question-media" id="questionMedia"></div>
+        <div class="options-list" id="optionsList"></div>
+      </article>
+
+      <div class="question-actions">
+        <button class="button button-outline" id="previousBtn" type="button">← Previous</button>
+        <div class="middle-actions">
+          <button class="button button-soft" id="clearBtn" type="button">Clear response</button>
+          <button class="button button-review" id="markBtn" type="button">☆ Mark for review</button>
+        </div>
+        <button class="button button-primary" id="nextBtn" type="button">Save &amp; Next →</button>
+      </div>
+      <div class="mobile-submit-row"><button class="button button-danger" id="mobileSubmitBtn" type="button">Submit test</button></div>
+    </section>
+
+    <aside class="test-sidebar">
+      <div class="sidebar-card">
+        <div class="sidebar-heading">
+          <div><span class="eyebrow">YOUR PROGRESS</span><h2>Question palette</h2></div>
+          <button class="icon-button" id="restartBtn" type="button" title="Clear this attempt and restart" aria-label="Restart paper">↻</button>
+        </div>
+        <div class="legend-grid">
+          <span><i class="legend-dot dot-answered"></i> Answered</span>
+          <span><i class="legend-dot dot-review"></i> Review</span>
+          <span><i class="legend-dot dot-current"></i> Current</span>
+          <span><i class="legend-dot dot-empty"></i> Not answered</span>
+        </div>
+        <label class="filter-label" for="sectionFilter">Show question numbers</label>
+        <select id="sectionFilter" class="section-filter"><option value="all">All sections</option></select>
+        <div class="question-palette" id="questionPalette" aria-label="Question navigation"></div>
+        <div class="sidebar-progress"><div class="progress-track"><span id="progressFill"></span></div><small id="progressText">0% answered</small></div>
+        <button class="button button-danger submit-wide" id="submitBtn" type="button">Submit test</button>
+      </div>
+      <div class="sidebar-note"><strong>Tip</strong><p>Your selected answers and timer are saved in this browser. You can refresh the page and continue your attempt.</p></div>
+    </aside>
+  </main>
+
+  <main class="result-layout" id="resultLayout" hidden>
+    <section class="result-hero">
+      <span class="eyebrow">TEST SUBMITTED</span>
+      <h1>Paper completed</h1>
+      <p id="resultSubtitle">Your practice result is ready.</p>
+    </section>
+    <section class="result-stats" id="resultStats"></section>
+    <section class="review-section">
+      <div class="review-heading">
+        <div><span class="eyebrow">ANSWER REVIEW</span><h2>Review your responses</h2></div>
+        <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option></select></label>
+      </div>
+      <div id="reviewList" class="review-list"></div>
+    </section>
+    <div class="result-actions"><a class="button button-outline" href="/">Back to all papers</a><button class="button button-primary" id="retakeBtn" type="button">Retake this paper</button></div>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+    window.CCE_PAPER_ID = {{ paper.id }};
+    window.CCE_PAPER_TITLE = {{ paper.title|tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='js/test.js') }}"></script>
+</body>
+</html>

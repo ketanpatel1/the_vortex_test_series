@@ -1,0 +1,9 @@
+[project]
+name = "cce2-test-series"
+version = "0.1.0"
+description = "Local Flask practice test portal for GSSSB CCE 2026 papers"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.0,<4.0",
+]
