@@ -1,15 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/index.py": {
-      "includeFiles": "{app.py,db.py,templates/**,static/**,data/*.json}"
+    "app.py": {
+      "includeFiles": "{db.py,templates/**,data/*.json}",
+      "excludeFiles": "{tests/**,migrate_sqlite_to_mongo.py,data/vortex.db,data/.secret_key}"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
-  ]
+  }
 }
-

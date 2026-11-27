@@ -154,7 +154,7 @@ def _shift_colors(avg_marks: float) -> tuple[str, str]:
     return "#86efac", "#14243b"
 
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.secret_key = _load_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
