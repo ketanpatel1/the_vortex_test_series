@@ -452,17 +452,11 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
   .admin-search-row{flex-direction:column;align-items:stretch}
 }
 
-/* Auth tabs & OTP verification UI */
+/* Auth tabs UI */
 .auth-mode-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px;background:#f1f5f9;padding:5px;border-radius:12px}
 .auth-mode-tab{border:0;background:transparent;color:#475569;padding:9px 10px;border-radius:9px;font-size:12px;font-weight:800;cursor:pointer;transition:all .15s}
 .auth-mode-tab.is-active{background:#fff;color:#1d4ed8;box-shadow:0 2px 8px rgba(15,23,42,.08)}
 .auth-info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:11px 14px;border-radius:10px;font-size:13px;font-weight:600;margin-bottom:14px}
-.otp-summary-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#334155;display:grid;gap:4px}
-.otp-demo-badge{margin-top:6px;padding:8px 10px;border-radius:8px;background:#dcfce7;border:1px solid #86efac;color:#166534;font-size:13px}
-.otp-code-input{letter-spacing:.28em;font-weight:800;font-size:18px;text-align:center}
-.otp-secondary-actions{display:flex;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}
-.otp-secondary-actions form{flex:1}
-.otp-secondary-actions .button{width:100%}
 
 /* Print Response Sheet Header & @media print */
 .print-candidate-header{display:none}

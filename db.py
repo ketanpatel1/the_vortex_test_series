@@ -1,127 +1,225 @@
 from __future__ import annotations
 
-import json
-import sqlite3
-from contextlib import contextmanager
+import logging
+import os
 from datetime import datetime, timezone
-from pathlib import Path
+from typing import Any
+
+from pymongo import ASCENDING, MongoClient, ReturnDocument
+from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
 
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "data" / "vortex.db"
+logger = logging.getLogger(__name__)
+
+DEFAULT_MONGODB_URI = "mongodb://localhost:27017"
+DEFAULT_MONGODB_DB = "vortex_test_series"
+DEFAULT_TIMEOUT_MS = 5000
+
+_client: MongoClient | None = None
+_db_name_override: str | None = None
+
+
+class DatabaseError(Exception):
+    """Base exception for all database layer failures."""
+
+
+class DuplicateUserError(DatabaseError):
+    """Raised when a user with the same username or email already exists."""
+
+
+class ValidationError(DatabaseError):
+    """Raised when an invalid value is passed to a database operation."""
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-@contextmanager
-def get_conn():
-    """Yield a SQLite connection with row_factory enabled and foreign keys on."""
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+def _get_mongodb_uri() -> str:
+    return (
+        os.environ.get("VORTEX_MONGODB_URI")
+        or os.environ.get("MONGODB_URI")
+        or DEFAULT_MONGODB_URI
+    )
+
+
+def _get_mongodb_db_name() -> str:
+    if _db_name_override:
+        return _db_name_override
+    return (
+        os.environ.get("VORTEX_MONGODB_DB")
+        or os.environ.get("MONGODB_DB")
+        or DEFAULT_MONGODB_DB
+    )
+
+
+def _get_timeout_ms() -> int:
+    raw = os.environ.get("VORTEX_MONGODB_TIMEOUT_MS", str(DEFAULT_TIMEOUT_MS))
     try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+        return max(500, int(raw))
+    except ValueError:
+        return DEFAULT_TIMEOUT_MS
+
+
+def get_client() -> MongoClient:
+    """Return the shared MongoClient instance, creating it lazily if needed."""
+    global _client
+    if _client is None:
+        uri = _get_mongodb_uri()
+        timeout_ms = _get_timeout_ms()
+        _client = MongoClient(
+            uri,
+            serverSelectionTimeoutMS=timeout_ms,
+            connectTimeoutMS=timeout_ms,
+        )
+    return _client
+
+
+def set_client(client: MongoClient | None, db_name: str | None = None) -> None:
+    """Override the MongoClient and optional database name (primarily for tests)."""
+    global _client, _db_name_override
+    _client = client
+    _db_name_override = db_name
+
+
+def reset_client() -> None:
+    """Close and clear the cached MongoClient instance."""
+    global _client, _db_name_override
+    if _client is not None:
+        _client.close()
+    _client = None
+    _db_name_override = None
+
+
+def get_db() -> Database:
+    """Return the configured MongoDB database handle."""
+    return get_client()[_get_mongodb_db_name()]
+
+
+def ping_db() -> bool:
+    """Check whether MongoDB is reachable and responding to ping."""
+    try:
+        get_client().admin.command("ping")
+        return True
+    except PyMongoError as exc:
+        logger.warning("mongodb_ping_failed: %s", exc)
+        return False
+
+
+def _next_seq(database: Database, counter_name: str) -> int:
+    """Atomically increment and return the next integer sequence ID for a collection."""
+    doc = database["counters"].find_one_and_update(
+        {"_id": counter_name},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    return int(doc["seq"])
+
+
+def _ensure_indexes(database: Database) -> None:
+    """Create required unique and query indexes across all collections."""
+    users = database["users"]
+    users.create_index([("id", ASCENDING)], unique=True)
+    users.create_index([("username_lower", ASCENDING)], unique=True)
+    users.create_index([("email", ASCENDING)], unique=True)
+
+    attempts = database["attempts"]
+    attempts.create_index([("id", ASCENDING)], unique=True)
+    attempts.create_index(
+        [("user_id", ASCENDING), ("paper_id", ASCENDING)], unique=True
+    )
+    attempts.create_index([("user_id", ASCENDING)])
+
+    reports = database["reports"]
+    reports.create_index([("id", ASCENDING)], unique=True)
+    reports.create_index([("status", ASCENDING), ("id", ASCENDING)])
+
+
+def _seed_default_admin(database: Database) -> None:
+    """Seed the default administrator account if no admin exists yet."""
+    users = database["users"]
+    if users.find_one({"role": "admin"}, {"_id": 1}) is not None:
+        return
+    admin_password = os.environ.get("VORTEX_DEFAULT_ADMIN_PASSWORD", "admin123")
+    admin_id = _next_seq(database, "users")
+    try:
+        users.insert_one(
+            {
+                "id": admin_id,
+                "full_name": "Administrator",
+                "username": "admin",
+                "username_lower": "admin",
+                "email": "admin@vortex.local",
+                "phone": "",
+                "password_hash": generate_password_hash(admin_password),
+                "role": "admin",
+                "created_at": _utc_now(),
+            }
+        )
+        logger.info("default_admin_seeded", extra={"user_id": admin_id})
+    except DuplicateKeyError:
+        logger.debug("default_admin_already_exists")
 
 
 def init_db() -> None:
-    """Create SQLite tables if missing and seed a default admin account."""
-    with get_conn() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                full_name TEXT NOT NULL,
-                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                phone TEXT NOT NULL DEFAULT '',
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('admin', 'user')) DEFAULT 'user',
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS attempts (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                paper_id INTEGER NOT NULL,
-                started INTEGER NOT NULL DEFAULT 1,
-                submitted INTEGER NOT NULL DEFAULT 0,
-                score REAL,
-                max_score REAL,
-                correct_count INTEGER,
-                wrong_count INTEGER,
-                unanswered_count INTEGER,
-                answers_json TEXT NOT NULL DEFAULT '{}',
-                marked_json TEXT NOT NULL DEFAULT '[]',
-                result_json TEXT,
-                started_at TEXT NOT NULL,
-                submitted_at TEXT,
-                UNIQUE(user_id, paper_id)
-            );
-
-            CREATE TABLE IF NOT EXISTS reports (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-                username TEXT NOT NULL DEFAULT 'anonymous',
-                paper_id INTEGER NOT NULL,
-                display_num INTEGER NOT NULL,
-                paper_title TEXT NOT NULL,
-                question_number INTEGER NOT NULL,
-                issue_type TEXT NOT NULL,
-                note TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL CHECK(status IN ('open', 'resolved')) DEFAULT 'open',
-                reported_at TEXT NOT NULL
-            );
-            """
-        )
-
-        user_cols = {
-            row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()
-        }
-        if "phone" not in user_cols:
-            conn.execute(
-                "ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT ''"
-            )
-
-        existing_admin = conn.execute(
-            "SELECT id FROM users WHERE role = 'admin' LIMIT 1"
-        ).fetchone()
-        if existing_admin is None:
-            conn.execute(
-                """
-                INSERT INTO users (full_name, username, email, phone, password_hash, role, created_at)
-                VALUES (?, ?, ?, ?, ?, 'admin', ?)
-                """,
-                (
-                    "Administrator",
-                    "admin",
-                    "admin@vortex.local",
-                    "",
-                    generate_password_hash("admin123"),
-                    _utc_now(),
-                ),
-            )
+    """Initialize MongoDB collections, indexes, and the default admin account."""
+    try:
+        database = get_db()
+        _ensure_indexes(database)
+        _seed_default_admin(database)
+    except PyMongoError as exc:
+        logger.error("mongodb_init_failed: %s", exc, exc_info=True)
+        raise DatabaseError("Failed to initialize MongoDB database") from exc
 
 
-def _row_to_user(row: sqlite3.Row | None) -> dict | None:
-    if row is None:
+def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
         return None
     return {
-        "id": row["id"],
-        "full_name": row["full_name"],
-        "username": row["username"],
-        "email": row["email"],
-        "phone": row["phone"] if "phone" in row.keys() else "",
-        "role": row["role"],
-        "created_at": row["created_at"],
+        "id": int(doc["id"]),
+        "full_name": doc["full_name"],
+        "username": doc["username"],
+        "email": doc["email"],
+        "phone": doc.get("phone", ""),
+        "role": doc["role"],
+        "created_at": doc["created_at"],
+    }
+
+
+def _doc_to_attempt(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    return {
+        "id": int(doc["id"]),
+        "user_id": int(doc["user_id"]),
+        "paper_id": int(doc["paper_id"]),
+        "started": bool(doc.get("started", True)),
+        "submitted": bool(doc.get("submitted", False)),
+        "score": doc.get("score"),
+        "max_score": doc.get("max_score"),
+        "answers": doc.get("answers") or {},
+        "marked": doc.get("marked") or [],
+        "result": doc.get("result"),
+        "started_at": doc.get("started_at"),
+        "submitted_at": doc.get("submitted_at"),
+    }
+
+
+def _doc_to_report(doc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(doc["id"]),
+        "user_id": int(doc["user_id"]) if doc.get("user_id") is not None else None,
+        "username": doc.get("username", "anonymous"),
+        "paper_id": int(doc["paper_id"]),
+        "display_num": int(doc["display_num"]),
+        "paper_title": doc["paper_title"],
+        "question_number": int(doc["question_number"]),
+        "issue_type": doc["issue_type"],
+        "note": doc.get("note", ""),
+        "status": doc.get("status", "open"),
+        "reported_at": doc["reported_at"],
     }
 
 
@@ -132,68 +230,73 @@ def create_user(
     password: str,
     role: str = "user",
     phone: str = "",
-) -> dict:
+) -> dict[str, Any]:
+    """Create a new user document and return its public dictionary."""
     if role not in ("admin", "user"):
-        raise ValueError("Invalid role")
-    with get_conn() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO users (full_name, username, email, phone, password_hash, role, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                full_name.strip(),
-                username.strip(),
-                email.strip().lower(),
-                phone.strip(),
-                generate_password_hash(password),
-                role,
-                _utc_now(),
-            ),
-        )
-        row = conn.execute(
-            "SELECT * FROM users WHERE id = ?", (cur.lastrowid,)
-        ).fetchone()
-        return _row_to_user(row)  # type: ignore[return-value]
+        raise ValidationError("Invalid role")
+
+    database = get_db()
+    clean_username = username.strip()
+    clean_email = email.strip().lower()
+    user_id = _next_seq(database, "users")
+    doc = {
+        "id": user_id,
+        "full_name": full_name.strip(),
+        "username": clean_username,
+        "username_lower": clean_username.lower(),
+        "email": clean_email,
+        "phone": phone.strip(),
+        "password_hash": generate_password_hash(password),
+        "role": role,
+        "created_at": _utc_now(),
+    }
+    try:
+        database["users"].insert_one(doc)
+    except DuplicateKeyError as exc:
+        raise DuplicateUserError("Username or email already exists") from exc
+    return _doc_to_user(doc)  # type: ignore[return-value]
 
 
-def get_user_by_username_or_email(username: str, email: str) -> dict | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1",
-            (username.strip(), email.strip().lower()),
-        ).fetchone()
-    return _row_to_user(row)
+def get_user_by_username_or_email(username: str, email: str) -> dict[str, Any] | None:
+    """Find a user matching either username or email (case-insensitive)."""
+    database = get_db()
+    clean_username = username.strip().lower()
+    clean_email = email.strip().lower()
+    doc = database["users"].find_one(
+        {"$or": [{"username_lower": clean_username}, {"email": clean_email}]}
+    )
+    return _doc_to_user(doc)
 
 
-def authenticate_user(identifier: str, password: str) -> dict | None:
-    ident = identifier.strip()
+def authenticate_user(identifier: str, password: str) -> dict[str, Any] | None:
+    """Verify credentials by username or email and return the user dict if valid."""
+    ident = identifier.strip().lower()
     if not ident or not password:
         return None
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1",
-            (ident, ident),
-        ).fetchone()
-    if row is None or not check_password_hash(row["password_hash"], password):
+    database = get_db()
+    doc = database["users"].find_one(
+        {"$or": [{"username_lower": ident}, {"email": ident}]}
+    )
+    if doc is None or not check_password_hash(doc["password_hash"], password):
         return None
-    return _row_to_user(row)
+    return _doc_to_user(doc)
 
 
-def get_user_by_id(user_id: int) -> dict | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM users WHERE id = ?", (user_id,)
-        ).fetchone()
-    return _row_to_user(row)
+def get_user_by_id(user_id: int) -> dict[str, Any] | None:
+    """Fetch a single user by their integer ID."""
+    database = get_db()
+    doc = database["users"].find_one({"id": int(user_id)})
+    return _doc_to_user(doc)
 
 
-def list_users() -> list[dict]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM users ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, id ASC"
-        ).fetchall()
-    return [_row_to_user(r) for r in rows if r is not None]
+def list_users() -> list[dict[str, Any]]:
+    """Return all users ordered with admins first, then by ascending ID."""
+    database = get_db()
+    docs = list(database["users"].find({}))
+    users = [_doc_to_user(d) for d in docs]
+    clean_users = [u for u in users if u is not None]
+    clean_users.sort(key=lambda u: (0 if u["role"] == "admin" else 1, u["id"]))
+    return clean_users
 
 
 def update_user(
@@ -204,191 +307,216 @@ def update_user(
     role: str,
     new_password: str | None = None,
     phone: str | None = None,
-) -> dict | None:
+) -> dict[str, Any] | None:
+    """Update an existing user's profile, role, and optional password."""
     if role not in ("admin", "user"):
-        raise ValueError("Invalid role")
-    with get_conn() as conn:
-        existing = conn.execute("SELECT phone FROM users WHERE id = ?", (user_id,)).fetchone()
-        if existing is None:
-            return None
-        phone_val = existing["phone"] if phone is None else phone.strip()
-        if new_password:
-            conn.execute(
-                """
-                UPDATE users
-                SET full_name = ?, username = ?, email = ?, phone = ?, role = ?, password_hash = ?
-                WHERE id = ?
-                """,
-                (
-                    full_name.strip(),
-                    username.strip(),
-                    email.strip().lower(),
-                    phone_val,
-                    role,
-                    generate_password_hash(new_password),
-                    user_id,
-                ),
-            )
-        else:
-            conn.execute(
-                """
-                UPDATE users
-                SET full_name = ?, username = ?, email = ?, phone = ?, role = ?
-                WHERE id = ?
-                """,
-                (
-                    full_name.strip(),
-                    username.strip(),
-                    email.strip().lower(),
-                    phone_val,
-                    role,
-                    user_id,
-                ),
-            )
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    return _row_to_user(row)
+        raise ValidationError("Invalid role")
+
+    database = get_db()
+    users = database["users"]
+    existing = users.find_one({"id": int(user_id)})
+    if existing is None:
+        return None
+
+    clean_username = username.strip()
+    phone_val = existing.get("phone", "") if phone is None else phone.strip()
+    updates: dict[str, Any] = {
+        "full_name": full_name.strip(),
+        "username": clean_username,
+        "username_lower": clean_username.lower(),
+        "email": email.strip().lower(),
+        "phone": phone_val,
+        "role": role,
+    }
+    if new_password:
+        updates["password_hash"] = generate_password_hash(new_password)
+
+    try:
+        updated = users.find_one_and_update(
+            {"id": int(user_id)},
+            {"$set": updates},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError as exc:
+        raise DuplicateUserError("Username or email already exists") from exc
+    return _doc_to_user(updated)
 
 
 def delete_user(user_id: int) -> bool:
-    with get_conn() as conn:
-        cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        return cur.rowcount > 0
+    """Delete a user, cascade-delete their attempts, and anonymize their reports."""
+    database = get_db()
+    uid = int(user_id)
+    res = database["users"].delete_one({"id": uid})
+    if res.deleted_count == 0:
+        return False
+    database["attempts"].delete_many({"user_id": uid})
+    database["reports"].update_many({"user_id": uid}, {"$set": {"user_id": None}})
+    return True
 
 
-def get_attempt(user_id: int, paper_id: int) -> dict | None:
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM attempts WHERE user_id = ? AND paper_id = ?",
-            (user_id, paper_id),
-        ).fetchone()
-    if row is None:
-        return None
-    return {
-        "id": row["id"],
-        "user_id": row["user_id"],
-        "paper_id": row["paper_id"],
-        "started": bool(row["started"]),
-        "submitted": bool(row["submitted"]),
-        "score": row["score"],
-        "max_score": row["max_score"],
-        "answers": json.loads(row["answers_json"] or "{}"),
-        "marked": json.loads(row["marked_json"] or "[]"),
-        "result": json.loads(row["result_json"]) if row["result_json"] else None,
-        "started_at": row["started_at"],
-        "submitted_at": row["submitted_at"],
-    }
+def get_attempt(user_id: int, paper_id: int) -> dict[str, Any] | None:
+    """Fetch a user's attempt for a specific paper, if one exists."""
+    database = get_db()
+    doc = database["attempts"].find_one(
+        {"user_id": int(user_id), "paper_id": int(paper_id)}
+    )
+    return _doc_to_attempt(doc)
 
 
 def mark_attempt_started(user_id: int, paper_id: int) -> None:
-    with get_conn() as conn:
-        existing = conn.execute(
-            "SELECT id FROM attempts WHERE user_id = ? AND paper_id = ?",
-            (user_id, paper_id),
-        ).fetchone()
-        if existing is None:
-            conn.execute(
-                """
-                INSERT INTO attempts (user_id, paper_id, started, submitted, started_at)
-                VALUES (?, ?, 1, 0, ?)
-                """,
-                (user_id, paper_id, _utc_now()),
-            )
+    """Record that a user has started a paper if no attempt exists yet."""
+    database = get_db()
+    uid = int(user_id)
+    pid = int(paper_id)
+    attempts = database["attempts"]
+    if attempts.find_one({"user_id": uid, "paper_id": pid}, {"_id": 1}) is not None:
+        return
+
+    attempt_id = _next_seq(database, "attempts")
+    try:
+        attempts.insert_one(
+            {
+                "id": attempt_id,
+                "user_id": uid,
+                "paper_id": pid,
+                "started": True,
+                "submitted": False,
+                "score": None,
+                "max_score": None,
+                "correct_count": None,
+                "wrong_count": None,
+                "unanswered_count": None,
+                "answers": {},
+                "marked": [],
+                "result": None,
+                "started_at": _utc_now(),
+                "submitted_at": None,
+            }
+        )
+    except DuplicateKeyError:
+        logger.debug("attempt_already_started", extra={"user_id": uid, "paper_id": pid})
 
 
 def save_attempt_submission(
     user_id: int,
     paper_id: int,
-    answers: dict,
-    marked: list,
-    result_data: dict,
+    answers: dict[str, Any],
+    marked: list[Any],
+    result_data: dict[str, Any],
 ) -> None:
+    """Insert or update a submitted attempt with scores, answers, and result payload."""
+    database = get_db()
+    uid = int(user_id)
+    pid = int(paper_id)
     now = _utc_now()
-    with get_conn() as conn:
-        conn.execute(
-            """
-            INSERT INTO attempts (
-                user_id, paper_id, started, submitted,
-                score, max_score, correct_count, wrong_count, unanswered_count,
-                answers_json, marked_json, result_json, started_at, submitted_at
-            )
-            VALUES (?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, paper_id) DO UPDATE SET
-                started = 1,
-                submitted = 1,
-                score = excluded.score,
-                max_score = excluded.max_score,
-                correct_count = excluded.correct_count,
-                wrong_count = excluded.wrong_count,
-                unanswered_count = excluded.unanswered_count,
-                answers_json = excluded.answers_json,
-                marked_json = excluded.marked_json,
-                result_json = excluded.result_json,
-                submitted_at = excluded.submitted_at
-            """,
-            (
-                user_id,
-                paper_id,
-                result_data["score"],
-                result_data["max_score"],
-                result_data["correct"],
-                result_data["wrong"],
-                result_data["unanswered"],
-                json.dumps(answers),
-                json.dumps(marked),
-                json.dumps(result_data),
-                now,
-                now,
-            ),
+    attempts = database["attempts"]
+
+    update_fields = {
+        "started": True,
+        "submitted": True,
+        "score": result_data["score"],
+        "max_score": result_data["max_score"],
+        "correct_count": result_data["correct"],
+        "wrong_count": result_data["wrong"],
+        "unanswered_count": result_data["unanswered"],
+        "answers": answers,
+        "marked": marked,
+        "result": result_data,
+        "submitted_at": now,
+    }
+
+    res = attempts.update_one(
+        {"user_id": uid, "paper_id": pid},
+        {"$set": update_fields},
+    )
+    if res.matched_count > 0:
+        return
+
+    attempt_id = _next_seq(database, "attempts")
+    try:
+        attempts.insert_one(
+            {
+                "id": attempt_id,
+                "user_id": uid,
+                "paper_id": pid,
+                "started_at": now,
+                **update_fields,
+            }
+        )
+    except DuplicateKeyError:
+        attempts.update_one(
+            {"user_id": uid, "paper_id": pid},
+            {"$set": update_fields},
         )
 
 
 def get_user_attempted_paper_ids(user_id: int) -> list[int]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT paper_id FROM attempts WHERE user_id = ? AND (submitted = 1 OR started = 1)",
-            (user_id,),
-        ).fetchall()
-    return [int(r["paper_id"]) for r in rows]
+    """Return paper IDs that a user has started or submitted."""
+    database = get_db()
+    cursor = database["attempts"].find(
+        {
+            "user_id": int(user_id),
+            "$or": [{"submitted": True}, {"started": True}],
+        },
+        {"paper_id": 1, "_id": 0},
+    )
+    return [int(doc["paper_id"]) for doc in cursor]
 
 
-def get_user_vortex_stats(user_id: int) -> dict:
+def get_user_vortex_stats(user_id: int) -> dict[str, Any]:
     """Compute overall accuracy, average percentage, and tests attended for a user."""
-    with get_conn() as conn:
-        user_row = conn.execute(
-            "SELECT created_at FROM users WHERE id = ?", (user_id,)
-        ).fetchone()
-        rows = conn.execute(
-            """
-            SELECT paper_id, started, submitted, score, max_score,
-                   correct_count, wrong_count, unanswered_count, result_json
-            FROM attempts
-            WHERE user_id = ?
-            """,
-            (user_id,),
-        ).fetchall()
+    database = get_db()
+    uid = int(user_id)
+    user_doc = database["users"].find_one({"id": uid}, {"created_at": 1, "_id": 0})
+    docs = list(
+        database["attempts"].find(
+            {"user_id": uid},
+            {
+                "paper_id": 1,
+                "started": 1,
+                "submitted": 1,
+                "score": 1,
+                "max_score": 1,
+                "correct_count": 1,
+                "wrong_count": 1,
+                "unanswered_count": 1,
+                "_id": 0,
+            },
+        )
+    )
 
-    submitted_rows = [r for r in rows if r["submitted"]]
-    attended_count = len({int(r["paper_id"]) for r in rows if r["submitted"] or r["started"]})
-    submitted_count = len(submitted_rows)
+    submitted_docs = [d for d in docs if d.get("submitted")]
+    attended_count = len(
+        {
+            int(d["paper_id"])
+            for d in docs
+            if d.get("submitted") or d.get("started")
+        }
+    )
+    submitted_count = len(submitted_docs)
 
-    total_correct = sum(int(r["correct_count"] or 0) for r in submitted_rows)
-    total_wrong = sum(int(r["wrong_count"] or 0) for r in submitted_rows)
+    total_correct = sum(int(d.get("correct_count") or 0) for d in submitted_docs)
+    total_wrong = sum(int(d.get("wrong_count") or 0) for d in submitted_docs)
     total_attempted = total_correct + total_wrong
-    overall_accuracy = round((total_correct / total_attempted) * 100, 1) if total_attempted else 0.0
+    overall_accuracy = (
+        round((total_correct / total_attempted) * 100, 1) if total_attempted else 0.0
+    )
 
     percentages: list[float] = []
-    for r in submitted_rows:
-        score = float(r["score"] or 0)
-        max_score = float(r["max_score"] or 0)
+    for d in submitted_docs:
+        score = float(d.get("score") or 0)
+        max_score = float(d.get("max_score") or 0)
         if max_score > 0:
             percentages.append(max(0.0, (score / max_score) * 100))
-    overall_avg_pct = round(sum(percentages) / len(percentages), 1) if percentages else 0.0
+    overall_avg_pct = (
+        round(sum(percentages) / len(percentages), 1) if percentages else 0.0
+    )
     best_pct = round(max(percentages), 1) if percentages else 0.0
 
     days_active = 1
-    if user_row and user_row["created_at"]:
+    if user_doc and user_doc.get("created_at"):
         try:
-            joined = datetime.fromisoformat(user_row["created_at"])
+            joined = datetime.fromisoformat(user_doc["created_at"])
             days_active = max(1, (datetime.now(timezone.utc) - joined).days + 1)
         except ValueError:
             days_active = 1
@@ -406,41 +534,56 @@ def get_user_vortex_stats(user_id: int) -> dict:
     }
 
 
-def list_attempts() -> list[dict]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT a.*, u.username, u.full_name
-            FROM attempts a
-            JOIN users u ON u.id = a.user_id
-            ORDER BY COALESCE(a.submitted_at, a.started_at) DESC, a.id DESC
-            """
-        ).fetchall()
-    return [
-        {
-            "id": r["id"],
-            "user_id": r["user_id"],
-            "username": r["username"],
-            "full_name": r["full_name"],
-            "paper_id": r["paper_id"],
-            "started": bool(r["started"]),
-            "submitted": bool(r["submitted"]),
-            "score": r["score"],
-            "max_score": r["max_score"],
-            "correct_count": r["correct_count"],
-            "wrong_count": r["wrong_count"],
-            "unanswered_count": r["unanswered_count"],
-            "started_at": r["started_at"],
-            "submitted_at": r["submitted_at"],
-        }
-        for r in rows
-    ]
+def list_attempts() -> list[dict[str, Any]]:
+    """Return all attempts enriched with user info, ordered newest first."""
+    database = get_db()
+    attempt_docs = list(database["attempts"].find({}))
+    if not attempt_docs:
+        return []
+
+    user_ids = list({int(d["user_id"]) for d in attempt_docs})
+    user_docs = database["users"].find(
+        {"id": {"$in": user_ids}},
+        {"id": 1, "username": 1, "full_name": 1, "_id": 0},
+    )
+    user_map = {int(u["id"]): u for u in user_docs}
+
+    results: list[dict[str, Any]] = []
+    for doc in attempt_docs:
+        user_info = user_map.get(int(doc["user_id"]))
+        if user_info is None:
+            continue
+        results.append(
+            {
+                "id": int(doc["id"]),
+                "user_id": int(doc["user_id"]),
+                "username": user_info["username"],
+                "full_name": user_info["full_name"],
+                "paper_id": int(doc["paper_id"]),
+                "started": bool(doc.get("started", True)),
+                "submitted": bool(doc.get("submitted", False)),
+                "score": doc.get("score"),
+                "max_score": doc.get("max_score"),
+                "correct_count": doc.get("correct_count"),
+                "wrong_count": doc.get("wrong_count"),
+                "unanswered_count": doc.get("unanswered_count"),
+                "started_at": doc.get("started_at"),
+                "submitted_at": doc.get("submitted_at"),
+            }
+        )
+
+    results.sort(
+        key=lambda r: (r.get("submitted_at") or r.get("started_at") or "", r["id"]),
+        reverse=True,
+    )
+    return results
 
 
 def delete_attempt(attempt_id: int) -> bool:
-    with get_conn() as conn:
-        cur = conn.execute("DELETE FROM attempts WHERE id = ?", (attempt_id,))
-        return cur.rowcount > 0
+    """Delete a single attempt by its integer ID."""
+    database = get_db()
+    res = database["attempts"].delete_one({"id": int(attempt_id)})
+    return res.deleted_count > 0
 
 
 def create_report(
@@ -453,49 +596,50 @@ def create_report(
     issue_type: str,
     note: str,
 ) -> int:
-    with get_conn() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO reports (
-                user_id, username, paper_id, display_num, paper_title,
-                question_number, issue_type, note, status, reported_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
-            """,
-            (
-                user_id,
-                username,
-                paper_id,
-                display_num,
-                paper_title,
-                question_number,
-                issue_type,
-                note,
-                _utc_now(),
-            ),
-        )
-        return int(cur.lastrowid)
+    """Create a question issue report and return its integer ID."""
+    database = get_db()
+    report_id = _next_seq(database, "reports")
+    database["reports"].insert_one(
+        {
+            "id": report_id,
+            "user_id": int(user_id) if user_id is not None else None,
+            "username": username,
+            "paper_id": int(paper_id),
+            "display_num": int(display_num),
+            "paper_title": paper_title,
+            "question_number": int(question_number),
+            "issue_type": issue_type,
+            "note": note,
+            "status": "open",
+            "reported_at": _utc_now(),
+        }
+    )
+    return report_id
 
 
-def list_reports() -> list[dict]:
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM reports ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, id DESC"
-        ).fetchall()
-    return [dict(r) for r in rows]
+def list_reports() -> list[dict[str, Any]]:
+    """Return all reports ordered with open reports first, then newest first."""
+    database = get_db()
+    docs = list(database["reports"].find({}))
+    reports = [_doc_to_report(d) for d in docs]
+    reports.sort(key=lambda r: (0 if r["status"] == "open" else 1, -r["id"]))
+    return reports
 
 
 def update_report_status(report_id: int, status: str) -> bool:
+    """Update the status of a report to 'open' or 'resolved'."""
     if status not in ("open", "resolved"):
-        raise ValueError("Invalid status")
-    with get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE reports SET status = ? WHERE id = ?", (status, report_id)
-        )
-        return cur.rowcount > 0
+        raise ValidationError("Invalid status")
+    database = get_db()
+    res = database["reports"].update_one(
+        {"id": int(report_id)},
+        {"$set": {"status": status}},
+    )
+    return res.matched_count > 0
 
 
 def delete_report(report_id: int) -> bool:
-    with get_conn() as conn:
-        cur = conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
-        return cur.rowcount > 0
+    """Delete a report by its integer ID."""
+    database = get_db()
+    res = database["reports"].delete_one({"id": int(report_id)})
+    return res.deleted_count > 0

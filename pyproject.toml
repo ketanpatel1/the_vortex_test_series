@@ -6,4 +6,14 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "flask>=3.0,<4.0",
+    "pymongo>=4.6,<5.0",
 ]
+
+[dependency-groups]
+dev = [
+    "mongomock>=4.1,<5.0",
+    "pytest>=8.0,<9.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

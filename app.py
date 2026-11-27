@@ -1,15 +1,8 @@
 from __future__ import annotations
 
-import base64
 import json
 import os
 import secrets
-import smtplib
-import sqlite3
-import time
-import urllib.parse
-import urllib.request
-from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
@@ -151,7 +144,8 @@ app.secret_key = _load_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-db.init_db()
+if os.environ.get("VORTEX_SKIP_DB_INIT") != "1":
+    db.init_db()
 _DATA_CACHE: dict | None = None
 _CIVIL_DATA_CACHE: dict | None = None
 _GPSC_DATA_CACHE: dict | None = None
@@ -385,7 +379,7 @@ def admin_required(view):
 
 
 # ---------------------------------------------------------------------------
-# Auth, Registration & OTP Verification routes
+# Auth & Registration routes
 # ---------------------------------------------------------------------------
 
 
@@ -395,134 +389,6 @@ def _normalize_phone(raw_phone: str) -> str:
     if not (10 <= len(digits) <= 15):
         return ""
     return cleaned
-
-
-def _format_e164_phone(phone: str) -> str:
-    """Format phone into E.164 (defaults 10-digit numbers to +91)."""
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    if phone.strip().startswith("+"):
-        return "+" + digits
-    if len(digits) == 10:
-        return "+91" + digits
-    return "+" + digits
-
-
-def _dispatch_otp(email: str, phone: str, code: str) -> dict:
-    """Send the same 6-digit OTP to email (SMTP) and mobile number (Twilio/Fast2SMS/Webhook)."""
-    email_sent = False
-    sms_sent = False
-    errors: list[str] = []
-
-    smtp_user = os.environ.get("VORTEX_SMTP_USER", "").strip()
-    smtp_pass = os.environ.get("VORTEX_SMTP_PASS", "").strip()
-    smtp_host = os.environ.get("VORTEX_SMTP_HOST", "").strip()
-    if not smtp_host and smtp_user.lower().endswith("@gmail.com"):
-        smtp_host = "smtp.gmail.com"
-    smtp_port = int(os.environ.get("VORTEX_SMTP_PORT", "587") or 587)
-    smtp_from = os.environ.get("VORTEX_SMTP_FROM", smtp_user or "no-reply@vortex.local").strip()
-
-    if smtp_host and smtp_user and smtp_pass:
-        try:
-            msg = EmailMessage()
-            msg["Subject"] = "The Vortex - Your Verification OTP"
-            msg["From"] = smtp_from
-            msg["To"] = email
-            msg.set_content(
-                f"Your verification OTP for The Vortex is: {code}\n"
-                "This same OTP is valid for 10 minutes. Do not share it with anyone."
-            )
-            if smtp_port == 465:
-                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
-                    server.login(smtp_user, smtp_pass)
-                    server.send_message(msg)
-            else:
-                with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                    server.starttls()
-                    server.login(smtp_user, smtp_pass)
-                    server.send_message(msg)
-            email_sent = True
-        except Exception as exc:
-            errors.append(f"Email failed: {exc}")
-            print(f"[VORTEX OTP] SMTP send failed: {exc}", flush=True)
-
-    twilio_sid = os.environ.get("VORTEX_TWILIO_ACCOUNT_SID", "").strip()
-    twilio_token = os.environ.get("VORTEX_TWILIO_AUTH_TOKEN", "").strip()
-    twilio_from = os.environ.get("VORTEX_TWILIO_FROM_NUMBER", "").strip()
-    fast2sms_key = os.environ.get("VORTEX_FAST2SMS_API_KEY", "").strip()
-    sms_webhook = os.environ.get("VORTEX_SMS_WEBHOOK", "").strip()
-
-    if twilio_sid and twilio_token and twilio_from:
-        try:
-            to_number = _format_e164_phone(phone)
-            body = urllib.parse.urlencode({
-                "To": to_number,
-                "From": twilio_from,
-                "Body": f"Your The Vortex verification OTP is {code}. Valid for 10 minutes.",
-            }).encode("utf-8")
-            auth_b64 = base64.b64encode(f"{twilio_sid}:{twilio_token}".encode("utf-8")).decode("ascii")
-            req = urllib.request.Request(
-                f"https://api.twilio.com/2010-04-01/Accounts/{twilio_sid}/Messages.json",
-                data=body,
-                headers={
-                    "Authorization": f"Basic {auth_b64}",
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                sms_sent = 200 <= resp.status < 300
-        except Exception as exc:
-            errors.append(f"Twilio SMS failed: {exc}")
-            print(f"[VORTEX OTP] Twilio SMS failed: {exc}", flush=True)
-    elif fast2sms_key:
-        try:
-            digits = "".join(ch for ch in phone if ch.isdigit())[-10:]
-            payload = json.dumps({
-                "route": "otp",
-                "variables_values": code,
-                "numbers": digits,
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                "https://www.fast2sms.com/dev/bulkV2",
-                data=payload,
-                headers={
-                    "authorization": fast2sms_key,
-                    "Content-Type": "application/json",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                sms_sent = 200 <= resp.status < 300
-        except Exception as exc:
-            errors.append(f"Fast2SMS failed: {exc}")
-            print(f"[VORTEX OTP] Fast2SMS failed: {exc}", flush=True)
-    elif sms_webhook:
-        try:
-            headers = {"Content-Type": "application/json"}
-            token = os.environ.get("VORTEX_SMS_WEBHOOK_TOKEN", "").strip()
-            if token:
-                headers["Authorization"] = f"Bearer {token}"
-            req = urllib.request.Request(
-                sms_webhook,
-                data=json.dumps({
-                    "phone": _format_e164_phone(phone),
-                    "otp": code,
-                    "message": f"Your The Vortex OTP is {code}",
-                }).encode("utf-8"),
-                headers=headers,
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                sms_sent = 200 <= resp.status < 300
-        except Exception as exc:
-            errors.append(f"SMS webhook failed: {exc}")
-            print(f"[VORTEX OTP] SMS webhook failed: {exc}", flush=True)
-
-    return {
-        "email_sent": email_sent,
-        "sms_sent": sms_sent,
-        "errors": errors,
-    }
 
 
 def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tuple[dict, dict, list]:
@@ -613,20 +479,10 @@ def _render_login_view(
     info_message: str | None = None,
     identifier: str = "",
     next_url: str = "",
-    active_tab: str = "verify",
+    active_tab: str = "signup",
     form_data: dict | None = None,
     from_submit: bool = False,
 ):
-    challenge = session.get("otp_challenge")
-    step = "otp" if isinstance(challenge, dict) and time.time() < challenge.get("expires_at", 0) else "details"
-    otp_meta = None
-    if step == "otp" and isinstance(challenge, dict):
-        otp_meta = {
-            "email": challenge.get("email", ""),
-            "phone": challenge.get("phone", ""),
-            "dispatch": challenge.get("dispatch", {}),
-        }
-        active_tab = "verify"
     return render_template(
         "login.html",
         error=error,
@@ -634,8 +490,6 @@ def _render_login_view(
         identifier=identifier,
         next_url=next_url,
         active_tab=active_tab,
-        step=step,
-        otp_meta=otp_meta,
         from_submit=from_submit,
         form_data=form_data or {"full_name": "", "email": "", "phone": "", "username": ""},
     )
@@ -675,7 +529,7 @@ def login_page():
             _finalize_pending_submission(user["id"])
         return redirect(_safe_next_url(next_url))
 
-    default_tab = "signin" if request.args.get("tab") == "signin" else "verify"
+    default_tab = "signin" if request.args.get("tab") == "signin" else "signup"
     return _render_login_view(
         next_url=next_url,
         active_tab=default_tab,
@@ -683,8 +537,8 @@ def login_page():
     )
 
 
-@app.post("/auth/request-otp")
-def request_otp():
+@app.post("/auth/signup")
+def quick_signup():
     next_url = request.form.get("next") or ""
     from_submit = request.form.get("from_submit") == "1" or bool(session.get("pending_submission"))
 
@@ -724,171 +578,21 @@ def request_otp():
         return _render_login_view(
             error=error,
             next_url=next_url,
-            active_tab="verify",
+            active_tab="signup",
             form_data=form_data,
-            from_submit=from_submit,
-        )
-
-    code = f"{secrets.randbelow(900000) + 100000}"
-    dispatch = _dispatch_otp(email, phone, code)
-    if not dispatch["email_sent"] and not dispatch["sms_sent"]:
-        return _render_login_view(
-            error=(
-                "Live Email & SMS OTP delivery is not configured on the server yet. "
-                "Please add SMTP (VORTEX_SMTP_USER / VORTEX_SMTP_PASS) and SMS credentials "
-                "(Twilio / Fast2SMS / SMS webhook) in .env to send real OTPs."
-            ),
-            next_url=next_url,
-            active_tab="verify",
-            form_data=form_data,
-            from_submit=from_submit,
-        )
-
-    session["otp_challenge"] = {
-        "full_name": full_name,
-        "username": username,
-        "email": email,
-        "phone": phone,
-        "password": password,
-        "code": code,
-        "expires_at": time.time() + 600,
-        "attempts": 0,
-        "next_url": next_url,
-        "from_submit": from_submit,
-        "dispatch": dispatch,
-    }
-    channels = []
-    if dispatch["email_sent"]:
-        channels.append(f"Email ({email})")
-    if dispatch["sms_sent"]:
-        channels.append(f"Mobile ({phone})")
-    return _render_login_view(
-        info_message=f"6-digit OTP sent to {' and '.join(channels)}.",
-        next_url=next_url,
-        active_tab="verify",
-        form_data=form_data,
-        from_submit=from_submit,
-    )
-
-
-@app.post("/auth/resend-otp")
-def resend_otp():
-    challenge = session.get("otp_challenge")
-    next_url = request.form.get("next") or (challenge.get("next_url", "") if isinstance(challenge, dict) else "")
-    from_submit = (
-        request.form.get("from_submit") == "1"
-        or (challenge.get("from_submit", False) if isinstance(challenge, dict) else False)
-        or bool(session.get("pending_submission"))
-    )
-    if not isinstance(challenge, dict):
-        return _render_login_view(
-            error="OTP session expired. Please enter your details again.",
-            next_url=next_url,
-            active_tab="verify",
-            from_submit=from_submit,
-        )
-
-    code = f"{secrets.randbelow(900000) + 100000}"
-    dispatch = _dispatch_otp(challenge["email"], challenge["phone"], code)
-    if not dispatch["email_sent"] and not dispatch["sms_sent"]:
-        return _render_login_view(
-            error="Unable to send OTP. Please check Email/SMS gateway configuration in .env.",
-            next_url=next_url,
-            active_tab="verify",
-            from_submit=from_submit,
-        )
-
-    challenge["code"] = code
-    challenge["expires_at"] = time.time() + 600
-    challenge["attempts"] = 0
-    challenge["dispatch"] = dispatch
-    session["otp_challenge"] = challenge
-
-    channels = []
-    if dispatch["email_sent"]:
-        channels.append(f"Email ({challenge['email']})")
-    if dispatch["sms_sent"]:
-        channels.append(f"Mobile ({challenge['phone']})")
-    return _render_login_view(
-        info_message=f"New OTP sent to {' and '.join(channels)}.",
-        next_url=next_url,
-        active_tab="verify",
-        from_submit=from_submit,
-    )
-
-
-@app.post("/auth/reset-otp")
-def reset_otp():
-    challenge = session.pop("otp_challenge", None)
-    next_url = request.form.get("next") or (challenge.get("next_url", "") if isinstance(challenge, dict) else "")
-    from_submit = (
-        request.form.get("from_submit") == "1"
-        or (challenge.get("from_submit", False) if isinstance(challenge, dict) else False)
-        or bool(session.get("pending_submission"))
-    )
-    form_data = {
-        "full_name": challenge.get("full_name", "") if isinstance(challenge, dict) else "",
-        "email": challenge.get("email", "") if isinstance(challenge, dict) else "",
-        "phone": challenge.get("phone", "") if isinstance(challenge, dict) else "",
-        "username": challenge.get("username", "") if isinstance(challenge, dict) else "",
-    }
-    return _render_login_view(
-        next_url=next_url,
-        active_tab="verify",
-        form_data=form_data,
-        from_submit=from_submit,
-    )
-
-
-@app.post("/auth/verify-otp")
-def verify_otp():
-    challenge = session.get("otp_challenge")
-    next_url = request.form.get("next") or (challenge.get("next_url", "") if isinstance(challenge, dict) else "")
-    from_submit = (
-        request.form.get("from_submit") == "1"
-        or (challenge.get("from_submit", False) if isinstance(challenge, dict) else False)
-        or bool(session.get("pending_submission"))
-    )
-
-    if not isinstance(challenge, dict) or time.time() > challenge.get("expires_at", 0):
-        session.pop("otp_challenge", None)
-        return _render_login_view(
-            error="OTP has expired. Please enter your details and request a new OTP.",
-            next_url=next_url,
-            active_tab="verify",
-            from_submit=from_submit,
-        )
-
-    entered_otp = (request.form.get("otp") or "").strip()
-    if not entered_otp or entered_otp != challenge.get("code"):
-        challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
-        if challenge["attempts"] >= 5:
-            session.pop("otp_challenge", None)
-            return _render_login_view(
-                error="Too many invalid OTP attempts. Please request a new OTP.",
-                next_url=next_url,
-                active_tab="verify",
-                from_submit=from_submit,
-            )
-        session["otp_challenge"] = challenge
-        return _render_login_view(
-            error="Invalid OTP. Please enter the 6-digit OTP sent to your email and mobile number.",
-            next_url=next_url,
-            active_tab="verify",
             from_submit=from_submit,
         )
 
     try:
         user = db.create_user(
-            challenge["full_name"],
-            challenge["username"],
-            challenge["email"],
-            challenge["password"],
+            full_name,
+            username,
+            email,
+            password,
             role="user",
-            phone=challenge["phone"],
+            phone=phone,
         )
-    except sqlite3.IntegrityError:
-        session.pop("otp_challenge", None)
+    except db.DuplicateUserError:
         return _render_login_view(
             error="An account with that username or email already exists. Please sign in.",
             next_url=next_url,
@@ -944,7 +648,7 @@ def register_page():
         else:
             try:
                 user = db.create_user(full_name, username, email, password, role="user", phone=phone)
-            except sqlite3.IntegrityError:
+            except db.DuplicateUserError:
                 error = "An account with that username or email already exists."
             else:
                 session.clear()
@@ -1188,7 +892,7 @@ def start_attempt_api(paper_id: int):
 
 @app.post("/api/pending-submit/<int:paper_id>")
 def pending_submit_api(paper_id: int):
-    """Store guest test answers in session and require login/OTP before revealing results."""
+    """Store guest test answers in session and require login before revealing results."""
     paper = get_paper(paper_id)
     if paper is None:
         return jsonify({"error": "Paper not found"}), 404
@@ -1473,7 +1177,7 @@ def admin_create_user():
 
     try:
         user = db.create_user(full_name, username, email, password, role=role, phone=phone)
-    except sqlite3.IntegrityError:
+    except db.DuplicateUserError:
         return jsonify({"error": "Username or email already exists."}), 409
     return jsonify({"user": user}), 201
 
@@ -1503,7 +1207,7 @@ def admin_update_user(user_id: int):
         updated = db.update_user(
             user_id, full_name, username, email, role, new_password, phone=phone_str
         )
-    except sqlite3.IntegrityError:
+    except db.DuplicateUserError:
         return jsonify({"error": "Username or email already exists."}), 409
     if updated is None:
         return jsonify({"error": "User not found"}), 404
@@ -1572,7 +1276,14 @@ def admin_delete_attempt(attempt_id: int):
 
 @app.get("/health")
 def health():
-    return jsonify({"status": "ok"})
+    db_ok = db.ping_db()
+    return jsonify(
+        {
+            "status": "ok" if db_ok else "degraded",
+            "database": "mongodb",
+            "db_connected": db_ok,
+        }
+    )
 
 
 if __name__ == "__main__":
