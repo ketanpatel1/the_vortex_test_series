@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>{{ page_title or 'CCE Test Series · The Vortex' }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="The Vortex home">
+        <span class="brand-mark">TV</span>
+        <span><strong>THE VORTEX</strong><small>TEST SERIES</small></span>
+      </a>
+      <div class="header-user-bar">
+        {% if current_user %}
+          {% if current_user.role == 'admin' %}
+          <a class="header-pill-btn header-admin-btn" href="{{ url_for('admin_page') }}">Admin Panel</a>
+          {% endif %}
+          <span class="user-badge" title="{{ current_user.full_name }}">
+            <span class="user-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+            </span>
+            <strong>{{ current_user.username }}</strong>
+          </span>
+          <a class="header-pill-btn header-logout-btn" href="{{ url_for('logout') }}">Logout</a>
+        {% else %}
+          <a class="user-badge user-login-badge" href="{{ url_for('login_page', next=request.full_path.rstrip('?')) }}" title="Login">
+            <span class="user-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+            </span>
+            <strong>Login</strong>
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap series-wrap">
+    <div class="series-topbar">
+      <a class="back-folders-link" href="/">← Back to homepage</a>
+      <span class="series-progress-pill" id="seriesProgressPill">0 / {{ paper_count }} completed</span>
+    </div>
+
+    <section class="papers-section series-papers-section">
+      <div class="papers-heading">
+        <div class="series-heading-copy">
+          <p class="eyebrow">{{ series_eyebrow }}</p>
+          <h2>{{ series_heading }}</h2>
+          {% if show_difficulty_legend %}
+          <div class="difficulty-legend" aria-label="Shift difficulty color scale">
+            <span class="diff-tag diff-easy">Easy</span>
+            <span class="diff-bar" aria-hidden="true"></span>
+            <span class="diff-tag diff-hard">Hard</span>
+          </div>
+          {% endif %}
+        </div>
+        <label class="search-wrap"><span class="sr-only">Search papers</span><input id="paperSearch" type="search" placeholder="Search paper number…"></label>
+      </div>
+
+      <div class="papers-grid" id="papersGrid">
+        {% for paper in papers %}
+        <a
+          class="paper-box"
+          href="{{ url_for('test_page', paper_id=paper.id) }}"
+          data-paper-id="{{ paper.id }}"
+          data-search="paper {{ paper.display_num }} {{ '%02d'|format(paper.display_num) }}"
+          style="--box-bg: {{ paper.bg_color }}; --box-ink: {{ paper.text_color }};"
+        >
+          <span class="paper-box-title">Paper {{ paper.display_num }}</span>
+          {% if series_key in ('civil', 'gpsc', 'gpsc_civil') %}
+          <span class="paper-box-sub">{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Min</span>
+          {% endif %}
+          <span class="paper-box-status" aria-hidden="true">Start →</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% if not papers %}
+      <p class="empty-search">Papers for this test series will be added soon.</p>
+      {% endif %}
+      <p id="noPapers" class="empty-search" hidden>No papers match that search.</p>
+    </section>
+
+    <section class="notice-row">
+      <span class="notice-icon">i</span>
+      <p><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
+    </section>
+  </main>
+
+  <script>
+    const userId = {{ current_user.id if current_user else 0 }};
+    const serverAttempted = new Set({{ attempted_ids | tojson }});
+    const searchBox = document.getElementById('paperSearch');
+    const boxes = [...document.querySelectorAll('.paper-box')];
+    const noPapers = document.getElementById('noPapers');
+
+    let completed = 0;
+    boxes.forEach((box) => {
+      const id = Number(box.dataset.paperId);
+      const statusEl = box.querySelector('.paper-box-status');
+      let done = serverAttempted.has(id);
+      if (!done) {
+        try {
+          const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && (parsed.result || parsed.started)) done = true;
+          }
+        } catch (_) {}
+      }
+      if (done) {
+        completed++;
+        box.classList.add('is-completed');
+        if (statusEl) statusEl.textContent = 'View Answer →';
+      }
+    });
+    document.getElementById('seriesProgressPill').textContent = `${completed} / ${boxes.length} completed`;
+
+    searchBox.addEventListener('input', () => {
+      const term = searchBox.value.trim().toLowerCase();
+      let visible = 0;
+      boxes.forEach(box => {
+        const show = box.dataset.search.includes(term);
+        box.hidden = !show;
+        if (show) visible++;
+      });
+      noPapers.hidden = visible !== 0;
+    });
+  </script>
+  {% include '_vortex_widget.html' %}
+</body>
+</html>

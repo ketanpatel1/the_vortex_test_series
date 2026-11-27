@@ -12,7 +12,7 @@ wheels = [
 ]
 
 [[package]]
-name = "cce2-test-series"
+name = "the-vortex"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

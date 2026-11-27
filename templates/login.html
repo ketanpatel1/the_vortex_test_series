@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Verify &amp; Sign In · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="The Vortex">
+        <span class="brand-mark">TV</span>
+        <span><strong>THE VORTEX</strong><small>TEST SERIES</small></span>
+      </a>
+      <span class="header-note">{% if from_submit %}Result Access Verification{% else %}Exam Portal Login{% endif %}</span>
+    </div>
+  </header>
+
+  <main class="auth-wrap">
+    <section class="auth-card">
+      <div class="auth-head">
+        <span class="eyebrow">{% if from_submit %}TEST SUBMITTED · VERIFY TO VIEW RESULT{% else %}ACCOUNT ACCESS{% endif %}</span>
+        <h1>{% if step == 'otp' %}Enter Verification OTP{% elif from_submit %}Login to View Your Result{% else %}Sign in to The Vortex{% endif %}</h1>
+        <p>
+          {% if step == 'otp' %}
+          Enter the 6-digit OTP sent to your Email ID and Mobile Number to unlock your score and response sheet.
+          {% elif from_submit %}
+          Your test responses are saved. Complete quick verification below to view your score and print your response sheet.
+          {% else %}
+          Verify your details with OTP or sign in with an existing account.
+          {% endif %}
+        </p>
+      </div>
+
+      {% if step != 'otp' %}
+      <div class="auth-mode-tabs" role="tablist">
+        <button type="button" class="auth-mode-tab {% if active_tab == 'verify' %}is-active{% endif %}" data-auth-tab="verifyPanel">New User / Verify OTP</button>
+        <button type="button" class="auth-mode-tab {% if active_tab == 'signin' %}is-active{% endif %}" data-auth-tab="signinPanel">Existing Account</button>
+      </div>
+      {% endif %}
+
+      {% if error %}
+      <div class="auth-alert" role="alert">{{ error }}</div>
+      {% endif %}
+
+      {% if info_message %}
+      <div class="auth-info" role="status">{{ info_message }}</div>
+      {% endif %}
+
+      {% if step == 'otp' and otp_meta %}
+      <div class="otp-summary-box">
+        <div><strong>Email:</strong> {{ otp_meta.email }} {% if otp_meta.dispatch and otp_meta.dispatch.email_sent %}<span class="role-tag role-user">Sent</span>{% endif %}</div>
+        <div><strong>Mobile:</strong> {{ otp_meta.phone }} {% if otp_meta.dispatch and otp_meta.dispatch.sms_sent %}<span class="role-tag role-user">Sent</span>{% endif %}</div>
+      </div>
+
+      <form method="post" action="{{ url_for('verify_otp') }}" class="auth-form">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+
+        <label class="auth-label" for="otpInput">6-Digit OTP</label>
+        <input
+          class="auth-input otp-code-input"
+          id="otpInput"
+          name="otp"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          pattern="[0-9]{6}"
+          placeholder="Enter 6-digit OTP"
+          required
+          autofocus
+        >
+
+        <button type="submit" class="auth-submit-btn">Submit OTP &amp; View Result →</button>
+      </form>
+
+      <div class="otp-secondary-actions">
+        <form method="post" action="{{ url_for('resend_otp') }}">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+          <button type="submit" class="button button-soft">Resend OTP</button>
+        </form>
+        <form method="post" action="{{ url_for('reset_otp') }}">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+          <button type="submit" class="button button-outline">Edit Details</button>
+        </form>
+      </div>
+      {% else %}
+
+      <div id="verifyPanel" {% if active_tab != 'verify' %}hidden{% endif %}>
+        <form method="post" action="{{ url_for('request_otp') }}" class="auth-form">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+
+          <label class="auth-label" for="full_name">Full Name</label>
+          <input
+            class="auth-input"
+            id="full_name"
+            name="full_name"
+            type="text"
+            value="{{ form_data.full_name }}"
+            placeholder="Enter your full name"
+            autocomplete="name"
+            required
+          >
+
+          <label class="auth-label" for="email">Email ID</label>
+          <input
+            class="auth-input"
+            id="email"
+            name="email"
+            type="email"
+            value="{{ form_data.email }}"
+            placeholder="you@example.com"
+            autocomplete="email"
+            required
+          >
+
+          <label class="auth-label" for="phone">Mobile Number</label>
+          <input
+            class="auth-input"
+            id="phone"
+            name="phone"
+            type="tel"
+            inputmode="tel"
+            value="{{ form_data.phone }}"
+            placeholder="Enter 10-digit mobile number"
+            autocomplete="tel"
+            required
+          >
+
+          <label class="auth-label" for="username">Create Username</label>
+          <input
+            class="auth-input"
+            id="username"
+            name="username"
+            type="text"
+            value="{{ form_data.username }}"
+            placeholder="Choose a username (min 3 chars)"
+            autocomplete="username"
+            required
+          >
+
+          <label class="auth-label" for="verifyPassword">Password</label>
+          <div class="password-wrap">
+            <input
+              class="auth-input"
+              id="verifyPassword"
+              name="password"
+              type="password"
+              placeholder="Create password (min 6 chars)"
+              autocomplete="new-password"
+              minlength="6"
+              required
+            >
+            <button type="button" class="password-toggle" data-toggle-pw="verifyPassword" aria-label="Show password">Show</button>
+          </div>
+
+          <button type="submit" class="auth-submit-btn">Continue →</button>
+        </form>
+      </div>
+
+      <div id="signinPanel" {% if active_tab != 'signin' %}hidden{% endif %}>
+        <form method="post" action="{{ url_for('login_page') }}" class="auth-form">
+          <input type="hidden" name="next" value="{{ next_url }}">
+          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+
+          <label class="auth-label" for="identifier">Username or Email</label>
+          <input
+            class="auth-input"
+            id="identifier"
+            name="identifier"
+            type="text"
+            value="{{ identifier }}"
+            placeholder="Enter your username or email"
+            autocomplete="username"
+            required
+          >
+
+          <label class="auth-label" for="password">Password</label>
+          <div class="password-wrap">
+            <input
+              class="auth-input"
+              id="password"
+              name="password"
+              type="password"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            >
+            <button type="button" class="password-toggle" data-toggle-pw="password" aria-label="Show password">Show</button>
+          </div>
+
+          <button type="submit" class="auth-submit-btn">Sign In &amp; Continue →</button>
+        </form>
+      </div>
+
+      <div class="auth-footer">
+        <a href="/">← Back to homepage</a>
+      </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <script>
+    document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.togglePw);
+        if (!target) return;
+        const hidden = target.type === 'password';
+        target.type = hidden ? 'text' : 'password';
+        btn.textContent = hidden ? 'Hide' : 'Show';
+      });
+    });
+
+    document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('[data-auth-tab]').forEach((t) => t.classList.remove('is-active'));
+        tab.classList.add('is-active');
+        const targetId = tab.dataset.authTab;
+        const verifyPanel = document.getElementById('verifyPanel');
+        const signinPanel = document.getElementById('signinPanel');
+        if (verifyPanel) verifyPanel.hidden = targetId !== 'verifyPanel';
+        if (signinPanel) signinPanel.hidden = targetId !== 'signinPanel';
+      });
+    });
+  </script>
+</body>
+</html>

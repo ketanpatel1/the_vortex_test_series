@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Admin Panel · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="The Vortex home">
+        <span class="brand-mark">TV</span>
+        <span><strong>THE VORTEX</strong><small>ADMIN PANEL</small></span>
+      </a>
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="/">← Portal</a>
+        <span class="user-badge" title="{{ current_user.full_name }}">
+          <span class="user-avatar" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+          </span>
+          <strong>{{ current_user.username }}</strong>
+        </span>
+        <a class="header-pill-btn header-logout-btn" href="{{ url_for('logout') }}">Logout</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap">
+    <div class="admin-header-row">
+      <div>
+        <span class="eyebrow">FULL CONTROL</span>
+        <h1>Admin Dashboard</h1>
+      </div>
+      <div class="admin-tabs" role="tablist">
+        <button type="button" class="admin-tab is-active" data-tab="questionsTab">Papers &amp; Questions</button>
+        <button type="button" class="admin-tab" data-tab="usersTab">Users &amp; Roles</button>
+        <button type="button" class="admin-tab" data-tab="reportsTab">Reports</button>
+        <button type="button" class="admin-tab" data-tab="attemptsTab">Exam Attempts</button>
+      </div>
+    </div>
+
+    <!-- Tab 1: Papers & Questions -->
+    <section id="questionsTab" class="admin-panel">
+      <div class="admin-card">
+        <div class="admin-toolbar">
+          <div class="admin-field-inline">
+            <label for="adminPaperSelect">Select Paper</label>
+            <select id="adminPaperSelect" class="section-filter">
+              {% for paper in papers %}
+              <option value="{{ paper.id }}">Paper {{ paper.display_num }} ({{ paper.date }} · {{ paper.time }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline" id="editPaperBtn">Edit Paper Details</button>
+            <button type="button" class="button button-danger" id="deletePaperBtn">Delete Paper</button>
+            <button type="button" class="button button-primary" id="addQuestionBtn">+ Add Question</button>
+          </div>
+        </div>
+
+        <div class="admin-search-row">
+          <input id="adminQSearch" type="search" class="auth-input" placeholder="Search question number, section, or text…">
+          <span id="adminQCount" class="admin-count-pill">0 questions</span>
+        </div>
+
+        <div id="adminQuestionsList" class="admin-list"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Users & Roles -->
+    <section id="usersTab" class="admin-panel" hidden>
+      <div class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Registered Users</h2>
+            <p class="admin-subtext">Create users or admins, change roles, reset passwords, or delete accounts.</p>
+          </div>
+          <button type="button" class="button button-primary" id="addUserBtn">+ Add User / Admin</button>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Full Name</th>
+                <th>Username</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Role</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Mistake Reports -->
+    <section id="reportsTab" class="admin-panel" hidden>
+      <div class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Submitted Question Reports</h2>
+            <p class="admin-subtext">Review mistakes flagged by users, edit the question directly, mark resolved, or delete.</p>
+          </div>
+          <button type="button" class="button button-outline" id="refreshReportsBtn">Refresh</button>
+        </div>
+        <div id="adminReportsList" class="admin-list"></div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Exam Attempts -->
+    <section id="attemptsTab" class="admin-panel" hidden>
+      <div class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>User Exam Attempts</h2>
+            <p class="admin-subtext">View scores across users or delete an attempt to allow a re-attempt.</p>
+          </div>
+          <button type="button" class="button button-outline" id="refreshAttemptsBtn">Refresh</button>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Paper</th>
+                <th>Status</th>
+                <th>Score</th>
+                <th>Correct / Wrong</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminAttemptsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Question Edit / Add Modal -->
+  <div class="report-modal" id="questionModal" hidden role="dialog" aria-modal="true">
+    <div class="report-modal-backdrop" id="questionModalBackdrop"></div>
+    <div class="report-modal-card admin-modal-wide">
+      <div class="report-modal-head">
+        <h3 id="questionModalTitle">Edit Question</h3>
+        <button type="button" class="report-close-btn" id="questionModalClose">×</button>
+      </div>
+      <form id="questionForm" class="admin-modal-form">
+        <label class="report-field-label" for="qSectionInput">Section</label>
+        <input id="qSectionInput" class="auth-input" type="text" required>
+
+        <label class="report-field-label" for="qTextInput">Question Text</label>
+        <textarea id="qTextInput" class="report-textarea" rows="3" required></textarea>
+
+        <div class="admin-options-grid">
+          <div>
+            <label class="report-field-label" for="qOpt1">Option 1</label>
+            <input id="qOpt1" class="auth-input" type="text">
+          </div>
+          <div>
+            <label class="report-field-label" for="qOpt2">Option 2</label>
+            <input id="qOpt2" class="auth-input" type="text">
+          </div>
+          <div>
+            <label class="report-field-label" for="qOpt3">Option 3</label>
+            <input id="qOpt3" class="auth-input" type="text">
+          </div>
+          <div>
+            <label class="report-field-label" for="qOpt4">Option 4</label>
+            <input id="qOpt4" class="auth-input" type="text">
+          </div>
+        </div>
+
+        <label class="report-field-label" for="qCorrectSelect">Correct Option</label>
+        <select id="qCorrectSelect" class="section-filter">
+          <option value="1">Option 1</option>
+          <option value="2">Option 2</option>
+          <option value="3">Option 3</option>
+          <option value="4">Option 4</option>
+        </select>
+
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="questionModalCancel">Cancel</button>
+          <button type="submit" class="button button-primary">Save Question</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Paper Edit Modal -->
+  <div class="report-modal" id="paperModal" hidden role="dialog" aria-modal="true">
+    <div class="report-modal-backdrop" id="paperModalBackdrop"></div>
+    <div class="report-modal-card">
+      <div class="report-modal-head">
+        <h3>Edit Paper Details</h3>
+        <button type="button" class="report-close-btn" id="paperModalClose">×</button>
+      </div>
+      <form id="paperForm" class="admin-modal-form">
+        <label class="report-field-label" for="pDateInput">Exam Date</label>
+        <input id="pDateInput" class="auth-input" type="text" required>
+
+        <label class="report-field-label" for="pTimeInput">Shift Time</label>
+        <input id="pTimeInput" class="auth-input" type="text" required>
+
+        <label class="report-field-label" for="pDurationInput">Duration (minutes)</label>
+        <input id="pDurationInput" class="auth-input" type="number" min="1" max="600" required>
+
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="paperModalCancel">Cancel</button>
+          <button type="submit" class="button button-primary">Save Paper</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- User Add / Edit Modal -->
+  <div class="report-modal" id="userModal" hidden role="dialog" aria-modal="true">
+    <div class="report-modal-backdrop" id="userModalBackdrop"></div>
+    <div class="report-modal-card">
+      <div class="report-modal-head">
+        <h3 id="userModalTitle">Add User</h3>
+        <button type="button" class="report-close-btn" id="userModalClose">×</button>
+      </div>
+      <form id="userForm" class="admin-modal-form">
+        <label class="report-field-label" for="uFullName">Full Name</label>
+        <input id="uFullName" class="auth-input" type="text" required>
+
+        <label class="report-field-label" for="uUsername">Username</label>
+        <input id="uUsername" class="auth-input" type="text" required>
+
+        <label class="report-field-label" for="uEmail">Email</label>
+        <input id="uEmail" class="auth-input" type="email" required>
+
+        <label class="report-field-label" for="uPhone">Phone Number</label>
+        <input id="uPhone" class="auth-input" type="tel" placeholder="Optional phone number">
+
+        <label class="report-field-label" for="uRole">Role</label>
+        <select id="uRole" class="section-filter">
+          <option value="user">User (Read &amp; Take Exam)</option>
+          <option value="admin">Admin (Full Edit &amp; Delete)</option>
+        </select>
+
+        <label class="report-field-label" for="uPassword" id="uPasswordLabel">Password</label>
+        <input id="uPassword" class="auth-input" type="password" placeholder="Min 6 characters">
+
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="userModalCancel">Cancel</button>
+          <button type="submit" class="button button-primary">Save User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+    window.VORTEX_CURRENT_USER_ID = {{ current_user.id }};
+  </script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+</body>
+</html>

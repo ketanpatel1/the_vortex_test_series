@@ -4,58 +4,155 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
-  <title>{{ paper.title }} · CCE 2 Test Series</title>
+  <title>{{ display_title }} · The Vortex</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="test-page">
   <header class="test-header">
     <div class="test-header-inner">
-      <a href="/" class="back-link">← <span>All papers</span></a>
+      <a href="{{ series_url or '/cce-test-series' }}" class="back-link" id="headerBackLink">← <span>All papers</span></a>
       <div class="test-title-block">
-        <strong>{{ paper.title }}</strong>
-        <small>{{ paper.date }} · {{ paper.time }}</small>
+        <strong>{{ display_title }}</strong>
+        <small>{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Minutes</small>
       </div>
       <div class="timer-box" id="timerBox">
         <span class="timer-label">TIME LEFT</span>
-        <strong id="timer">02:00:00</strong>
+        <strong id="timer">{{ '%02d:%02d:00'|format(paper.duration_minutes // 60, paper.duration_minutes % 60) }}</strong>
       </div>
     </div>
   </header>
 
-  <main class="test-layout" id="testLayout">
+{% macro exam_details_grid(extra_class='') %}
+      {% if paper.series in ('civil', 'gpsc_civil') %}
+      <div class="instructions-meta-grid instructions-meta-grid--3col{% if extra_class %} {{ extra_class }}{% endif %}">
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Exam Year &amp; Shift</span>
+          <strong>{{ paper.date }}</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Total Questions</span>
+          <strong>{{ paper.question_count }} Questions</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Duration</span>
+          <strong>{{ paper.duration_minutes }} Minutes</strong>
+        </div>
+      </div>
+      {% else %}
+      <div class="instructions-meta-grid{% if extra_class %} {{ extra_class }}{% endif %}">
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Exam Date</span>
+          <strong>{{ paper.date }}</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Shift Time</span>
+          <strong>{{ paper.time }}</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Total Questions</span>
+          <strong>{{ paper.question_count }} Questions</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Duration</span>
+          <strong>{{ paper.duration_minutes }} Minutes</strong>
+        </div>
+      </div>
+      {% endif %}
+{% endmacro %}
+
+  <main class="instructions-layout" id="instructionsLayout">
+    <section class="instructions-card">
+      <div class="instructions-head">
+        <span class="eyebrow">{{ series_label or 'TEST SERIES' }} · PAPER {{ display_num }} · EXAM DETAILS / પરીક્ષાની વિગતો</span>
+        <h1>Instructions · સૂચનાઓ</h1>
+      </div>
+
+      {{ exam_details_grid() }}
+
+      <ul class="instructions-list instructions-bilingual">
+        <li>
+          <span class="inst-en">This test contains <strong>{{ paper.question_count }}</strong> multiple-choice questions across <strong>{{ paper.sections|length }}</strong> sections for <strong>{{ paper.duration_minutes }} minutes</strong>.</span>
+          <span class="inst-gu">આ પરીક્ષામાં <strong>{{ paper.sections|length }}</strong> વિભાગોમાં કુલ <strong>{{ paper.question_count }}</strong> બહુવૈકલ્પિક પ્રશ્નો છે અને કુલ સમય <strong>{{ paper.duration_minutes }} મિનિટ</strong>નો રહેશે.</span>
+        </li>
+        <li>
+          <span class="inst-en">Scoring scheme: <strong>+{{ marks_correct }}</strong> mark for every correct answer and <strong>{{ marks_wrong }}</strong> negative marking (0.25 marks deducted) for every wrong answer.</span>
+          <span class="inst-gu">ગુણાંકન પદ્ધતિ: દરેક સાચા જવાબ માટે <strong>+{{ marks_correct }}</strong> ગુણ મળશે અને દરેક ખોટા જવાબ માટે <strong>{{ marks_wrong }}</strong> નકારાત્મક ગુણ (0.25 ગુણ કપાશે) લાગુ પડશે.</span>
+        </li>
+        <li>
+          <span class="inst-en">Use the Question Palette on the right to jump to any question number or track <strong>Answered</strong> and <strong>Review</strong> status.</span>
+          <span class="inst-gu">કોઈપણ પ્રશ્ન નંબર પર જવા અથવા <strong>Answered</strong> અને <strong>Review</strong> સ્થિતિ જોવા માટે જમણી બાજુની Question Palette નો ઉપયોગ કરો.</span>
+        </li>
+        <li>
+          <span class="inst-en"><strong>Single attempt only:</strong> Once you start the exam, you cannot pause, resume, or restart it.</span>
+          <span class="inst-gu"><strong>ફક્ત એક જ પ્રયત્ન:</strong> એકવાર પરીક્ષા શરૂ કર્યા પછી તેને રોકી (Pause), ફરી શરૂ (Resume) કે રીસ્ટાર્ટ કરી શકાશે નહીં.</span>
+        </li>
+        <li>
+          <span class="inst-en">If you exit, refresh, or navigate away after starting, the test will be <strong>automatically submitted</strong> and on your next visit you will only be able to view the answers.</span>
+          <span class="inst-gu">પરીક્ષા શરૂ કર્યા પછી જો તમે બહાર નીકળશો, પેજ રિફ્રેશ કરશો અથવા પાછા જશો, તો ટેસ્ટ <strong>આપોઆપ સબમિટ</strong> થઈ જશે અને આગલી વખતે તમે ફક્ત જવાબો જ જોઈ શકશો.</span>
+        </li>
+      </ul>
+
+      <div class="instructions-consent">
+        <label class="consent-label" for="agreeCheckbox">
+          <input type="checkbox" id="agreeCheckbox">
+          <span class="consent-text-group">
+            <span>I read all instruction and ready for continue the exams</span>
+            <small class="consent-gu">મેં બધી સૂચનાઓ વાંચી લીધી છે અને પરીક્ષા શરૂ કરવા માટે તૈયાર છું.</small>
+          </span>
+        </label>
+        <div class="instructions-action-row">
+          <button type="button" id="startExamBtn" class="continue-exam-btn" disabled>Continue / આગળ વધો →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <main class="test-layout" id="testLayout" hidden>
     <section class="test-main">
       <div class="test-summary-bar">
-        <div><span class="summary-label">QUESTION</span><strong id="questionCounter">1 / 150</strong></div>
+        <div><span class="summary-label">QUESTION</span><strong id="questionCounter">1 / {{ paper.question_count }}</strong></div>
         <div><span class="summary-label">SECTION</span><strong id="sectionName">English</strong></div>
-        <div><span class="summary-label">ANSWERED</span><strong id="answeredCount">0 / 150</strong></div>
+        <div><span class="summary-label">ANSWERED</span><strong id="answeredCount">0 / {{ paper.question_count }}</strong></div>
       </div>
 
       <article class="question-card" id="questionCard" aria-live="polite">
         <div class="question-card-head">
           <div><span class="question-number" id="questionNumber">Question 1</span><span class="question-section" id="questionSection">English</span></div>
-          <span class="source-page" id="sourcePage">PDF page 1</span>
+          <div class="lang-switch-wrap" id="questionLangWrap" hidden>
+            <span class="lang-switch-label">Language:</span>
+            <div class="lang-toggle" role="group" aria-label="Select question language">
+              <button type="button" class="lang-btn is-active" data-lang="en">English</button>
+              <button type="button" class="lang-btn" data-lang="gu">ગુજરાતી</button>
+            </div>
+          </div>
         </div>
         <div class="question-text" id="questionText">Loading question…</div>
         <div class="question-media" id="questionMedia"></div>
         <div class="options-list" id="optionsList"></div>
       </article>
 
-      <div class="question-actions">
-        <button class="button button-outline" id="previousBtn" type="button">← Previous</button>
-        <div class="middle-actions">
-          <button class="button button-soft" id="clearBtn" type="button">Clear response</button>
-          <button class="button button-review" id="markBtn" type="button">☆ Mark for review</button>
+      <div class="question-actions-dock">
+        <div class="question-actions-inner">
+          <div class="question-actions">
+            <button class="button button-outline" id="previousBtn" type="button">← Previous</button>
+            <div class="middle-actions">
+              <button class="button button-soft" id="clearBtn" type="button">Clear response</button>
+              <button class="button button-review" id="markBtn" type="button">☆ Mark for review</button>
+            </div>
+            <button class="button button-primary" id="nextBtn" type="button">Save &amp; Next →</button>
+          </div>
         </div>
-        <button class="button button-primary" id="nextBtn" type="button">Save &amp; Next →</button>
       </div>
-      <div class="mobile-submit-row"><button class="button button-danger" id="mobileSubmitBtn" type="button">Submit test</button></div>
     </section>
 
-    <aside class="test-sidebar">
+    <button type="button" class="palette-open-tab" id="paletteOpenBtn" title="Show question palette" aria-label="Show question palette">&lt;</button>
+    <div class="palette-backdrop" id="paletteBackdrop" hidden></div>
+
+    <aside class="test-sidebar" id="testSidebar">
       <div class="sidebar-card">
         <div class="sidebar-heading">
           <div><span class="eyebrow">YOUR PROGRESS</span><h2>Question palette</h2></div>
-          <button class="icon-button" id="restartBtn" type="button" title="Clear this attempt and restart" aria-label="Restart paper">↻</button>
+          <button type="button" class="palette-collapse-btn" id="paletteHideBtn" title="Hide question palette" aria-label="Hide question palette">&gt;</button>
         </div>
         <div class="legend-grid">
           <span><i class="legend-dot dot-answered"></i> Answered</span>
@@ -69,31 +166,103 @@
         <div class="sidebar-progress"><div class="progress-track"><span id="progressFill"></span></div><small id="progressText">0% answered</small></div>
         <button class="button button-danger submit-wide" id="submitBtn" type="button">Submit test</button>
       </div>
-      <div class="sidebar-note"><strong>Tip</strong><p>Your selected answers and timer are saved in this browser. You can refresh the page and continue your attempt.</p></div>
+      <div class="sidebar-note"><strong>Single Attempt</strong><p>Exiting or closing this page after starting will submit your test automatically.</p></div>
     </aside>
   </main>
 
   <main class="result-layout" id="resultLayout" hidden>
+    <section class="print-candidate-header" id="printCandidateHeader">
+      <div class="print-brand-row">
+        <strong>THE VORTEX · RESPONSE SHEET</strong>
+        <span>{{ display_title }} ({{ paper.date }} · {{ paper.time }})</span>
+      </div>
+      <div class="print-candidate-meta">
+        <div class="print-candidate-name">User Name: <strong>{% if current_user %}{{ current_user.full_name }} (@{{ current_user.username }}){% endif %}</strong></div>
+        <div class="print-candidate-phone">Phone Number: <strong>{% if current_user and current_user.phone %}{{ current_user.phone }}{% else %}Not provided{% endif %}</strong></div>
+      </div>
+    </section>
     <section class="result-hero">
       <span class="eyebrow">TEST SUBMITTED</span>
       <h1>Paper completed</h1>
       <p id="resultSubtitle">Your practice result is ready.</p>
     </section>
+    {{ exam_details_grid('result-meta-grid') }}
     <section class="result-stats" id="resultStats"></section>
-    <section class="review-section">
-      <div class="review-heading">
-        <div><span class="eyebrow">ANSWER REVIEW</span><h2>Review your responses</h2></div>
-        <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option></select></label>
-      </div>
-      <div id="reviewList" class="review-list"></div>
-    </section>
-    <div class="result-actions"><a class="button button-outline" href="/">Back to all papers</a><button class="button button-primary" id="retakeBtn" type="button">Retake this paper</button></div>
+    <div class="review-layout-grid">
+      <section class="review-section">
+        <div class="review-heading">
+          <div><span class="eyebrow">ANSWER REVIEW</span><h2>Review your responses</h2></div>
+          <div class="review-controls-right">
+            <div class="lang-switch-wrap" id="reviewLangWrap" hidden>
+              <span class="lang-switch-label">Language:</span>
+              <div class="lang-toggle" role="group" aria-label="Select review language">
+                <button type="button" class="lang-btn is-active" data-lang="en">English</button>
+                <button type="button" class="lang-btn" data-lang="gu">ગુજરાતી</button>
+              </div>
+            </div>
+            <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option><option value="marked">Marked for review</option></select></label>
+          </div>
+        </div>
+        <div id="reviewList" class="review-list"></div>
+      </section>
+
+      <button type="button" class="palette-open-tab" id="reviewPaletteOpenBtn" title="Show question palette" aria-label="Show question palette">&lt;</button>
+      <div class="palette-backdrop" id="reviewPaletteBackdrop" hidden></div>
+
+      <aside class="review-sidebar" id="reviewSidebar">
+        <div class="sidebar-card review-palette-card">
+          <div class="sidebar-heading">
+            <div><span class="eyebrow">REVIEW NAVIGATION</span><h2>Question palette</h2></div>
+            <button type="button" class="palette-collapse-btn" id="reviewPaletteHideBtn" title="Hide question palette" aria-label="Hide question palette">&gt;</button>
+          </div>
+          <div class="legend-grid">
+            <span><i class="legend-dot dot-answered"></i> Correct</span>
+            <span><i class="legend-dot dot-incorrect"></i> Incorrect</span>
+            <span><i class="legend-dot dot-review"></i> Marked</span>
+            <span><i class="legend-dot dot-empty"></i> Not answered</span>
+          </div>
+          <label class="filter-label" for="reviewSectionFilter">Show question numbers</label>
+          <select id="reviewSectionFilter" class="section-filter"><option value="all">All sections</option></select>
+          <div class="question-palette" id="reviewPalette" aria-label="Review question navigation"></div>
+          <button type="button" class="button button-primary submit-wide" id="printResponseBtn">Print / Save PDF</button>
+        </div>
+      </aside>
+    </div>
+    <div class="result-actions"><a class="button button-outline" href="{{ series_url or '/cce-test-series' }}">Back to all papers</a></div>
   </main>
+
+  <div class="report-modal" id="reportModal" hidden role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
+    <div class="report-modal-backdrop" id="reportModalBackdrop"></div>
+    <div class="report-modal-card">
+      <div class="report-modal-head">
+        <h3 id="reportModalTitle">Report Question Mistake</h3>
+        <button type="button" class="report-close-btn" id="reportCloseBtn" aria-label="Close">×</button>
+      </div>
+      <p class="report-target-label" id="reportTargetLabel">Question 1</p>
+      <form id="reportForm">
+        <label class="report-field-label" for="reportIssueType">Issue type</label>
+        <select id="reportIssueType" class="section-filter report-select">
+          <option value="Question text or wording mistake">Question text or wording mistake</option>
+          <option value="Option or image mistake">Option or image mistake</option>
+          <option value="Wrong answer key">Wrong answer key</option>
+          <option value="Other mistake">Other mistake</option>
+        </select>
+        <label class="report-field-label" for="reportNote">Details (optional)</label>
+        <textarea id="reportNote" class="report-textarea" rows="3" placeholder="Describe the mistake in this question or answer…"></textarea>
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="reportCancelBtn">Cancel</button>
+          <button type="submit" class="button button-primary" id="reportSubmitBtn">Submit Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
-    window.CCE_PAPER_ID = {{ paper.id }};
-    window.CCE_PAPER_TITLE = {{ paper.title|tojson }};
+    window.VORTEX_USER_ID = {{ current_user.id if current_user else 0 }};
+    window.VORTEX_IS_LOGGED_IN = {{ 'true' if current_user else 'false' }};
+    window.VORTEX_PAPER_ID = {{ paper.id }};
+    window.VORTEX_PAPER_TITLE = {{ display_title|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/test.js') }}"></script>
 </body>

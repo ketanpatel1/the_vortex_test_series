@@ -1,7 +1,7 @@
 [project]
-name = "cce2-test-series"
+name = "the-vortex"
 version = "0.1.0"
-description = "Local Flask practice test portal for GSSSB CCE 2026 papers"
+description = "The Vortex - Local Flask practice test portal for GSSSB CCE 2026 papers"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

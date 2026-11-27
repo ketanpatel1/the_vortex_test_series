@@ -1,0 +1,166 @@
+<!-- Floating Right-Bottom Vortex Circle & Live Performance Modal -->
+<div class="vortex-fab-wrap" id="vortexFabWrap" data-user-id="{{ current_user.id if current_user else 0 }}">
+  <span class="vortex-live-tooltip" id="vortexLiveTooltip" hidden>Activating Vortex…</span>
+  <button type="button" class="vortex-fab" id="vortexFabBtn" title="Open The Vortex Stats"
+    aria-label="Open The Vortex performance stats">
+    <svg class="vortex-progress-ring" viewBox="0 0 76 76" aria-hidden="true">
+      <circle class="vortex-ring-bg" cx="38" cy="38" r="34"></circle>
+      <circle class="vortex-ring-fill" cx="38" cy="38" r="34"></circle>
+    </svg>
+    <span class="vortex-aura" aria-hidden="true"></span>
+    <svg class="vortex-spiral-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="vortexGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#93c5fd" />
+          <stop offset="50%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#a78bfa" />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="32" r="26" stroke="url(#vortexGrad)" stroke-width="2.4" stroke-dasharray="18 7 10 6"
+        stroke-linecap="round" />
+      <circle cx="32" cy="32" r="19" stroke="#e0f2fe" stroke-width="2.4" stroke-dasharray="14 6 8 6"
+        stroke-linecap="round" opacity="0.92" />
+      <circle cx="32" cy="32" r="12" stroke="#60a5fa" stroke-width="2.5" stroke-dasharray="10 5"
+        stroke-linecap="round" />
+      <path
+        d="M32 10C44 10 52 19 52 32C52 43 43 50 32 50C22 50 15 43 15 33C15 24 22 18 30 18C37 18 42 23 42 30C42 36 37 40 32 40C28 40 25 37 25 33"
+        stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.9" />
+      <circle cx="32" cy="32" r="4.2" fill="#ffffff" />
+    </svg>
+  </button>
+</div>
+
+<div class="report-modal vortex-modal" id="vortexStatsModal" hidden role="dialog" aria-modal="true"
+  aria-labelledby="vortexModalTitle">
+  <div class="report-modal-backdrop" id="vortexModalBackdrop"></div>
+  <div class="report-modal-card vortex-modal-card">
+    <div class="vortex-modal-hero">
+      <div>
+        <span class="eyebrow">THE VORTEX · LIVE INSIGHTS</span>
+        <h3 id="vortexModalTitle">Your Performance Summary</h3>
+        <p class="vortex-modal-sub" id="vortexUserSub">Loading your live stats…</p>
+      </div>
+      <button type="button" class="report-close-btn" id="vortexModalClose" aria-label="Close">×</button>
+    </div>
+
+    <div class="vortex-stats-grid">
+      <div class="vortex-stat-box vortex-stat-accent">
+        <span class="vortex-stat-label">Overall Accuracy</span>
+        <strong class="vortex-stat-val" id="vxAccuracy">0%</strong>
+        <small class="vortex-stat-hint" id="vxAccuracyHint">0 / 0 answers correct</small>
+      </div>
+      <div class="vortex-stat-box">
+        <span class="vortex-stat-label">Overall Average %</span>
+        <strong class="vortex-stat-val" id="vxAvgPct">0%</strong>
+        <small class="vortex-stat-hint" id="vxBestHint">Best score: 0%</small>
+      </div>
+      <div class="vortex-stat-box">
+        <span class="vortex-stat-label">Tests Attended</span>
+        <strong class="vortex-stat-val" id="vxAttended">0 / 0</strong>
+        <small class="vortex-stat-hint" id="vxSubmittedHint">0 submitted</small>
+      </div>
+      <div class="vortex-stat-box vortex-stat-green">
+        <span class="vortex-stat-label">Free Mock Days</span>
+        <strong class="vortex-stat-val" id="vxFreeDays">Unlimited</strong>
+        <small class="vortex-stat-hint" id="vxDaysHint">All mock papers unlocked</small>
+      </div>
+    </div>
+
+    <div class="vortex-detail-strip" id="vxDetailStrip">
+      <span><strong id="vxCorrect">0</strong> Correct</span>
+      <span><strong id="vxWrong">0</strong> Wrong</span>
+      <span><strong id="vxTotalSolved">0</strong> Attempted Qs</span>
+    </div>
+
+    <div class="vortex-modal-footer" id="vxGuestFooter" hidden>
+      <p>Sign in or submit a test to sync your accuracy &amp; scores across devices.</p>
+      <a class="button button-primary" href="{{ url_for('login_page', next=request.full_path.rstrip('?')) }}">Login /
+        Verify →</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const fabBtn = document.getElementById('vortexFabBtn');
+    const tooltip = document.getElementById('vortexLiveTooltip');
+    const modal = document.getElementById('vortexStatsModal');
+    const backdrop = document.getElementById('vortexModalBackdrop');
+    const closeBtn = document.getElementById('vortexModalClose');
+    if (!fabBtn || !modal) return;
+
+    let animating = false;
+    const ANIMATION_MS = 1000;
+
+    function countLocalAttended() {
+      const wrap = document.getElementById('vortexFabWrap');
+      const uid = Number((wrap && wrap.dataset.userId) || 0);
+      const prefix = `the-vortex-u${uid}-paper-`;
+    let count = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+        if (parsed && (parsed.started || parsed.result)) count++;
+      }
+    } catch (_) { }
+    return count;
+  }
+
+      function populateStats(data) {
+    const attended = Math.max(Number(data.tests_attended || 0), countLocalAttended());
+    const totalAvail = Number(data.total_available_tests || 0);
+    document.getElementById('vxAccuracy').textContent = `${data.overall_accuracy ?? 0}%`;
+    document.getElementById('vxAccuracyHint').textContent = `${data.total_correct || 0} / ${data.total_attempted_questions || 0} answers correct`;
+    document.getElementById('vxAvgPct').textContent = `${data.overall_avg_percentage ?? 0}%`;
+    document.getElementById('vxBestHint').textContent = `Best score: ${data.best_percentage ?? 0}%`;
+    document.getElementById('vxAttended').textContent = `${attended} / ${totalAvail}`;
+    document.getElementById('vxSubmittedHint').textContent = `${data.tests_submitted || 0} submitted`;
+    document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Unlimited (Free)';
+    document.getElementById('vxDaysHint').textContent = data.logged_in
+      ? `Active for ${data.days_active || 1} day(s) · ${totalAvail} mocks free`
+      : `${totalAvail} free mock papers available`;
+    document.getElementById('vxCorrect').textContent = String(data.total_correct || 0);
+    document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
+    document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);
+    document.getElementById('vortexUserSub').textContent = data.logged_in
+      ? `${data.full_name || data.username} (@${data.username})`
+      : 'Guest Session · Practice Mode';
+    document.getElementById('vxGuestFooter').hidden = Boolean(data.logged_in);
+  }
+
+  fabBtn.addEventListener('click', () => {
+    if (animating) return;
+    animating = true;
+    fabBtn.classList.add('is-activating');
+    if (tooltip) {
+      tooltip.hidden = false;
+      tooltip.textContent = 'Vortex Live…';
+    }
+
+    const statsPromise = fetch('/api/vortex-stats')
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+
+    setTimeout(async () => {
+      const stats = await statsPromise;
+      populateStats(stats);
+      fabBtn.classList.remove('is-activating');
+      if (tooltip) tooltip.hidden = true;
+      animating = false;
+      modal.hidden = false;
+    }, ANIMATION_MS);
+  });
+
+  function closeModal() {
+    modal.hidden = true;
+  }
+
+  closeBtn.addEventListener('click', closeModal);
+  backdrop.addEventListener('click', closeModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.hidden) closeModal();
+  });
+    }) ();
+</script>

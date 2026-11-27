@@ -1,13 +1,20 @@
 (() => {
   'use strict';
 
-  const paperId = Number(window.CCE_PAPER_ID);
-  const storageKey = `cce2-paper-${paperId}`;
+  const paperId = Number(window.VORTEX_PAPER_ID);
+  const userId = Number(window.VORTEX_USER_ID || 0);
+  const isLoggedIn = Boolean(window.VORTEX_IS_LOGGED_IN);
+  const storageKey = `the-vortex-u${userId}-paper-${paperId}`;
+  const guestStorageKey = `the-vortex-u0-paper-${paperId}`;
   const durationFallback = 120;
 
   const el = (id) => document.getElementById(id);
+  const instructionsLayout = el('instructionsLayout');
   const testLayout = el('testLayout');
   const resultLayout = el('resultLayout');
+  const agreeCheckbox = el('agreeCheckbox');
+  const startExamBtn = el('startExamBtn');
+  const headerBackLink = el('headerBackLink');
   const timerEl = el('timer');
   const timerBox = el('timerBox');
   const questionText = el('questionText');
@@ -15,6 +22,7 @@
   const optionsList = el('optionsList');
   const palette = el('questionPalette');
   const toast = el('toast');
+  const reportModal = el('reportModal');
 
   let paper = null;
   let questions = [];
@@ -22,22 +30,55 @@
   let marked = [];
   let currentIndex = 0;
   let deadline = 0;
+  let started = false;
   let resultData = null;
   let timerInterval = null;
   let submitting = false;
   let toastTimeout = null;
+  let reportingQuestionNumber = null;
+  let isBilingual = false;
+  let currentLang = 'en';
+  const langStorageKey = `the-vortex-lang-${paperId}`;
 
-  const freshStart = new URLSearchParams(window.location.search).has('fresh');
-  if (freshStart) {
-    try { localStorage.removeItem(storageKey); } catch (_) {}
-    window.history.replaceState({}, '', window.location.pathname);
+  function getQuestionText(q) {
+    if (!isBilingual) return q.text || '';
+    return currentLang === 'gu' ? (q.text_gu || q.text || '') : (q.text_en || q.text || '');
+  }
+
+  function getOptionText(option) {
+    if (!isBilingual) return option.text || '';
+    return currentLang === 'gu'
+      ? (option.text_gu || option.text || '')
+      : (option.text_en || option.text || '');
+  }
+
+  function syncLanguageUI() {
+    const qWrap = el('questionLangWrap');
+    const rWrap = el('reviewLangWrap');
+    if (qWrap) qWrap.hidden = !isBilingual;
+    if (rWrap) rWrap.hidden = !isBilingual;
+    document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.lang === currentLang);
+    });
+  }
+
+  function setLanguage(lang) {
+    if (lang !== 'en' && lang !== 'gu') return;
+    currentLang = lang;
+    try { localStorage.setItem(langStorageKey, lang); } catch (_) {}
+    syncLanguageUI();
+    if (resultData) {
+      renderReview();
+    } else if (questions.length) {
+      renderQuestion();
+    }
   }
 
   function showToast(message) {
     toast.textContent = message;
     toast.classList.add('show');
     clearTimeout(toastTimeout);
-    toastTimeout = setTimeout(() => toast.classList.remove('show'), 2000);
+    toastTimeout = setTimeout(() => toast.classList.remove('show'), 2200);
   }
 
   function readSavedState() {
@@ -52,6 +93,7 @@
   function saveState() {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
+        started,
         answers,
         marked,
         currentIndex,
@@ -116,10 +158,7 @@
     el('questionNumber').textContent = `Question ${q.number}`;
     el('questionSection').textContent = q.section || 'General';
     el('sectionName').textContent = q.section || 'General';
-    el('sourcePage').textContent = q.source_pages?.length
-      ? `PDF page${q.source_pages.length > 1 ? 's' : ''} ${q.source_pages.join(', ')}`
-      : '';
-    questionText.textContent = q.text || '';
+    questionText.textContent = getQuestionText(q);
     questionMedia.replaceChildren();
     appendImages(questionMedia, q.stem_images);
 
@@ -147,7 +186,8 @@
       letter.textContent = String(option.id);
       const content = document.createElement('span');
       content.className = 'option-content';
-      if (option.text) content.appendChild(document.createTextNode(option.text));
+      const optText = getOptionText(option);
+      if (optText) content.appendChild(document.createTextNode(optText));
       appendImages(content, option.images);
 
       label.append(radio, letter, content);
@@ -162,11 +202,34 @@
     saveState();
   }
 
+  function isMobileViewport() {
+    return window.matchMedia('(max-width: 760px)').matches;
+  }
+
+  function openPalette(container, backdropId) {
+    if (isMobileViewport()) {
+      container.classList.add('palette-open');
+      el(backdropId).hidden = false;
+    } else {
+      container.classList.remove('palette-collapsed');
+    }
+  }
+
+  function closePalette(container, backdropId) {
+    if (isMobileViewport()) {
+      container.classList.remove('palette-open');
+      el(backdropId).hidden = true;
+    } else {
+      container.classList.add('palette-collapsed');
+    }
+  }
+
   function goToQuestion(number) {
     const index = questions.findIndex(q => q.number === number);
     if (index < 0) return;
     currentIndex = index;
     renderQuestion();
+    if (isMobileViewport()) closePalette(testLayout, 'paletteBackdrop');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -190,11 +253,17 @@
 
   function setUpSectionFilter() {
     const select = el('sectionFilter');
+    const reviewSelect = el('reviewSectionFilter');
     paper.sections.forEach(section => {
       const option = document.createElement('option');
       option.value = section;
       option.textContent = section;
       select.appendChild(option);
+
+      const rOption = document.createElement('option');
+      rOption.value = section;
+      rOption.textContent = section;
+      reviewSelect.appendChild(rOption);
     });
     select.addEventListener('change', () => {
       const filter = select.value;
@@ -207,6 +276,7 @@
         renderPalette();
       }
     });
+    reviewSelect.addEventListener('change', renderReviewPalette);
   }
 
   function buildStat(label, value) {
@@ -220,12 +290,38 @@
     return card;
   }
 
+  function openReportModal(questionNumber) {
+    reportingQuestionNumber = questionNumber;
+    el('reportTargetLabel').textContent = `${window.VORTEX_PAPER_TITLE} · Question ${questionNumber}`;
+    el('reportNote').value = '';
+    el('reportSubmitBtn').disabled = false;
+    reportModal.hidden = false;
+  }
+
+  function closeReportModal() {
+    reportModal.hidden = true;
+    reportingQuestionNumber = null;
+  }
+
   function renderResults(data) {
     resultData = data;
+    started = true;
+    clearInterval(timerInterval);
     saveState();
+
+    testLayout.classList.remove('palette-open');
+    el('paletteBackdrop').hidden = true;
+    resultLayout.classList.remove('palette-open');
+    el('reviewPaletteBackdrop').hidden = true;
+    document.body.classList.remove('instructions-mode');
+    document.body.classList.add('result-mode');
+    instructionsLayout.hidden = true;
     testLayout.hidden = true;
     resultLayout.hidden = false;
-    el('resultSubtitle').textContent = `${window.CCE_PAPER_TITLE} · ${data.attempted} attempted out of ${data.total}.`;
+    timerBox.hidden = true;
+
+    const deducted = Number((data.wrong * 0.25).toFixed(2));
+    el('resultSubtitle').textContent = `${window.VORTEX_PAPER_TITLE} · ${data.attempted} attempted out of ${data.total} · Wrong answer deduction: -${deducted} marks (-0.25 each).`;
 
     const stats = el('resultStats');
     stats.replaceChildren(
@@ -236,8 +332,48 @@
       buildStat('Accuracy', `${data.percentage}%`),
     );
     el('reviewFilter').value = 'all';
+    renderReviewPalette();
     renderReview();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function scrollToReviewQuestion(number) {
+    let targetCard = document.getElementById(`review-q-${number}`);
+    if (!targetCard) {
+      el('reviewFilter').value = 'all';
+      renderReview();
+      targetCard = document.getElementById(`review-q-${number}`);
+    }
+    if (isMobileViewport()) closePalette(resultLayout, 'reviewPaletteBackdrop');
+    if (!targetCard) return;
+    targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    targetCard.classList.remove('is-highlighted');
+    void targetCard.offsetWidth;
+    targetCard.classList.add('is-highlighted');
+  }
+
+  function renderReviewPalette() {
+    const reviewPalette = el('reviewPalette');
+    if (!reviewPalette || !resultData || !questions.length) return;
+    reviewPalette.replaceChildren();
+    const sectionFilter = el('reviewSectionFilter').value;
+    const resultByNumber = new Map(resultData.review.map(item => [item.number, item]));
+    const list = questions.filter(q => sectionFilter === 'all' || q.section === sectionFilter);
+
+    list.forEach((q) => {
+      const answer = resultByNumber.get(q.number);
+      const status = !answer || answer.selected === null ? 'unanswered' : (answer.is_correct ? 'correct' : 'incorrect');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'palette-button';
+      button.textContent = q.number;
+      if (status === 'correct') button.classList.add('answered');
+      else if (status === 'incorrect') button.classList.add('incorrect');
+      if (isMarked(q.number)) button.classList.add('review-marked');
+      button.setAttribute('aria-label', `Jump to review question ${q.number}`);
+      button.addEventListener('click', () => scrollToReviewQuestion(q.number));
+      reviewPalette.appendChild(button);
+    });
   }
 
   function renderReview() {
@@ -251,25 +387,49 @@
       const answer = resultByNumber.get(q.number);
       if (!answer) return;
       const status = answer.selected === null ? 'unanswered' : (answer.is_correct ? 'correct' : 'incorrect');
-      if (filter !== 'all' && filter !== status && !(filter === 'wrong' && status === 'incorrect')) return;
+      const questionMarked = isMarked(q.number);
+      if (filter === 'marked') {
+        if (!questionMarked) return;
+      } else if (filter !== 'all' && filter !== status && !(filter === 'wrong' && status === 'incorrect')) {
+        return;
+      }
 
       const card = document.createElement('article');
       card.className = `review-card ${status}`;
+      card.id = `review-q-${q.number}`;
       const head = document.createElement('div');
       head.className = 'review-card-head';
       const label = document.createElement('span');
       label.className = 'review-q-label';
       label.textContent = `Q.${q.number} · ${q.section}`;
+
+      const headRight = document.createElement('div');
+      headRight.className = 'review-head-actions';
+      if (questionMarked) {
+        const markBadge = document.createElement('span');
+        markBadge.className = 'review-marked-badge';
+        markBadge.textContent = '★ Marked';
+        headRight.appendChild(markBadge);
+      }
       const badge = document.createElement('span');
       badge.className = `review-status ${status}`;
       badge.textContent = status === 'correct' ? 'Correct' : status === 'incorrect' ? 'Incorrect' : 'Not answered';
-      head.append(label, badge);
+
+      const rptBtn = document.createElement('button');
+      rptBtn.type = 'button';
+      rptBtn.className = 'report-btn report-btn-sm';
+      rptBtn.textContent = '⚑ Report';
+      rptBtn.addEventListener('click', () => openReportModal(q.number));
+
+      headRight.append(badge, rptBtn);
+      head.append(label, headRight);
       card.appendChild(head);
 
-      if (q.text) {
+      const qDisplayText = getQuestionText(q);
+      if (qDisplayText) {
         const prompt = document.createElement('div');
         prompt.className = 'review-q-text';
-        prompt.textContent = q.text;
+        prompt.textContent = qDisplayText;
         card.appendChild(prompt);
       }
       if (q.stem_images?.length) {
@@ -287,7 +447,7 @@
         if (option.id === answer.correct_option) row.classList.add('is-correct');
         if (option.id === answer.selected && answer.selected !== answer.correct_option) row.classList.add('is-selected-wrong');
         const text = document.createElement('div');
-        text.textContent = `${option.id}. ${option.text || ''}`;
+        text.textContent = `${option.id}. ${getOptionText(option)}`;
         row.appendChild(text);
         if (option.images?.length) appendImages(row, option.images);
         optionBox.appendChild(row);
@@ -309,40 +469,120 @@
     }
   }
 
-  async function submitTest(auto = false) {
+  async function redirectToLoginForResult() {
+    saveState();
+    try {
+      const res = await fetch(`/api/pending-submit/${paperId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers, marked }),
+      });
+      const data = await res.json().catch(() => ({}));
+      window.location.href = data.redirect || `/login?next=${encodeURIComponent('/test/' + paperId)}&from_submit=1`;
+    } catch (_) {
+      window.location.href = `/login?next=${encodeURIComponent('/test/' + paperId)}&from_submit=1`;
+    }
+  }
+
+  async function submitTest(auto = false, silent = false) {
     if (submitting || resultData) return;
-    if (!auto && !window.confirm('Submit this paper now? You will see your score and answer review.')) return;
+    if (!auto && !window.confirm('Submit this paper now? You will need to login/verify to view your score and response sheet.')) return;
     submitting = true;
     clearInterval(timerInterval);
     el('submitBtn').disabled = true;
-    el('mobileSubmitBtn').disabled = true;
-    showToast(auto ? 'Time is over. Submitting your paper…' : 'Submitting your paper…');
+    if (!silent) {
+      showToast('Submitting your paper…');
+    }
+
+    if (!isLoggedIn) {
+      await redirectToLoginForResult();
+      return;
+    }
 
     try {
       const response = await fetch(`/api/submit/${paperId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answers }),
+        body: JSON.stringify({ answers, marked }),
       });
+      if (response.status === 401) {
+        await redirectToLoginForResult();
+        return;
+      }
       if (!response.ok) throw new Error('Unable to submit the paper.');
       const data = await response.json();
-      renderResults(data);
+      if (silent) {
+        resultData = data;
+        saveState();
+      } else {
+        renderResults(data);
+      }
     } catch (error) {
       submitting = false;
       el('submitBtn').disabled = false;
-      el('mobileSubmitBtn').disabled = false;
-      showToast(error.message || 'Submission failed. Please try again.');
-      updateTimer();
-      timerInterval = setInterval(updateTimer, 1000);
+      if (!silent) {
+        showToast(error.message || 'Submission failed. Please try again.');
+        updateTimer();
+        timerInterval = setInterval(updateTimer, 1000);
+      }
     }
   }
 
+  function startExam() {
+    if (started || resultData) return;
+    started = true;
+    deadline = Date.now() + (paper.duration_minutes || durationFallback) * 60 * 1000;
+    saveState();
+    fetch(`/api/attempt/start/${paperId}`, { method: 'POST' }).catch(() => {});
+
+    testLayout.classList.remove('palette-open');
+    el('paletteBackdrop').hidden = true;
+    resultLayout.classList.remove('palette-open');
+    el('reviewPaletteBackdrop').hidden = true;
+    document.body.classList.remove('instructions-mode');
+    instructionsLayout.hidden = true;
+    resultLayout.hidden = true;
+    testLayout.hidden = false;
+    timerBox.hidden = false;
+
+    renderQuestion();
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 1000);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function wireActions() {
+    agreeCheckbox.addEventListener('change', () => {
+      startExamBtn.disabled = !agreeCheckbox.checked;
+      startExamBtn.classList.toggle('is-ready', agreeCheckbox.checked);
+    });
+
+    startExamBtn.addEventListener('click', () => {
+      if (!agreeCheckbox.checked) return;
+      startExam();
+    });
+
+    headerBackLink.addEventListener('click', async (event) => {
+      if (started && !resultData) {
+        event.preventDefault();
+        await submitTest(true, true);
+        window.location.href = headerBackLink.href;
+      }
+    });
+
     el('previousBtn').addEventListener('click', () => {
-      if (currentIndex > 0) { currentIndex--; renderQuestion(); }
+      if (currentIndex > 0) {
+        currentIndex--;
+        renderQuestion();
+        if (window.scrollY > 20) window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
     el('nextBtn').addEventListener('click', () => {
-      if (currentIndex < questions.length - 1) { currentIndex++; renderQuestion(); }
+      if (currentIndex < questions.length - 1) {
+        currentIndex++;
+        renderQuestion();
+        if (window.scrollY > 20) window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
     el('clearBtn').addEventListener('click', () => {
       const number = currentQuestion().number;
@@ -358,19 +598,81 @@
       renderQuestion();
     });
     el('submitBtn').addEventListener('click', () => submitTest(false));
-    el('mobileSubmitBtn').addEventListener('click', () => submitTest(false));
-    el('restartBtn').addEventListener('click', () => {
-      if (window.confirm('Clear this attempt and restart the paper from Question 1?')) {
-        try { localStorage.removeItem(storageKey); } catch (_) {}
-        window.location.href = `${window.location.pathname}?fresh=1`;
+    el('paletteOpenBtn').addEventListener('click', () => openPalette(testLayout, 'paletteBackdrop'));
+    el('paletteHideBtn').addEventListener('click', () => closePalette(testLayout, 'paletteBackdrop'));
+    el('paletteBackdrop').addEventListener('click', () => closePalette(testLayout, 'paletteBackdrop'));
+    el('reviewPaletteOpenBtn').addEventListener('click', () => openPalette(resultLayout, 'reviewPaletteBackdrop'));
+    el('reviewPaletteHideBtn').addEventListener('click', () => closePalette(resultLayout, 'reviewPaletteBackdrop'));
+    el('reviewPaletteBackdrop').addEventListener('click', () => closePalette(resultLayout, 'reviewPaletteBackdrop'));
+    el('reviewFilter').addEventListener('change', renderReview);
+    document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
+    });
+    const printBtn = el('printResponseBtn');
+    if (printBtn) {
+      printBtn.addEventListener('click', () => {
+        if (isMobileViewport()) closePalette(resultLayout, 'reviewPaletteBackdrop');
+        const filterEl = el('reviewFilter');
+        const prevFilter = filterEl ? filterEl.value : 'all';
+        if (filterEl && prevFilter !== 'all') {
+          filterEl.value = 'all';
+          renderReview();
+        }
+        window.print();
+        if (filterEl && prevFilter !== 'all') {
+          const restore = () => {
+            filterEl.value = prevFilter;
+            renderReview();
+            window.removeEventListener('afterprint', restore);
+          };
+          window.addEventListener('afterprint', restore);
+        }
+      });
+    }
+
+    el('reportCloseBtn').addEventListener('click', closeReportModal);
+    el('reportCancelBtn').addEventListener('click', closeReportModal);
+    el('reportModalBackdrop').addEventListener('click', closeReportModal);
+
+    el('reportForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!reportingQuestionNumber) return;
+      const submitBtn = el('reportSubmitBtn');
+      submitBtn.disabled = true;
+      try {
+        const res = await fetch('/api/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paper_id: paperId,
+            question_number: reportingQuestionNumber,
+            issue_type: el('reportIssueType').value,
+            note: el('reportNote').value,
+          }),
+        });
+        if (!res.ok) throw new Error('Could not submit report.');
+        const reportedQ = reportingQuestionNumber;
+        closeReportModal();
+        showToast(`Report submitted for Question ${reportedQ}. Thank you!`);
+      } catch (err) {
+        submitBtn.disabled = false;
+        showToast(err.message || 'Failed to submit report.');
       }
     });
-    el('reviewFilter').addEventListener('change', renderReview);
-    el('retakeBtn').addEventListener('click', () => {
-      try { localStorage.removeItem(storageKey); } catch (_) {}
-      window.location.href = `${window.location.pathname}?fresh=1`;
+
+    // If the user leaves, closes, or refreshes after starting, save state and keepalive-submit.
+    window.addEventListener('pagehide', () => {
+      if (started && !resultData && !submitting) {
+        saveState();
+        if (navigator.sendBeacon) {
+          const endpoint = isLoggedIn ? `/api/submit/${paperId}` : `/api/pending-submit/${paperId}`;
+          navigator.sendBeacon(
+            endpoint,
+            new Blob([JSON.stringify({ answers, marked })], { type: 'application/json' }),
+          );
+        }
+      }
     });
-    window.addEventListener('beforeunload', saveState);
   }
 
   async function init() {
@@ -380,30 +682,66 @@
       paper = await response.json();
       questions = paper.questions;
       if (!questions.length) throw new Error('This paper has no questions.');
+      isBilingual = Boolean(paper.bilingual || questions.some(q => q.text_en && q.text_gu));
+      try {
+        const savedLang = localStorage.getItem(langStorageKey);
+        if (savedLang === 'en' || savedLang === 'gu') currentLang = savedLang;
+      } catch (_) {}
+      syncLanguageUI();
 
       const saved = readSavedState();
-      if (saved) {
+      const serverAttempt = paper.attempt || null;
+
+      if (isLoggedIn && serverAttempt && serverAttempt.submitted && serverAttempt.result) {
+        answers = serverAttempt.answers || {};
+        marked = serverAttempt.marked || [];
+        started = true;
+        resultData = serverAttempt.result;
+        try { localStorage.removeItem(guestStorageKey); } catch (_) {}
+      } else if (saved) {
         answers = saved.answers || {};
         marked = saved.marked || [];
         currentIndex = Math.max(0, Math.min(questions.length - 1, Number(saved.currentIndex || 0)));
         deadline = Number(saved.deadline || 0);
-        resultData = saved.result || null;
+        started = Boolean(saved.started || (serverAttempt && serverAttempt.started));
+        resultData = isLoggedIn ? (saved.result || null) : null;
+      } else if (serverAttempt && serverAttempt.started) {
+        started = true;
+      } else if (isLoggedIn && userId > 0) {
+        try {
+          const guestRaw = localStorage.getItem(guestStorageKey);
+          if (guestRaw) {
+            const guestSaved = JSON.parse(guestRaw);
+            if (guestSaved && guestSaved.started) {
+              answers = guestSaved.answers || {};
+              marked = guestSaved.marked || [];
+              started = true;
+              localStorage.removeItem(guestStorageKey);
+            }
+          }
+        } catch (_) {}
       }
-      if (!deadline && !resultData) deadline = Date.now() + (paper.duration_minutes || durationFallback) * 60 * 1000;
 
       setUpSectionFilter();
       wireActions();
-      if (resultData) {
+
+      if (isLoggedIn && resultData) {
         renderResults(resultData);
         return;
       }
-      renderQuestion();
-      if (deadline <= Date.now()) {
-        submitTest(true);
-      } else {
-        updateTimer();
-        timerInterval = setInterval(updateTimer, 1000);
+
+      // If started previously and exited/reloaded, auto-submit immediately (or redirect guest to login).
+      if (started) {
+        await submitTest(true, false);
+        return;
       }
+
+      // Fresh visit: show Instructions screen first; timer stays paused until Continue is clicked.
+      document.body.classList.add('instructions-mode');
+      timerBox.hidden = true;
+      instructionsLayout.hidden = false;
+      testLayout.hidden = true;
+      resultLayout.hidden = true;
     } catch (error) {
       questionText.textContent = error.message || 'Something went wrong while loading the test.';
     }

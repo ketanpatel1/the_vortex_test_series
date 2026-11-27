@@ -4,97 +4,514 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
-  <title>CCE 2 Test Series</title>
+  <title>The Vortex</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/" aria-label="CCE 2 Test Series home">
-        <span class="brand-mark">CCE</span>
-        <span><strong>CCE 2</strong><small>TEST SERIES</small></span>
+      <a class="brand" href="/" aria-label="The Vortex home">
+        <span class="brand-mark">TV</span>
+        <span><strong>THE VORTEX</strong><small>TEST SERIES</small></span>
       </a>
-      <span class="header-note">Responsive practice portal</span>
+      <div class="header-user-bar">
+        {% if current_user %}
+          {% if current_user.role == 'admin' %}
+          <a class="header-pill-btn header-admin-btn" href="{{ url_for('admin_page') }}">Admin Panel</a>
+          {% endif %}
+          <span class="user-badge" title="{{ current_user.full_name }}">
+            <span class="user-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+            </span>
+            <strong>{{ current_user.username }}</strong>
+          </span>
+          <a class="header-pill-btn header-logout-btn" href="{{ url_for('logout') }}">Logout</a>
+        {% else %}
+          <a class="user-badge user-login-badge" href="{{ url_for('login_page', next=request.full_path.rstrip('?')) }}" title="Login">
+            <span class="user-avatar" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+            </span>
+            <strong>Login</strong>
+          </a>
+        {% endif %}
+      </div>
     </div>
   </header>
 
   <main class="home-wrap">
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">GSSSB · COMBINED COMPETITIVE EXAMINATION</p>
-        <h1>Your CCE practice, paper by paper.</h1>
-        <p class="hero-description">Choose a shift, attempt the full 150-question paper, and review your answers when you submit.</p>
-      </div>
-      <div class="hero-tag">2026<br><span>QUESTION PAPERS</span></div>
-    </section>
-
-    <section class="stats-grid" aria-label="Test series overview">
-      <article class="stat-card"><span class="stat-number">{{ paper_count }}</span><span class="stat-label">Full papers</span></article>
-      <article class="stat-card"><span class="stat-number">{{ '{:,}'.format(question_count) }}</span><span class="stat-label">Questions</span></article>
-      <article class="stat-card"><span class="stat-number">5</span><span class="stat-label">Sections</span></article>
-      <article class="stat-card"><span class="stat-number">120</span><span class="stat-label">Minutes per paper</span></article>
-    </section>
-
-    <section class="section-overview">
-      <div>
-        <p class="eyebrow">PAPER STRUCTURE</p>
-        <h2>Five sections in every paper</h2>
-      </div>
-      <div class="section-pills">
-        {% for section in sections %}<span class="section-pill">{{ section }}</span>{% endfor %}
+        <h1 class="hero-quote" id="heroQuote">Every mistake you make in a test series is one less mistake you will make on exam day.</h1>
       </div>
     </section>
 
     <section class="papers-section">
       <div class="papers-heading">
         <div>
-          <p class="eyebrow">SELECT A SHIFT</p>
-          <h2>Available test papers</h2>
+          <h2>Available test series</h2>
         </div>
-        <label class="search-wrap"><span class="sr-only">Search papers</span><input id="paperSearch" type="search" placeholder="Search date or shift…"></label>
       </div>
 
-      <div class="papers-grid" id="papersGrid">
-        {% for paper in papers %}
-        <article class="paper-card" data-search="{{ paper.title|lower }} {{ paper.date|lower }} {{ paper.time|lower }}">
-          <div class="paper-card-top">
-            <span class="paper-id">PAPER {{ '%02d'|format(paper.id) }}</span>
-            <span class="paper-duration">{{ paper.duration_minutes }} min</span>
+      <div class="folders-grid">
+        <article class="series-folder-card">
+          <div class="folder-bg-decor" aria-hidden="true">
+            <span class="folder-blob folder-blob-top"></span>
+            <span class="folder-blob folder-blob-bottom"></span>
           </div>
-          <h3>{{ paper.date }}</h3>
-          <p class="paper-slot">{{ paper.time }}</p>
-          <div class="paper-meta">
-            <span><strong>{{ paper.question_count }}</strong> questions</span>
-            <span>PDF pages {{ paper.source_pages[0] }}–{{ paper.source_pages[1] }}</span>
+
+          <div class="folder-main-row">
+            <div class="folder-copy">
+              <span class="folder-badge">GSSSB</span>
+              <h3 class="folder-title">CCE TEST<br>SERIES</h3>
+            </div>
+
+            <div class="folder-art" aria-hidden="true">
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="boardGreen" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f"/>
+                    <stop offset="100%" stop-color="#0f9f59"/>
+                  </linearGradient>
+                  <linearGradient id="clipGreen" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#2cd47c"/>
+                    <stop offset="100%" stop-color="#0a9954"/>
+                  </linearGradient>
+                  <linearGradient id="watchGreen" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#29d27a"/>
+                    <stop offset="100%" stop-color="#0a8e4d"/>
+                  </linearGradient>
+                  <filter id="cardDrop" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16"/>
+                  </filter>
+                  <filter id="watchDrop" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0a6c3a" flood-opacity="0.22"/>
+                  </filter>
+                </defs>
+
+                <!-- Soft mint aura & floating dot -->
+                <circle cx="96" cy="96" r="64" fill="#c7f3d5" opacity="0.65"/>
+                <circle cx="28" cy="48" r="5" fill="#32b96d"/>
+
+                <!-- Clipboard back & paper -->
+                <g transform="rotate(6 105 92)" filter="url(#cardDrop)">
+                  <!-- 3D green backing edge -->
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardGreen)"/>
+                  <!-- White clipboard sheet -->
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#e4f3ea" stroke-width="2"/>
+                  <!-- Top clip -->
+                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipGreen)"/>
+
+                  <!-- Checkboxes & checklist lines -->
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#16b364"/>
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#16b364"/>
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#16b364"/>
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                </g>
+
+                <!-- Green Stopwatch -->
+                <g filter="url(#watchDrop)">
+                  <!-- Top crown & side button -->
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f9f59"/>
+                  <rect x="154" y="85" width="6" height="6" fill="#0d874b"/>
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#18be6b"/>
+                  <!-- Outer green rim -->
+                  <circle cx="157" cy="124" r="34" fill="url(#watchGreen)"/>
+                  <!-- Clock face -->
+                  <circle cx="157" cy="124" r="25" fill="#f7fbf9"/>
+                  <circle cx="157" cy="124" r="25" stroke="#d9eee2" stroke-width="1.5"/>
+                  <!-- Tick marks -->
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
+                  <!-- Hands -->
+                  <path d="M157 110V124L168 120" stroke="#0d281e" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="157" cy="124" r="2.8" fill="#0d9455"/>
+                </g>
+              </svg>
+            </div>
           </div>
-          <a class="primary-link" href="{{ url_for('test_page', paper_id=paper.id) }}">Open paper <span aria-hidden="true">→</span></a>
+
+          <div class="folder-progress-block">
+            <div class="folder-progress-meta">
+              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-value"><strong id="folderCompletedCount">0</strong>/{{ paper_count }} tests</span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ paper_count }}" aria-valuenow="0" id="folderProgressBar">
+              <span class="folder-progress-fill" id="folderProgressFill"></span>
+            </div>
+          </div>
+
+          <div class="folder-action-row">
+            <a class="folder-continue-btn" href="{{ url_for('series_page') }}">Continue <span aria-hidden="true">→</span></a>
+          </div>
         </article>
-        {% endfor %}
-      </div>
-      <p id="noPapers" class="empty-search" hidden>No papers match that search.</p>
-    </section>
 
-    <section class="notice-row">
-      <span class="notice-icon">i</span>
-      <p><strong>Practice scoring:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} for a wrong answer. This is a default practice setting, not a claim about the official marking scheme. The answer key follows the green-marked choices in the supplied PDF.</p>
+        <article class="series-folder-card series-folder-card--gpsc-series">
+          <div class="folder-bg-decor" aria-hidden="true">
+            <span class="folder-blob folder-blob-top"></span>
+            <span class="folder-blob folder-blob-bottom"></span>
+          </div>
+
+          <div class="folder-main-row">
+            <div class="folder-copy">
+              <span class="folder-badge">GPSC</span>
+              <h3 class="folder-title">GPSC TEST<br>SERIES</h3>
+            </div>
+
+            <div class="folder-art" aria-hidden="true">
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="boardTeal" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#2dd4bf"/>
+                    <stop offset="100%" stop-color="#0f766e"/>
+                  </linearGradient>
+                  <linearGradient id="clipTeal" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#14b8a6"/>
+                    <stop offset="100%" stop-color="#0d9488"/>
+                  </linearGradient>
+                  <linearGradient id="watchTeal" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#14b8a6"/>
+                    <stop offset="100%" stop-color="#0f766e"/>
+                  </linearGradient>
+                  <filter id="cardDropTeal" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#115e59" flood-opacity="0.16"/>
+                  </filter>
+                  <filter id="watchDropTeal" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#115e59" flood-opacity="0.22"/>
+                  </filter>
+                </defs>
+
+                <circle cx="96" cy="96" r="64" fill="#ccfbf1" opacity="0.75"/>
+                <circle cx="28" cy="48" r="5" fill="#14b8a6"/>
+
+                <g transform="rotate(6 105 92)" filter="url(#cardDropTeal)">
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardTeal)"/>
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ccfbf1" stroke-width="2"/>
+                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipTeal)"/>
+
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#0d9488"/>
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#0d9488"/>
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#0d9488"/>
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                </g>
+
+                <g filter="url(#watchDropTeal)">
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f766e"/>
+                  <rect x="154" y="85" width="6" height="6" fill="#115e59"/>
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#14b8a6"/>
+                  <circle cx="157" cy="124" r="34" fill="url(#watchTeal)"/>
+                  <circle cx="157" cy="124" r="25" fill="#f0fdfa"/>
+                  <circle cx="157" cy="124" r="25" stroke="#ccfbf1" stroke-width="1.5"/>
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M157 110V124L168 120" stroke="#042f2e" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="157" cy="124" r="2.8" fill="#0f766e"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="folder-progress-block">
+            <div class="folder-progress-meta">
+              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-value"><strong id="gpscSeriesCompletedCount">0</strong>/{{ gpsc_paper_count }} tests</span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ gpsc_paper_count }}" aria-valuenow="0" id="gpscSeriesProgressBar">
+              <span class="folder-progress-fill" id="gpscSeriesProgressFill"></span>
+            </div>
+          </div>
+
+          <div class="folder-action-row">
+            <a class="folder-continue-btn" href="{{ url_for('gpsc_series_page') }}">Continue <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+
+        <article class="series-folder-card series-folder-card--civil">
+          <div class="folder-bg-decor" aria-hidden="true">
+            <span class="folder-blob folder-blob-top"></span>
+            <span class="folder-blob folder-blob-bottom"></span>
+          </div>
+
+          <div class="folder-main-row">
+            <div class="folder-copy">
+              <span class="folder-badge">GSSSB</span>
+              <h3 class="folder-title">CIVIL ENGINEERING<br>TEST</h3>
+            </div>
+
+            <div class="folder-art" aria-hidden="true">
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="boardBlue" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#60a5fa"/>
+                    <stop offset="100%" stop-color="#2563eb"/>
+                  </linearGradient>
+                  <linearGradient id="clipBlue" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#3b82f6"/>
+                    <stop offset="100%" stop-color="#1d4ed8"/>
+                  </linearGradient>
+                  <linearGradient id="watchBlue" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#3b82f6"/>
+                    <stop offset="100%" stop-color="#1d4ed8"/>
+                  </linearGradient>
+                  <filter id="cardDropBlue" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#1e40af" flood-opacity="0.16"/>
+                  </filter>
+                  <filter id="watchDropBlue" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#1e3a8a" flood-opacity="0.22"/>
+                  </filter>
+                </defs>
+
+                <circle cx="96" cy="96" r="64" fill="#dbeafe" opacity="0.75"/>
+                <circle cx="28" cy="48" r="5" fill="#3b82f6"/>
+
+                <g transform="rotate(6 105 92)" filter="url(#cardDropBlue)">
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardBlue)"/>
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#dbeafe" stroke-width="2"/>
+                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipBlue)"/>
+
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#2563eb"/>
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#2563eb"/>
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
+
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#2563eb"/>
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                </g>
+
+                <g filter="url(#watchDropBlue)">
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#2563eb"/>
+                  <rect x="154" y="85" width="6" height="6" fill="#1d4ed8"/>
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#3b82f6"/>
+                  <circle cx="157" cy="124" r="34" fill="url(#watchBlue)"/>
+                  <circle cx="157" cy="124" r="25" fill="#f8fafc"/>
+                  <circle cx="157" cy="124" r="25" stroke="#dbeafe" stroke-width="1.5"/>
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M157 110V124L168 120" stroke="#0f172a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="157" cy="124" r="2.8" fill="#2563eb"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="folder-progress-block">
+            <div class="folder-progress-meta">
+              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-value"><strong id="civilCompletedCount">0</strong>/{{ civil_paper_count }} tests</span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ civil_paper_count }}" aria-valuenow="0" id="civilProgressBar">
+              <span class="folder-progress-fill" id="civilProgressFill"></span>
+            </div>
+          </div>
+
+          <div class="folder-action-row">
+            <a class="folder-continue-btn" href="{{ url_for('civil_series_page') }}">Continue <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+
+        <article class="series-folder-card series-folder-card--gpsc">
+          <div class="folder-bg-decor" aria-hidden="true">
+            <span class="folder-blob folder-blob-top"></span>
+            <span class="folder-blob folder-blob-bottom"></span>
+          </div>
+
+          <div class="folder-main-row">
+            <div class="folder-copy">
+              <span class="folder-badge">GPSC</span>
+              <h3 class="folder-title">CIVIL ENGINEERING<br>TEST</h3>
+            </div>
+
+            <div class="folder-art" aria-hidden="true">
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="boardIndigo" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#a78bfa"/>
+                    <stop offset="100%" stop-color="#6d28d9"/>
+                  </linearGradient>
+                  <linearGradient id="clipIndigo" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#8b5cf6"/>
+                    <stop offset="100%" stop-color="#5b21b6"/>
+                  </linearGradient>
+                  <linearGradient id="watchIndigo" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#8b5cf6"/>
+                    <stop offset="100%" stop-color="#5b21b6"/>
+                  </linearGradient>
+                  <filter id="cardDropIndigo" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#4c1d95" flood-opacity="0.16"/>
+                  </filter>
+                  <filter id="watchDropIndigo" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#4c1d95" flood-opacity="0.22"/>
+                  </filter>
+                </defs>
+
+                <circle cx="96" cy="96" r="64" fill="#ede9fe" opacity="0.8"/>
+                <circle cx="28" cy="48" r="5" fill="#8b5cf6"/>
+
+                <g transform="rotate(6 105 92)" filter="url(#cardDropIndigo)">
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardIndigo)"/>
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ede9fe" stroke-width="2"/>
+                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipIndigo)"/>
+
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#6d28d9"/>
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#d8d4f2"/>
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#e8e5f9"/>
+
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#6d28d9"/>
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#d8d4f2"/>
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#e8e5f9"/>
+
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#6d28d9"/>
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#d8d4f2"/>
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#e8e5f9"/>
+                </g>
+
+                <g filter="url(#watchDropIndigo)">
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#6d28d9"/>
+                  <rect x="154" y="85" width="6" height="6" fill="#5b21b6"/>
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#8b5cf6"/>
+                  <circle cx="157" cy="124" r="34" fill="url(#watchIndigo)"/>
+                  <circle cx="157" cy="124" r="25" fill="#faf9ff"/>
+                  <circle cx="157" cy="124" r="25" stroke="#ede9fe" stroke-width="1.5"/>
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M157 110V124L168 120" stroke="#1e1b4b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="157" cy="124" r="2.8" fill="#6d28d9"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="folder-progress-block">
+            <div class="folder-progress-meta">
+              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-value"><strong id="gpscCompletedCount">0</strong>/{{ gpsc_civil_paper_count }} tests</span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ gpsc_civil_paper_count }}" aria-valuenow="0" id="gpscProgressBar">
+              <span class="folder-progress-fill" id="gpscProgressFill"></span>
+            </div>
+          </div>
+
+          <div class="folder-action-row">
+            <a class="folder-continue-btn" href="{{ url_for('gpsc_civil_series_page') }}">Continue <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      </div>
     </section>
   </main>
 
-  <footer class="site-footer">Built from the uploaded GSSSB CBRT Adv 378 CCE 2026 PDF · Runs locally from your computer</footer>
   <script>
-    const searchBox = document.getElementById('paperSearch');
-    const cards = [...document.querySelectorAll('.paper-card')];
-    const noPapers = document.getElementById('noPapers');
-    searchBox.addEventListener('input', () => {
-      const term = searchBox.value.trim().toLowerCase();
-      let visible = 0;
-      cards.forEach(card => {
-        const show = card.dataset.search.includes(term);
-        card.hidden = !show;
-        if (show) visible++;
-      });
-      noPapers.hidden = visible !== 0;
-    });
+    (function () {
+      const userId = {{ current_user.id if current_user else 0 }};
+      const serverAttempted = new Set({{ attempted_ids | tojson }});
+
+      function updateFolderProgress(ids, countId, fillId, barId) {
+        let completed = 0;
+        ids.forEach((id) => {
+          let done = serverAttempted.has(id);
+          if (!done) {
+            try {
+              const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && (parsed.result || parsed.started)) done = true;
+              }
+            } catch (_) {}
+          }
+          if (done) completed++;
+        });
+        const total = ids.length || 1;
+        const pct = Math.min(100, Math.round((completed / total) * 100));
+        document.getElementById(countId).textContent = completed;
+        document.getElementById(fillId).style.width = `${pct}%`;
+        document.getElementById(barId).setAttribute('aria-valuenow', String(completed));
+      }
+
+      updateFolderProgress(
+        {{ papers | map(attribute='id') | list | tojson }},
+        'folderCompletedCount',
+        'folderProgressFill',
+        'folderProgressBar'
+      );
+      updateFolderProgress(
+        {{ gpsc_papers | map(attribute='id') | list | tojson }},
+        'gpscSeriesCompletedCount',
+        'gpscSeriesProgressFill',
+        'gpscSeriesProgressBar'
+      );
+      updateFolderProgress(
+        {{ civil_papers | map(attribute='id') | list | tojson }},
+        'civilCompletedCount',
+        'civilProgressFill',
+        'civilProgressBar'
+      );
+      updateFolderProgress(
+        {{ gpsc_civil_papers | map(attribute='id') | list | tojson }},
+        'gpscCompletedCount',
+        'gpscProgressFill',
+        'gpscProgressBar'
+      );
+
+      const heroQuotes = [
+        "Every mistake you make in a test series is one less mistake you will make on exam day.",
+        "Treat every mock test like the final exam, so the final exam feels like just another mock test.",
+        "Don't fear a low score in a test series; fear walking into the real exam without knowing your weak spots.",
+        "A test series doesn't just measure your knowledge—it builds the speed, accuracy, and temperament to perform under pressure.",
+        "Studying builds the foundation, but consistent testing turns that preparation into a rank."
+      ];
+      const quoteEl = document.getElementById('heroQuote');
+      if (quoteEl && heroQuotes.length > 1) {
+        let quoteIdx = 0;
+        setInterval(() => {
+          quoteEl.classList.add('is-switching');
+          setTimeout(() => {
+            quoteIdx = (quoteIdx + 1) % heroQuotes.length;
+            quoteEl.textContent = heroQuotes[quoteIdx];
+            quoteEl.classList.remove('is-switching');
+            quoteEl.classList.add('is-entering');
+            void quoteEl.offsetWidth;
+            quoteEl.classList.remove('is-entering');
+          }, 360);
+        }, 7000);
+      }
+    })();
   </script>
+  {% include '_vortex_widget.html' %}
 </body>
 </html>
