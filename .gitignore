@@ -3,3 +3,6 @@ __pycache__/
 *.py[cod]
 .DS_Store
 .env
+.vercel/
+data/.secret_key
+data/vortex.db

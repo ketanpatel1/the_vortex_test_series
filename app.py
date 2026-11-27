@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import secrets
+import tempfile
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,6 +14,7 @@ from flask import (
     abort,
     g,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -20,6 +23,8 @@ from flask import (
 )
 
 import db
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_FILE = BASE_DIR / "data" / "papers.json"
@@ -101,15 +106,25 @@ SHIFT_META = {
 
 
 def _load_secret_key() -> str:
-    env_key = os.environ.get("VORTEX_SECRET_KEY")
+    env_key = os.environ.get("VORTEX_SECRET_KEY") or os.environ.get("SECRET_KEY")
     if env_key:
         return env_key
-    SECRET_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
     if SECRET_KEY_FILE.exists():
         return SECRET_KEY_FILE.read_text(encoding="utf-8").strip()
     key = secrets.token_hex(32)
-    SECRET_KEY_FILE.write_text(key, encoding="utf-8")
-    return key
+    try:
+        SECRET_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SECRET_KEY_FILE.write_text(key, encoding="utf-8")
+        return key
+    except OSError:
+        tmp_key_file = Path(tempfile.gettempdir()) / ".vortex_secret_key"
+        try:
+            if tmp_key_file.exists():
+                return tmp_key_file.read_text(encoding="utf-8").strip()
+            tmp_key_file.write_text(key, encoding="utf-8")
+        except OSError:
+            pass
+        return key
 
 
 def _lerp_color(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> str:
@@ -144,8 +159,24 @@ app.secret_key = _load_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
-if os.environ.get("VORTEX_SKIP_DB_INIT") != "1":
-    db.init_db()
+_DB_INITIALIZED = False
+
+
+def _ensure_db_initialized() -> bool:
+    """Initialize MongoDB indexes and admin seed once, deferring cleanly if unreachable at boot."""
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED or os.environ.get("VORTEX_SKIP_DB_INIT") == "1":
+        return True
+    try:
+        db.init_db()
+        _DB_INITIALIZED = True
+        return True
+    except db.DatabaseError as exc:
+        logger.warning("deferring_db_init: %s", exc)
+        return False
+
+
+_ensure_db_initialized()
 _DATA_CACHE: dict | None = None
 _CIVIL_DATA_CACHE: dict | None = None
 _GPSC_DATA_CACHE: dict | None = None
@@ -220,9 +251,19 @@ def _save_data(data: dict, series: str = "cce") -> None:
         else DATA_FILE
     )
     tmp_path = target_file.with_suffix(".json.tmp")
-    with tmp_path.open("w", encoding="utf-8") as handle:
-        json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
-    tmp_path.replace(target_file)
+    try:
+        with tmp_path.open("w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
+        tmp_path.replace(target_file)
+    except OSError:
+        abort(
+            make_response(
+                jsonify({
+                    "error": "Question data files are read-only on this deployment. Update JSON in Git and redeploy."
+                }),
+                503,
+            )
+        )
     if series == "civil":
         _CIVIL_DATA_CACHE = data
     elif series == "gpsc":
@@ -335,11 +376,26 @@ def _safe_next_url(raw_next: str | None) -> str:
 
 @app.before_request
 def load_logged_in_user() -> None:
-    user_id = session.get("user_id")
-    if user_id is None:
+    if request.path.startswith("/static/") or request.path == "/health":
         g.current_user = None
         return
-    user = db.get_user_by_id(int(user_id))
+    user_id = session.get("user_id")
+    if user_id is None:
+        if (
+            not _DB_INITIALIZED
+            and request.path.startswith(("/login", "/register", "/auth/", "/admin", "/api/"))
+            and request.path != "/api/vortex-stats"
+        ):
+            _ensure_db_initialized()
+        g.current_user = None
+        return
+    _ensure_db_initialized()
+    try:
+        user = db.get_user_by_id(int(user_id))
+    except (db.DatabaseError, db.PyMongoError) as exc:
+        logger.warning("load_user_db_failed: %s", exc)
+        g.current_user = None
+        return
     if user is None:
         session.clear()
         g.current_user = None
