@@ -181,6 +181,18 @@ def test_flask_health_and_register_duplicate_returns_error():
     assert reg.status_code == 302
 
 
+def test_header_displays_app_version():
+    client = vortex_app.app.test_client()
+    expected = f"v {vortex_app.APP_VERSION}"
+    for path in ("/", "/cce-test-series", "/login", "/register"):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        assert expected in html
+    health_data = client.get("/health").get_json()
+    assert health_data["version"] == vortex_app.APP_VERSION
+
+
 def test_quick_signup_without_otp():
     client = vortex_app.app.test_client()
     resp = client.post(

@@ -1,0 +1,10 @@
+<a class="brand" href="{{ brand_href|default('/') }}" aria-label="{{ brand_aria|default('The Vortex home') }}">
+  <span class="brand-mark">TV</span>
+  <span class="brand-text">
+    <strong>THE VORTEX</strong>
+    <span class="brand-subline">
+      <small>{{ brand_subtitle|default('TEST SERIES') }}</small>
+      <small class="brand-version" aria-label="Version {{ app_version }}">{{ app_version }}</small>
+    </span>
+  </span>
+</a>

@@ -10,10 +10,8 @@
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/" aria-label="The Vortex home">
-        <span class="brand-mark">TV</span>
-        <span><strong>THE VORTEX</strong><small>ADMIN PANEL</small></span>
-      </a>
+      {% set brand_subtitle = 'ADMIN PANEL' %}
+      {% include '_header_brand.html' %}
       <div class="header-user-bar">
         <a class="header-pill-btn" href="/">← Portal</a>
         <span class="user-badge" title="{{ current_user.full_name }}">

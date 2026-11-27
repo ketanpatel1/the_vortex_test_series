@@ -10,10 +10,7 @@
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/" aria-label="The Vortex home">
-        <span class="brand-mark">TV</span>
-        <span><strong>THE VORTEX</strong><small>TEST SERIES</small></span>
-      </a>
+      {% include '_header_brand.html' %}
       <div class="header-user-bar">
         {% if current_user %}
           {% if current_user.role == 'admin' %}

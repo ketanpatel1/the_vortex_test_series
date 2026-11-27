@@ -10,10 +10,8 @@
 <body class="auth-page">
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="/" aria-label="The Vortex">
-        <span class="brand-mark">TV</span>
-        <span><strong>THE VORTEX</strong><small>TEST SERIES</small></span>
-      </a>
+      {% set brand_aria = 'The Vortex' %}
+      {% include '_header_brand.html' %}
       <span class="header-note">{% if from_submit %}Result Access Login{% else %}Exam Portal Login{% endif %}</span>
     </div>
   </header>

@@ -27,6 +27,7 @@ import db
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
+APP_VERSION = os.environ.get("VORTEX_APP_VERSION", "0.0.1").strip() or "0.0.1"
 DATA_FILE = BASE_DIR / "data" / "papers.json"
 CIVIL_DATA_FILE = BASE_DIR / "data" / "civil_papers.json"
 GPSC_DATA_FILE = BASE_DIR / "data" / "gpsc_papers.json"
@@ -405,7 +406,10 @@ def load_logged_in_user() -> None:
 
 @app.context_processor
 def inject_user() -> dict:
-    return {"current_user": getattr(g, "current_user", None)}
+    return {
+        "current_user": getattr(g, "current_user", None),
+        "app_version": f"v {APP_VERSION}",
+    }
 
 
 def login_required(view):
@@ -1336,6 +1340,7 @@ def health():
     return jsonify(
         {
             "status": "ok" if db_ok else "degraded",
+            "version": APP_VERSION,
             "database": "mongodb",
             "db_connected": db_ok,
         }
