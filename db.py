@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -16,6 +17,9 @@ DEFAULT_MONGODB_URI = "mongodb://localhost:27017"
 DEFAULT_MONGODB_DB = "vortex_test_series"
 DEFAULT_TIMEOUT_MS = 5000
 
+VALID_ROLES = ("user", "admin")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
 _client: MongoClient | None = None
 _db_name_override: str | None = None
 
@@ -25,7 +29,18 @@ class DatabaseError(Exception):
 
 
 class DuplicateUserError(DatabaseError):
-    """Raised when a user with the same username or email already exists."""
+    """Raised when a user with the same email or mobile number already exists."""
+
+    def __init__(
+        self,
+        message: str = "Email or mobile number already exists",
+        *,
+        email_exists: bool = False,
+        phone_exists: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.email_exists = email_exists
+        self.phone_exists = phone_exists
 
 
 class ValidationError(DatabaseError):
@@ -34,6 +49,34 @@ class ValidationError(DatabaseError):
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_phone_display(raw_phone: str) -> str:
+    """Return trimmed phone string if it has 10-15 digits, else empty string."""
+    cleaned = raw_phone.strip()
+    digits = "".join(ch for ch in cleaned if ch.isdigit())
+    if not (10 <= len(digits) <= 15):
+        return ""
+    return cleaned
+
+
+def canonical_phone(raw_phone: str) -> str:
+    """Return canonical digits used for uniqueness and phone login matching."""
+    digits = "".join(ch for ch in raw_phone.strip() if ch.isdigit())
+    if not (10 <= len(digits) <= 15):
+        return ""
+    if len(digits) == 11 and digits.startswith("0"):
+        return digits[1:]
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[2:]
+    return digits
+
+
+def normalize_email(raw_email: str) -> str:
+    cleaned = raw_email.strip().lower()
+    if not EMAIL_RE.match(cleaned):
+        return ""
+    return cleaned
 
 
 def _get_mongodb_uri() -> str:
@@ -118,12 +161,29 @@ def _next_seq(database: Database, counter_name: str) -> int:
     return int(doc["seq"])
 
 
+def _backfill_phone_normalized(users: Any) -> None:
+    """Populate phone_normalized on legacy user docs that have a valid phone."""
+    for doc in users.find({}, {"_id": 1, "phone": 1, "phone_normalized": 1}):
+        raw_phone = str(doc.get("phone") or "")
+        norm = canonical_phone(raw_phone)
+        if norm and doc.get("phone_normalized") != norm:
+            users.update_one({"_id": doc["_id"]}, {"$set": {"phone_normalized": norm}})
+        elif not norm and "phone_normalized" in doc:
+            users.update_one({"_id": doc["_id"]}, {"$unset": {"phone_normalized": ""}})
+
+
 def _ensure_indexes(database: Database) -> None:
     """Create required unique and query indexes across all collections."""
     users = database["users"]
+    existing_indexes = users.index_information()
+    if "username_lower_1" in existing_indexes:
+        users.drop_index("username_lower_1")
+
+    _backfill_phone_normalized(users)
+
     users.create_index([("id", ASCENDING)], unique=True)
-    users.create_index([("username_lower", ASCENDING)], unique=True)
     users.create_index([("email", ASCENDING)], unique=True)
+    users.create_index([("phone_normalized", ASCENDING)], unique=True, sparse=True)
 
     attempts = database["attempts"]
     attempts.create_index([("id", ASCENDING)], unique=True)
@@ -137,38 +197,11 @@ def _ensure_indexes(database: Database) -> None:
     reports.create_index([("status", ASCENDING), ("id", ASCENDING)])
 
 
-def _seed_default_admin(database: Database) -> None:
-    """Seed the default administrator account if no admin exists yet."""
-    users = database["users"]
-    if users.find_one({"role": "admin"}, {"_id": 1}) is not None:
-        return
-    admin_password = os.environ.get("VORTEX_DEFAULT_ADMIN_PASSWORD", "admin123")
-    admin_id = _next_seq(database, "users")
-    try:
-        users.insert_one(
-            {
-                "id": admin_id,
-                "full_name": "Administrator",
-                "username": "admin",
-                "username_lower": "admin",
-                "email": "admin@vortex.local",
-                "phone": "",
-                "password_hash": generate_password_hash(admin_password),
-                "role": "admin",
-                "created_at": _utc_now(),
-            }
-        )
-        logger.info("default_admin_seeded", extra={"user_id": admin_id})
-    except DuplicateKeyError:
-        logger.debug("default_admin_already_exists")
-
-
 def init_db() -> None:
-    """Initialize MongoDB collections, indexes, and the default admin account."""
+    """Initialize MongoDB collections and indexes."""
     try:
         database = get_db()
         _ensure_indexes(database)
-        _seed_default_admin(database)
     except PyMongoError as exc:
         logger.error("mongodb_init_failed: %s", exc, exc_info=True)
         raise DatabaseError("Failed to initialize MongoDB database") from exc
@@ -177,13 +210,15 @@ def init_db() -> None:
 def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
+    role = doc.get("role", "user")
+    if role not in VALID_ROLES:
+        role = "user"
     return {
         "id": int(doc["id"]),
         "full_name": doc["full_name"],
-        "username": doc["username"],
         "email": doc["email"],
         "phone": doc.get("phone", ""),
-        "role": doc["role"],
+        "role": role,
         "created_at": doc["created_at"],
     }
 
@@ -211,7 +246,7 @@ def _doc_to_report(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": int(doc["id"]),
         "user_id": int(doc["user_id"]) if doc.get("user_id") is not None else None,
-        "username": doc.get("username", "anonymous"),
+        "reporter_name": doc.get("reporter_name") or doc.get("username") or "anonymous",
         "paper_id": int(doc["paper_id"]),
         "display_num": int(doc["display_num"]),
         "paper_title": doc["paper_title"],
@@ -223,60 +258,109 @@ def _doc_to_report(doc: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def find_duplicate_fields(
+    email: str,
+    phone: str = "",
+    *,
+    exclude_user_id: int | None = None,
+) -> dict[str, bool]:
+    """Check whether normalized email or phone is already registered."""
+    database = get_db()
+    users = database["users"]
+    clean_email = email.strip().lower()
+    phone_norm = canonical_phone(phone)
+
+    email_query: dict[str, Any] = {"email": clean_email}
+    if exclude_user_id is not None:
+        email_query["id"] = {"$ne": int(exclude_user_id)}
+    email_exists = bool(clean_email and users.find_one(email_query, {"_id": 1}) is not None)
+
+    phone_exists = False
+    if phone_norm:
+        phone_query: dict[str, Any] = {"phone_normalized": phone_norm}
+        if exclude_user_id is not None:
+            phone_query["id"] = {"$ne": int(exclude_user_id)}
+        phone_exists = users.find_one(phone_query, {"_id": 1}) is not None
+
+    return {"email": email_exists, "phone": phone_exists}
+
+
 def create_user(
     full_name: str,
-    username: str,
     email: str,
     password: str,
-    role: str = "user",
     phone: str = "",
+    role: str = "user",
 ) -> dict[str, Any]:
     """Create a new user document and return its public dictionary."""
-    if role not in ("admin", "user"):
+    if role not in VALID_ROLES:
         raise ValidationError("Invalid role")
 
+    clean_name = full_name.strip()
+    clean_email = normalize_email(email)
+    if len(clean_name) < 2:
+        raise ValidationError("Full name must be at least 2 characters")
+    if not clean_email:
+        raise ValidationError("Valid email address is required")
+
+    clean_phone = phone.strip()
+    phone_norm = canonical_phone(clean_phone)
+    if clean_phone and not phone_norm:
+        raise ValidationError("Invalid mobile number")
+
+    dups = find_duplicate_fields(clean_email, clean_phone)
+    if dups["email"] or dups["phone"]:
+        if dups["email"] and dups["phone"]:
+            msg = "Both this email address and mobile number are already registered."
+        elif dups["email"]:
+            msg = "This email address is already registered."
+        else:
+            msg = "This mobile number is already registered."
+        raise DuplicateUserError(
+            msg,
+            email_exists=dups["email"],
+            phone_exists=dups["phone"],
+        )
+
     database = get_db()
-    clean_username = username.strip()
-    clean_email = email.strip().lower()
     user_id = _next_seq(database, "users")
-    doc = {
+    doc: dict[str, Any] = {
         "id": user_id,
-        "full_name": full_name.strip(),
-        "username": clean_username,
-        "username_lower": clean_username.lower(),
+        "full_name": clean_name,
         "email": clean_email,
-        "phone": phone.strip(),
+        "phone": clean_phone,
         "password_hash": generate_password_hash(password),
         "role": role,
         "created_at": _utc_now(),
     }
+    if phone_norm:
+        doc["phone_normalized"] = phone_norm
+
     try:
         database["users"].insert_one(doc)
     except DuplicateKeyError as exc:
-        raise DuplicateUserError("Username or email already exists") from exc
+        raise DuplicateUserError(
+            "An account with this email address or mobile number already exists."
+        ) from exc
     return _doc_to_user(doc)  # type: ignore[return-value]
 
 
-def get_user_by_username_or_email(username: str, email: str) -> dict[str, Any] | None:
-    """Find a user matching either username or email (case-insensitive)."""
-    database = get_db()
-    clean_username = username.strip().lower()
-    clean_email = email.strip().lower()
-    doc = database["users"].find_one(
-        {"$or": [{"username_lower": clean_username}, {"email": clean_email}]}
-    )
-    return _doc_to_user(doc)
-
-
 def authenticate_user(identifier: str, password: str) -> dict[str, Any] | None:
-    """Verify credentials by username or email and return the user dict if valid."""
-    ident = identifier.strip().lower()
-    if not ident or not password:
+    """Verify credentials by email or mobile number and return user dict if valid."""
+    raw = identifier.strip()
+    if not raw or not password:
         return None
+
     database = get_db()
-    doc = database["users"].find_one(
-        {"$or": [{"username_lower": ident}, {"email": ident}]}
-    )
+    users = database["users"]
+    if "@" in raw:
+        doc = users.find_one({"email": raw.lower()})
+    else:
+        phone_norm = canonical_phone(raw)
+        if not phone_norm:
+            return None
+        doc = users.find_one({"phone_normalized": phone_norm})
+
     if doc is None or not check_password_hash(doc["password_hash"], password):
         return None
     return _doc_to_user(doc)
@@ -287,6 +371,29 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     database = get_db()
     doc = database["users"].find_one({"id": int(user_id)})
     return _doc_to_user(doc)
+
+
+def get_user_by_email(email: str) -> dict[str, Any] | None:
+    """Fetch a single user by email address (case-insensitive)."""
+    clean_email = email.strip().lower()
+    if not clean_email:
+        return None
+    database = get_db()
+    doc = database["users"].find_one({"email": clean_email})
+    return _doc_to_user(doc)
+
+
+def set_user_role(user_id: int, role: str) -> dict[str, Any] | None:
+    """Update only the role of an existing user to 'user' or 'admin'."""
+    if role not in VALID_ROLES:
+        raise ValidationError("Invalid role")
+    database = get_db()
+    updated = database["users"].find_one_and_update(
+        {"id": int(user_id)},
+        {"$set": {"role": role}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_user(updated)
 
 
 def list_users() -> list[dict[str, Any]]:
@@ -302,43 +409,73 @@ def list_users() -> list[dict[str, Any]]:
 def update_user(
     user_id: int,
     full_name: str,
-    username: str,
     email: str,
     role: str,
     new_password: str | None = None,
     phone: str | None = None,
 ) -> dict[str, Any] | None:
     """Update an existing user's profile, role, and optional password."""
-    if role not in ("admin", "user"):
+    if role not in VALID_ROLES:
         raise ValidationError("Invalid role")
 
     database = get_db()
     users = database["users"]
-    existing = users.find_one({"id": int(user_id)})
+    uid = int(user_id)
+    existing = users.find_one({"id": uid})
     if existing is None:
         return None
 
-    clean_username = username.strip()
+    clean_name = full_name.strip()
+    clean_email = normalize_email(email)
+    if len(clean_name) < 2:
+        raise ValidationError("Full name must be at least 2 characters")
+    if not clean_email:
+        raise ValidationError("Valid email address is required")
+
     phone_val = existing.get("phone", "") if phone is None else phone.strip()
+    phone_norm = canonical_phone(phone_val)
+    if phone_val and not phone_norm:
+        raise ValidationError("Invalid mobile number")
+
+    dups = find_duplicate_fields(clean_email, phone_val, exclude_user_id=uid)
+    if dups["email"] or dups["phone"]:
+        if dups["email"] and dups["phone"]:
+            msg = "Both this email address and mobile number are already registered."
+        elif dups["email"]:
+            msg = "This email address is already registered."
+        else:
+            msg = "This mobile number is already registered."
+        raise DuplicateUserError(
+            msg,
+            email_exists=dups["email"],
+            phone_exists=dups["phone"],
+        )
+
     updates: dict[str, Any] = {
-        "full_name": full_name.strip(),
-        "username": clean_username,
-        "username_lower": clean_username.lower(),
-        "email": email.strip().lower(),
+        "full_name": clean_name,
+        "email": clean_email,
         "phone": phone_val,
         "role": role,
     }
     if new_password:
         updates["password_hash"] = generate_password_hash(new_password)
 
+    update_op: dict[str, Any] = {"$set": updates}
+    if phone_norm:
+        updates["phone_normalized"] = phone_norm
+    else:
+        update_op["$unset"] = {"phone_normalized": ""}
+
     try:
         updated = users.find_one_and_update(
-            {"id": int(user_id)},
-            {"$set": updates},
+            {"id": uid},
+            update_op,
             return_document=ReturnDocument.AFTER,
         )
     except DuplicateKeyError as exc:
-        raise DuplicateUserError("Username or email already exists") from exc
+        raise DuplicateUserError(
+            "An account with this email address or mobile number already exists."
+        ) from exc
     return _doc_to_user(updated)
 
 
@@ -544,7 +681,7 @@ def list_attempts() -> list[dict[str, Any]]:
     user_ids = list({int(d["user_id"]) for d in attempt_docs})
     user_docs = database["users"].find(
         {"id": {"$in": user_ids}},
-        {"id": 1, "username": 1, "full_name": 1, "_id": 0},
+        {"id": 1, "full_name": 1, "email": 1, "_id": 0},
     )
     user_map = {int(u["id"]): u for u in user_docs}
 
@@ -557,8 +694,8 @@ def list_attempts() -> list[dict[str, Any]]:
             {
                 "id": int(doc["id"]),
                 "user_id": int(doc["user_id"]),
-                "username": user_info["username"],
                 "full_name": user_info["full_name"],
+                "email": user_info["email"],
                 "paper_id": int(doc["paper_id"]),
                 "started": bool(doc.get("started", True)),
                 "submitted": bool(doc.get("submitted", False)),
@@ -588,7 +725,7 @@ def delete_attempt(attempt_id: int) -> bool:
 
 def create_report(
     user_id: int | None,
-    username: str,
+    reporter_name: str,
     paper_id: int,
     display_num: int,
     paper_title: str,
@@ -603,7 +740,7 @@ def create_report(
         {
             "id": report_id,
             "user_id": int(user_id) if user_id is not None else None,
-            "username": username,
+            "reporter_name": reporter_name.strip() or "anonymous",
             "paper_id": int(paper_id),
             "display_num": int(display_num),
             "paper_title": paper_title,

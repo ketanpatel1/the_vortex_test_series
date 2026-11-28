@@ -15,7 +15,7 @@
     toast.textContent = msg;
     toast.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
   }
 
   async function apiJson(url, options = {}) {
@@ -55,7 +55,9 @@
     papersCache.forEach((p) => {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.textContent = `Paper ${p.display_num} (${p.date} · ${p.time})`;
+      opt.textContent = p.time
+        ? `Paper ${p.display_num} (${p.date} · ${p.time})`
+        : `Paper ${p.display_num} (${p.date})`;
       select.appendChild(opt);
     });
     if (papersCache.some(p => p.id === current)) {
@@ -110,7 +112,16 @@
       const head = document.createElement('div');
       head.className = 'admin-item-head';
       const title = document.createElement('div');
-      title.innerHTML = `<strong>Q.${q.number}</strong> <span class="question-section">${q.section}</span> <span class="admin-ans-pill">Ans: Option ${q.correct_option}</span>`;
+
+      const qStrong = document.createElement('strong');
+      qStrong.textContent = `Q.${q.number}`;
+      const secSpan = document.createElement('span');
+      secSpan.className = 'question-section';
+      secSpan.textContent = q.section || '';
+      const ansSpan = document.createElement('span');
+      ansSpan.className = 'admin-ans-pill';
+      ansSpan.textContent = `Ans: Option ${q.correct_option}`;
+      title.append(qStrong, ' ', secSpan, ' ', ansSpan);
 
       const actions = document.createElement('div');
       actions.className = 'admin-item-actions';
@@ -203,7 +214,7 @@
   });
 
   async function deleteQuestion(qNum) {
-    if (!window.confirm(`Delete Question ${qNum}? This updates papers.json immediately.`)) return;
+    if (!window.confirm(`Delete Question ${qNum}? This updates the paper JSON immediately.`)) return;
     const paperId = el('adminPaperSelect').value;
     try {
       await apiJson(`/api/admin/papers/${paperId}/questions/${qNum}`, { method: 'DELETE' });
@@ -274,21 +285,27 @@
         const tr = document.createElement('tr');
         const isSelf = u.id === window.VORTEX_CURRENT_USER_ID;
 
-        tr.innerHTML = `
-          <td>${u.id}</td>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td><span class="role-tag ${u.role === 'admin' ? 'role-admin' : 'role-user'}">${u.role.toUpperCase()}</span></td>
-          <td class="admin-table-actions"></td>
-        `;
-        tr.children[1].textContent = u.full_name;
-        tr.children[2].textContent = u.username;
-        tr.children[3].textContent = u.email;
-        tr.children[4].textContent = u.phone || '—';
+        const idTd = document.createElement('td');
+        idTd.textContent = String(u.id);
 
-        const actionsTd = tr.children[6];
+        const nameTd = document.createElement('td');
+        nameTd.textContent = u.full_name;
+
+        const emailTd = document.createElement('td');
+        emailTd.textContent = u.email;
+
+        const phoneTd = document.createElement('td');
+        phoneTd.textContent = u.phone || '—';
+
+        const roleTd = document.createElement('td');
+        const roleTag = document.createElement('span');
+        roleTag.className = `role-tag ${u.role === 'admin' ? 'role-admin' : 'role-user'}`;
+        roleTag.textContent = u.role.toUpperCase();
+        roleTd.appendChild(roleTag);
+
+        const actionsTd = document.createElement('td');
+        actionsTd.className = 'admin-table-actions';
+
         const editBtn = document.createElement('button');
         editBtn.type = 'button';
         editBtn.className = 'button button-outline';
@@ -304,6 +321,8 @@
           delBtn.addEventListener('click', () => deleteUser(u));
           actionsTd.appendChild(delBtn);
         }
+
+        tr.append(idTd, nameTd, emailTd, phoneTd, roleTd, actionsTd);
         tbody.appendChild(tr);
       });
     } catch (err) {
@@ -313,15 +332,17 @@
 
   function openUserModal(u = null) {
     editingUserId = u ? u.id : null;
-    el('userModalTitle').textContent = u ? `Edit User: ${u.username}` : 'Add User / Admin';
+    el('userModalTitle').textContent = u ? `Edit User: ${u.full_name}` : 'Add User / Admin';
     el('uFullName').value = u ? u.full_name : '';
-    el('uUsername').value = u ? u.username : '';
     el('uEmail').value = u ? u.email : '';
     el('uPhone').value = u ? (u.phone || '') : '';
+    el('uPhone').required = !u;
     el('uRole').value = u ? u.role : 'user';
     el('uPassword').value = '';
     el('uPassword').required = !u;
-    el('uPasswordLabel').textContent = u ? 'New Password (leave blank to keep current)' : 'Password';
+    el('uPasswordLabel').textContent = u
+      ? 'New Password (leave blank to keep current)'
+      : 'Password';
     el('userModal').hidden = false;
   }
 
@@ -329,7 +350,6 @@
     event.preventDefault();
     const payload = {
       full_name: el('uFullName').value,
-      username: el('uUsername').value,
       email: el('uEmail').value,
       phone: el('uPhone').value,
       role: el('uRole').value,
@@ -357,10 +377,10 @@
   });
 
   async function deleteUser(u) {
-    if (!window.confirm(`Delete user "${u.username}" and all their attempts?`)) return;
+    if (!window.confirm(`Delete user "${u.full_name}" (${u.email}) and all their attempts?`)) return;
     try {
       await apiJson(`/api/admin/users/${u.id}`, { method: 'DELETE' });
-      showToast(`Deleted user ${u.username}.`);
+      showToast(`Deleted user ${u.full_name}.`);
       await loadUsers();
     } catch (err) {
       showToast(err.message);
@@ -393,8 +413,13 @@
         const head = document.createElement('div');
         head.className = 'admin-item-head';
         const info = document.createElement('div');
-        const badgeClass = r.status === 'resolved' ? 'review-status correct' : 'review-status incorrect';
-        info.innerHTML = `<strong>${r.paper_title} · Q.${r.question_number}</strong> <span class="${badgeClass}">${r.status.toUpperCase()}</span>`;
+
+        const titleStrong = document.createElement('strong');
+        titleStrong.textContent = `${r.paper_title} · Q.${r.question_number}`;
+        const badgeSpan = document.createElement('span');
+        badgeSpan.className = r.status === 'resolved' ? 'review-status correct' : 'review-status incorrect';
+        badgeSpan.textContent = r.status.toUpperCase();
+        info.append(titleStrong, ' ', badgeSpan);
 
         const actions = document.createElement('div');
         actions.className = 'admin-item-actions';
@@ -439,7 +464,7 @@
 
         const body = document.createElement('p');
         body.className = 'admin-item-text';
-        body.textContent = `By @${r.username} · ${r.issue_type}${r.note ? ' — ' + r.note : ''}`;
+        body.textContent = `By ${r.reporter_name || 'Anonymous'} · ${r.issue_type}${r.note ? ' — ' + r.note : ''}`;
 
         card.append(head, body);
         list.appendChild(card);
@@ -473,28 +498,42 @@
         const scoreText = a.submitted && a.score !== null ? `${a.score} / ${a.max_score}` : '—';
         const cwText = a.submitted ? `${a.correct_count} ✓ / ${a.wrong_count} ✗` : '—';
 
-        tr.innerHTML = `
-          <td></td>
-          <td></td>
-          <td><span class="review-status ${a.submitted ? 'correct' : 'unanswered'}">${statusText}</span></td>
-          <td><strong>${scoreText}</strong></td>
-          <td>${cwText}</td>
-          <td class="admin-table-actions"></td>
-        `;
-        tr.children[0].textContent = `${a.full_name} (@${a.username})`;
-        tr.children[1].textContent = a.paper_title;
+        const userTd = document.createElement('td');
+        userTd.textContent = `${a.full_name} (${a.email})`;
+
+        const paperTd = document.createElement('td');
+        paperTd.textContent = a.paper_title;
+
+        const statusTd = document.createElement('td');
+        const statusSpan = document.createElement('span');
+        statusSpan.className = `review-status ${a.submitted ? 'correct' : 'unanswered'}`;
+        statusSpan.textContent = statusText;
+        statusTd.appendChild(statusSpan);
+
+        const scoreTd = document.createElement('td');
+        const scoreStrong = document.createElement('strong');
+        scoreStrong.textContent = scoreText;
+        scoreTd.appendChild(scoreStrong);
+
+        const cwTd = document.createElement('td');
+        cwTd.textContent = cwText;
+
+        const actionsTd = document.createElement('td');
+        actionsTd.className = 'admin-table-actions';
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'button button-danger';
         delBtn.textContent = 'Delete Attempt';
         delBtn.addEventListener('click', async () => {
-          if (!window.confirm(`Delete this attempt for @${a.username}? They will be able to take it again.`)) return;
+          if (!window.confirm(`Delete this attempt for ${a.full_name}? They will be able to take it again.`)) return;
           await apiJson(`/api/admin/attempts/${a.id}`, { method: 'DELETE' });
           showToast('Attempt deleted.');
           loadAttempts();
         });
-        tr.children[5].appendChild(delBtn);
+        actionsTd.appendChild(delBtn);
+
+        tr.append(userTd, paperTd, statusTd, scoreTd, cwTd, actionsTd);
         tbody.appendChild(tr);
       });
     } catch (err) {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
-  <title>Register · The Vortex</title>
+  <title>Create Account · The Vortex</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="auth-page">
@@ -13,23 +13,40 @@
       {% set brand_href = '/login' %}
       {% set brand_aria = 'The Vortex' %}
       {% include '_header_brand.html' %}
-      <span class="header-note">New Student Registration</span>
+      <span class="header-note">{% if from_submit %}Result Access Signup{% else %}New Student Registration{% endif %}</span>
     </div>
   </header>
 
   <main class="auth-wrap">
     <section class="auth-card">
       <div class="auth-head">
-        <span class="eyebrow">CREATE ACCOUNT</span>
-        <h1>Register for The Vortex</h1>
-        <p>Create your account to read instructions, take exams, and review results.</p>
+        <span class="eyebrow">{% if from_submit %}TEST SUBMITTED · CREATE ACCOUNT{% else %}STUDENT REGISTRATION{% endif %}</span>
+        <h1>Create your account</h1>
+        <p>
+          {% if from_submit %}
+          Register below to save your test attempt and view your score &amp; response sheet.
+          {% else %}
+          Register cleanly with your name, email address, and mobile number.
+          {% endif %}
+        </p>
       </div>
+
+      {% if warning %}
+      <div class="auth-warning" role="alert">
+        <span>{{ warning }}</span>
+        <a class="auth-warning-link" href="{{ url_for('login_page', next=next_url if next_url else None, from_submit='1' if from_submit else None) }}">Sign In →</a>
+      </div>
+      {% endif %}
 
       {% if error %}
       <div class="auth-alert" role="alert">{{ error }}</div>
       {% endif %}
 
-      <form method="post" action="{{ url_for('register_page') }}" class="auth-form">
+      <form method="post" action="{{ url_for('register_page') }}" class="auth-form" id="registerForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+
         <label class="auth-label" for="full_name">Full Name</label>
         <input
           class="auth-input"
@@ -39,18 +56,7 @@
           value="{{ form_data.full_name }}"
           placeholder="Enter your full name"
           autocomplete="name"
-          required
-        >
-
-        <label class="auth-label" for="username">Username</label>
-        <input
-          class="auth-input"
-          id="username"
-          name="username"
-          type="text"
-          value="{{ form_data.username }}"
-          placeholder="Choose a username (min 3 chars)"
-          autocomplete="username"
+          minlength="2"
           required
         >
 
@@ -80,37 +86,76 @@
         >
 
         <label class="auth-label" for="password">Password</label>
-        <input
-          class="auth-input"
-          id="password"
-          name="password"
-          type="password"
-          placeholder="At least 6 characters"
-          autocomplete="new-password"
-          minlength="6"
-          required
-        >
+        <div class="password-wrap">
+          <input
+            class="auth-input"
+            id="password"
+            name="password"
+            type="password"
+            placeholder="Min 8 characters (letters + numbers)"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          >
+          <button type="button" class="password-toggle" data-toggle-pw="password" aria-label="Show password">Show</button>
+        </div>
+        <small class="auth-hint">Use at least 8 characters with both letters and numbers.</small>
 
         <label class="auth-label" for="confirm_password">Confirm Password</label>
-        <input
-          class="auth-input"
-          id="confirm_password"
-          name="confirm_password"
-          type="password"
-          placeholder="Re-enter your password"
-          autocomplete="new-password"
-          minlength="6"
-          required
-        >
+        <div class="password-wrap">
+          <input
+            class="auth-input"
+            id="confirm_password"
+            name="confirm_password"
+            type="password"
+            placeholder="Re-enter your password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          >
+          <button type="button" class="password-toggle" data-toggle-pw="confirm_password" aria-label="Show password">Show</button>
+        </div>
 
         <button type="submit" class="auth-submit-btn">Create Account →</button>
       </form>
 
-      <div class="auth-footer">
-        <span>Already have an account?</span>
-        <a href="{{ url_for('login_page') }}">Sign In</a>
+      <p class="auth-security-note">Secured with hashed passwords &amp; CSRF session protection.</p>
+
+      <div class="auth-footer auth-footer-stack">
+        <div>
+          <span>Already have an account?</span>
+          <a href="{{ url_for('login_page', next=next_url if next_url else None, from_submit='1' if from_submit else None) }}">Sign In</a>
+        </div>
+        <a href="/" class="auth-home-link">← Back to homepage</a>
       </div>
     </section>
   </main>
+
+  <script>
+    document.querySelectorAll('[data-toggle-pw]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = document.getElementById(btn.dataset.togglePw);
+        if (!target) return;
+        const hidden = target.type === 'password';
+        target.type = hidden ? 'text' : 'password';
+        btn.textContent = hidden ? 'Hide' : 'Show';
+      });
+    });
+
+    const pwInput = document.getElementById('password');
+    const confirmInput = document.getElementById('confirm_password');
+    function syncConfirmValidity() {
+      if (!pwInput || !confirmInput) return;
+      if (confirmInput.value && confirmInput.value !== pwInput.value) {
+        confirmInput.setCustomValidity('Passwords do not match.');
+      } else {
+        confirmInput.setCustomValidity('');
+      }
+    }
+    if (pwInput && confirmInput) {
+      pwInput.addEventListener('input', syncConfirmValidity);
+      confirmInput.addEventListener('input', syncConfirmValidity);
+    }
+  </script>
 </body>
 </html>

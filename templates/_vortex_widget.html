@@ -125,7 +125,7 @@
     document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
     document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);
     document.getElementById('vortexUserSub').textContent = data.logged_in
-      ? `${data.full_name || data.username} (@${data.username})`
+      ? `${data.full_name || data.email || 'Student'}`
       : 'Guest Session · Practice Mode';
     document.getElementById('vxGuestFooter').hidden = Boolean(data.logged_in);
   }

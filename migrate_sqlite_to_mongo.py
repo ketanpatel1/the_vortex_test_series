@@ -47,17 +47,20 @@ def migrate(sqlite_path: Path = DEFAULT_SQLITE_PATH) -> dict[str, int]:
         for row in user_rows:
             uid = int(row["id"])
             max_user_id = max(max_user_id, uid)
-            doc = {
+            raw_phone = row["phone"] if "phone" in row.keys() else ""
+            phone_norm = db.canonical_phone(raw_phone)
+            role = row["role"] if row["role"] in db.VALID_ROLES else "user"
+            doc: dict[str, Any] = {
                 "id": uid,
                 "full_name": row["full_name"],
-                "username": row["username"],
-                "username_lower": row["username"].strip().lower(),
                 "email": row["email"].strip().lower(),
-                "phone": row["phone"] if "phone" in row.keys() else "",
+                "phone": raw_phone.strip(),
                 "password_hash": row["password_hash"],
-                "role": row["role"],
+                "role": role,
                 "created_at": row["created_at"],
             }
+            if phone_norm:
+                doc["phone_normalized"] = phone_norm
             database["users"].update_one({"id": uid}, {"$setOnInsert": doc}, upsert=True)
             counts["users"] += 1
         _sync_counter(database, "users", max_user_id)
@@ -97,10 +100,17 @@ def migrate(sqlite_path: Path = DEFAULT_SQLITE_PATH) -> dict[str, int]:
         for row in report_rows:
             rid = int(row["id"])
             max_report_id = max(max_report_id, rid)
+            reporter_name = (
+                row["reporter_name"]
+                if "reporter_name" in row.keys()
+                else row["username"]
+                if "username" in row.keys()
+                else "anonymous"
+            )
             doc = {
                 "id": rid,
                 "user_id": int(row["user_id"]) if row["user_id"] is not None else None,
-                "username": row["username"],
+                "reporter_name": reporter_name,
                 "paper_id": int(row["paper_id"]),
                 "display_num": int(row["display_num"]),
                 "paper_title": row["paper_title"],
@@ -118,7 +128,6 @@ def migrate(sqlite_path: Path = DEFAULT_SQLITE_PATH) -> dict[str, int]:
     finally:
         conn.close()
 
-    db._seed_default_admin(database)
     logger.info("sqlite_to_mongo_migration_complete", extra=counts)
     return counts
 

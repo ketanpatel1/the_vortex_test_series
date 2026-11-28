@@ -174,10 +174,10 @@
     <section class="print-candidate-header" id="printCandidateHeader">
       <div class="print-brand-row">
         <strong>THE VORTEX · RESPONSE SHEET</strong>
-        <span>{{ display_title }} ({{ paper.date }} · {{ paper.time }})</span>
+        <span>{{ display_title }} ({{ paper.date }}{% if paper.time %} · {{ paper.time }}{% endif %})</span>
       </div>
       <div class="print-candidate-meta">
-        <div class="print-candidate-name">User Name: <strong>{% if current_user %}{{ current_user.full_name }} (@{{ current_user.username }}){% endif %}</strong></div>
+        <div class="print-candidate-name">User Name: <strong>{% if current_user %}{{ current_user.full_name }}{% endif %}</strong></div>
         <div class="print-candidate-phone">Phone Number: <strong>{% if current_user and current_user.phone %}{{ current_user.phone }}{% else %}Not provided{% endif %}</strong></div>
       </div>
     </section>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
-  <title>Sign In &amp; Register · The Vortex</title>
+  <title>Sign In · The Vortex</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="auth-page">
@@ -12,27 +12,22 @@
     <div class="header-inner">
       {% set brand_aria = 'The Vortex' %}
       {% include '_header_brand.html' %}
-      <span class="header-note">{% if from_submit %}Result Access Login{% else %}Exam Portal Login{% endif %}</span>
+      <span class="header-note">{% if from_submit %}Result Access Login{% else %}Secure Portal Login{% endif %}</span>
     </div>
   </header>
 
   <main class="auth-wrap">
     <section class="auth-card">
       <div class="auth-head">
-        <span class="eyebrow">{% if from_submit %}TEST SUBMITTED · SIGN IN TO VIEW RESULT{% else %}ACCOUNT ACCESS{% endif %}</span>
-        <h1>{% if from_submit %}Login to View Your Result{% else %}Sign in to The Vortex{% endif %}</h1>
+        <span class="eyebrow">{% if from_submit %}TEST SUBMITTED · SIGN IN TO VIEW RESULT{% else %}SECURE SIGN IN{% endif %}</span>
+        <h1>{% if from_submit %}Sign in to view your result{% else %}Welcome back{% endif %}</h1>
         <p>
           {% if from_submit %}
-          Your test responses are saved. Create an account or sign in below to view your score and print your response sheet.
+          Your test responses are saved. Sign in with your email or mobile number (or create a new account) to view your result.
           {% else %}
-          Create a new account or sign in with an existing account.
+          Sign in with your registered email address or mobile number.
           {% endif %}
         </p>
-      </div>
-
-      <div class="auth-mode-tabs" role="tablist">
-        <button type="button" class="auth-mode-tab {% if active_tab == 'signup' %}is-active{% endif %}" data-auth-tab="signupPanel">New User</button>
-        <button type="button" class="auth-mode-tab {% if active_tab == 'signin' %}is-active{% endif %}" data-auth-tab="signinPanel">Existing Account</button>
       </div>
 
       {% if error %}
@@ -43,116 +38,48 @@
       <div class="auth-info" role="status">{{ info_message }}</div>
       {% endif %}
 
-      <div id="signupPanel" {% if active_tab != 'signup' %}hidden{% endif %}>
-        <form method="post" action="{{ url_for('quick_signup') }}" class="auth-form">
-          <input type="hidden" name="next" value="{{ next_url }}">
-          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+      <form method="post" action="{{ url_for('login_page') }}" class="auth-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
 
-          <label class="auth-label" for="full_name">Full Name</label>
+        <label class="auth-label" for="identifier">Email or Mobile Number</label>
+        <input
+          class="auth-input"
+          id="identifier"
+          name="identifier"
+          type="text"
+          value="{{ identifier }}"
+          placeholder="you@example.com or 10-digit mobile"
+          autocomplete="username"
+          required
+        >
+
+        <label class="auth-label" for="password">Password</label>
+        <div class="password-wrap">
           <input
             class="auth-input"
-            id="full_name"
-            name="full_name"
-            type="text"
-            value="{{ form_data.full_name }}"
-            placeholder="Enter your full name"
-            autocomplete="name"
+            id="password"
+            name="password"
+            type="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
             required
           >
+          <button type="button" class="password-toggle" data-toggle-pw="password" aria-label="Show password">Show</button>
+        </div>
 
-          <label class="auth-label" for="email">Email ID</label>
-          <input
-            class="auth-input"
-            id="email"
-            name="email"
-            type="email"
-            value="{{ form_data.email }}"
-            placeholder="you@example.com"
-            autocomplete="email"
-            required
-          >
+        <button type="submit" class="auth-submit-btn">Sign In →</button>
+      </form>
 
-          <label class="auth-label" for="phone">Mobile Number</label>
-          <input
-            class="auth-input"
-            id="phone"
-            name="phone"
-            type="tel"
-            inputmode="tel"
-            value="{{ form_data.phone }}"
-            placeholder="Enter 10-digit mobile number"
-            autocomplete="tel"
-            required
-          >
+      <p class="auth-security-note">Secured with hashed passwords &amp; CSRF session protection.</p>
 
-          <label class="auth-label" for="username">Create Username</label>
-          <input
-            class="auth-input"
-            id="username"
-            name="username"
-            type="text"
-            value="{{ form_data.username }}"
-            placeholder="Choose a username (min 3 chars)"
-            autocomplete="username"
-            required
-          >
-
-          <label class="auth-label" for="signupPassword">Password</label>
-          <div class="password-wrap">
-            <input
-              class="auth-input"
-              id="signupPassword"
-              name="password"
-              type="password"
-              placeholder="Create password (min 6 chars)"
-              autocomplete="new-password"
-              minlength="6"
-              required
-            >
-            <button type="button" class="password-toggle" data-toggle-pw="signupPassword" aria-label="Show password">Show</button>
-          </div>
-
-          <button type="submit" class="auth-submit-btn">Create Account &amp; Continue →</button>
-        </form>
-      </div>
-
-      <div id="signinPanel" {% if active_tab != 'signin' %}hidden{% endif %}>
-        <form method="post" action="{{ url_for('login_page') }}" class="auth-form">
-          <input type="hidden" name="next" value="{{ next_url }}">
-          <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
-
-          <label class="auth-label" for="identifier">Username or Email</label>
-          <input
-            class="auth-input"
-            id="identifier"
-            name="identifier"
-            type="text"
-            value="{{ identifier }}"
-            placeholder="Enter your username or email"
-            autocomplete="username"
-            required
-          >
-
-          <label class="auth-label" for="password">Password</label>
-          <div class="password-wrap">
-            <input
-              class="auth-input"
-              id="password"
-              name="password"
-              type="password"
-              placeholder="Enter your password"
-              autocomplete="current-password"
-              required
-            >
-            <button type="button" class="password-toggle" data-toggle-pw="password" aria-label="Show password">Show</button>
-          </div>
-
-          <button type="submit" class="auth-submit-btn">Sign In &amp; Continue →</button>
-        </form>
-      </div>
-
-      <div class="auth-footer">
-        <a href="/">← Back to homepage</a>
+      <div class="auth-footer auth-footer-stack">
+        <div>
+          <span>New user?</span>
+          <a href="{{ url_for('register_page', next=next_url if next_url else None, from_submit='1' if from_submit else None) }}">Create Account</a>
+        </div>
+        <a href="/" class="auth-home-link">← Back to homepage</a>
       </div>
     </section>
   </main>
@@ -165,18 +92,6 @@
         const hidden = target.type === 'password';
         target.type = hidden ? 'text' : 'password';
         btn.textContent = hidden ? 'Hide' : 'Show';
-      });
-    });
-
-    document.querySelectorAll('[data-auth-tab]').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        document.querySelectorAll('[data-auth-tab]').forEach((t) => t.classList.remove('is-active'));
-        tab.classList.add('is-active');
-        const targetId = tab.dataset.authTab;
-        const signupPanel = document.getElementById('signupPanel');
-        const signinPanel = document.getElementById('signinPanel');
-        if (signupPanel) signupPanel.hidden = targetId !== 'signupPanel';
-        if (signinPanel) signinPanel.hidden = targetId !== 'signinPanel';
       });
     });
   </script>

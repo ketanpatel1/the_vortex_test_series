@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import os
 import secrets
 import tempfile
+import time
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
@@ -159,6 +161,67 @@ app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.secret_key = _load_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(
+    os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV")
+)
+
+_LOGIN_FAILURES: dict[tuple[str, str], list[float]] = {}
+_LOGIN_MAX_ATTEMPTS = 5
+_LOGIN_WINDOW_SECONDS = 300
+
+
+def _get_csrf_token() -> str:
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+def _verify_csrf() -> bool:
+    expected = session.get("_csrf_token") or ""
+    provided = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token") or ""
+    if not expected or not provided:
+        return False
+    return hmac.compare_digest(expected, provided)
+
+
+def _client_login_key(identifier: str) -> tuple[str, str]:
+    ip = (request.headers.get("X-Forwarded-For") or request.remote_addr or "").split(",")[0].strip()
+    return (ip, identifier.strip().lower())
+
+
+def _is_login_throttled(identifier: str) -> bool:
+    now = time.monotonic()
+    key = _client_login_key(identifier)
+    recent = [ts for ts in _LOGIN_FAILURES.get(key, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    if recent:
+        _LOGIN_FAILURES[key] = recent
+    else:
+        _LOGIN_FAILURES.pop(key, None)
+    return len(recent) >= _LOGIN_MAX_ATTEMPTS
+
+
+def _record_login_failure(identifier: str) -> None:
+    if len(_LOGIN_FAILURES) > 1000:
+        _LOGIN_FAILURES.clear()
+    now = time.monotonic()
+    key = _client_login_key(identifier)
+    recent = [ts for ts in _LOGIN_FAILURES.get(key, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    recent.append(now)
+    _LOGIN_FAILURES[key] = recent
+
+
+def _clear_login_failures(identifier: str) -> None:
+    _LOGIN_FAILURES.pop(_client_login_key(identifier), None)
+
+
+@app.after_request
+def _apply_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 _DB_INITIALIZED = False
 
@@ -409,6 +472,7 @@ def inject_user() -> dict:
     return {
         "current_user": getattr(g, "current_user", None),
         "app_version": f"v {APP_VERSION}",
+        "csrf_token": _get_csrf_token(),
     }
 
 
@@ -444,11 +508,25 @@ def admin_required(view):
 
 
 def _normalize_phone(raw_phone: str) -> str:
-    cleaned = raw_phone.strip()
-    digits = "".join(ch for ch in cleaned if ch.isdigit())
-    if not (10 <= len(digits) <= 15):
-        return ""
-    return cleaned
+    return db.normalize_phone_display(raw_phone)
+
+
+def _validate_password_strength(password: str) -> str | None:
+    if len(password) < 8:
+        return "Password must be at least 8 characters long."
+    if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
+        return "Password must contain both letters and numbers."
+    return None
+
+
+def _duplicate_warning_message(*, email_exists: bool, phone_exists: bool) -> str:
+    if email_exists and phone_exists:
+        return "Warning: This email address and mobile number are already registered. Please sign in instead."
+    if email_exists:
+        return "Warning: This email address is already registered. Please sign in instead."
+    if phone_exists:
+        return "Warning: This mobile number is already registered. Please sign in instead."
+    return "Warning: An account with these details already exists. Please sign in instead."
 
 
 def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tuple[dict, dict, list]:
@@ -539,8 +617,6 @@ def _render_login_view(
     info_message: str | None = None,
     identifier: str = "",
     next_url: str = "",
-    active_tab: str = "signup",
-    form_data: dict | None = None,
     from_submit: bool = False,
 ):
     return render_template(
@@ -549,10 +625,130 @@ def _render_login_view(
         info_message=info_message,
         identifier=identifier,
         next_url=next_url,
-        active_tab=active_tab,
         from_submit=from_submit,
-        form_data=form_data or {"full_name": "", "email": "", "phone": "", "username": ""},
     )
+
+
+def _render_register_view(
+    *,
+    error: str | None = None,
+    warning: str | None = None,
+    form_data: dict | None = None,
+    next_url: str = "",
+    from_submit: bool = False,
+):
+    return render_template(
+        "register.html",
+        error=error,
+        warning=warning,
+        form_data=form_data or {"full_name": "", "email": "", "phone": ""},
+        next_url=next_url,
+        from_submit=from_submit,
+    )
+
+
+def _establish_user_session(user: dict) -> None:
+    pending = session.pop("pending_submission", None)
+    session.clear()
+    session["user_id"] = user["id"]
+    session["role"] = user["role"]
+    _get_csrf_token()
+    if pending is not None:
+        session["pending_submission"] = pending
+        _finalize_pending_submission(user["id"])
+
+
+def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
+    next_url = request.args.get("next") or request.form.get("next") or ""
+    from_submit = (
+        request.args.get("from_submit") == "1"
+        or request.form.get("from_submit") == "1"
+        or bool(session.get("pending_submission"))
+    )
+
+    if g.current_user is not None:
+        _finalize_pending_submission(g.current_user["id"])
+        return redirect(_safe_next_url(next_url))
+
+    if request.method == "GET":
+        return _render_register_view(next_url=next_url, from_submit=from_submit)
+
+    if not _verify_csrf():
+        return _render_register_view(
+            error="Session expired or invalid form token. Please reload and try again.",
+            next_url=next_url,
+            from_submit=from_submit,
+        ), 400
+
+    full_name = (request.form.get("full_name") or "").strip()
+    raw_email = (request.form.get("email") or "").strip()
+    email = db.normalize_email(raw_email)
+    raw_phone = (request.form.get("phone") or "").strip()
+    phone = _normalize_phone(raw_phone)
+    password = request.form.get("password") or ""
+    confirm = request.form.get("confirm_password")
+    form_data = {
+        "full_name": full_name,
+        "email": raw_email,
+        "phone": raw_phone,
+    }
+
+    pw_error = _validate_password_strength(password)
+    if len(full_name) < 2:
+        error = "Please enter your full name (minimum 2 characters)."
+    elif not email:
+        error = "Please enter a valid email address."
+    elif not phone or not db.canonical_phone(phone):
+        error = "Please enter a valid 10-digit mobile number."
+    elif pw_error:
+        error = pw_error
+    elif (require_confirm or confirm is not None) and password != (confirm or ""):
+        error = "Passwords do not match."
+    else:
+        error = None
+
+    if error:
+        return _render_register_view(
+            error=error,
+            form_data=form_data,
+            next_url=next_url,
+            from_submit=from_submit,
+        ), 400
+
+    dups = db.find_duplicate_fields(email, phone)
+    if dups["email"] or dups["phone"]:
+        return _render_register_view(
+            warning=_duplicate_warning_message(
+                email_exists=dups["email"],
+                phone_exists=dups["phone"],
+            ),
+            form_data=form_data,
+            next_url=next_url,
+            from_submit=from_submit,
+        ), 409
+
+    try:
+        # Registration always assigns the standard "user" role; client role fields are ignored.
+        user = db.create_user(
+            full_name=full_name,
+            email=email,
+            password=password,
+            phone=phone,
+            role="user",
+        )
+    except db.DuplicateUserError as exc:
+        return _render_register_view(
+            warning=_duplicate_warning_message(
+                email_exists=exc.email_exists,
+                phone_exists=exc.phone_exists,
+            ),
+            form_data=form_data,
+            next_url=next_url,
+            from_submit=from_submit,
+        ), 409
+
+    _establish_user_session(user)
+    return redirect(_safe_next_url(next_url))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -571,152 +767,50 @@ def login_page():
     if request.method == "POST":
         identifier = (request.form.get("identifier") or "").strip()
         password = request.form.get("password") or ""
-        user = db.authenticate_user(identifier, password)
-        if user is None:
+        if not _verify_csrf():
             return _render_login_view(
-                error="Invalid username/email or password.",
+                error="Session expired or invalid form token. Please reload and try again.",
                 identifier=identifier,
                 next_url=next_url,
-                active_tab="signin",
                 from_submit=from_submit,
-            )
-        pending = session.pop("pending_submission", None)
-        session.clear()
-        session["user_id"] = user["id"]
-        session["role"] = user["role"]
-        if pending is not None:
-            session["pending_submission"] = pending
-            _finalize_pending_submission(user["id"])
+            ), 400
+
+        if _is_login_throttled(identifier):
+            return _render_login_view(
+                error="Too many failed login attempts. Please wait a few minutes and try again.",
+                identifier=identifier,
+                next_url=next_url,
+                from_submit=from_submit,
+            ), 429
+
+        user = db.authenticate_user(identifier, password)
+        if user is None:
+            _record_login_failure(identifier)
+            return _render_login_view(
+                error="Invalid email / mobile number or password.",
+                identifier=identifier,
+                next_url=next_url,
+                from_submit=from_submit,
+            ), 401
+
+        _clear_login_failures(identifier)
+        _establish_user_session(user)
         return redirect(_safe_next_url(next_url))
 
-    default_tab = "signin" if request.args.get("tab") == "signin" else "signup"
     return _render_login_view(
         next_url=next_url,
-        active_tab=default_tab,
         from_submit=from_submit,
     )
 
 
 @app.post("/auth/signup")
 def quick_signup():
-    next_url = request.form.get("next") or ""
-    from_submit = request.form.get("from_submit") == "1" or bool(session.get("pending_submission"))
-
-    if g.current_user is not None:
-        _finalize_pending_submission(g.current_user["id"])
-        return redirect(_safe_next_url(next_url))
-
-    full_name = (request.form.get("full_name") or "").strip()
-    email = (request.form.get("email") or "").strip().lower()
-    raw_phone = (request.form.get("phone") or "").strip()
-    username = (request.form.get("username") or "").strip()
-    password = request.form.get("password") or ""
-    form_data = {
-        "full_name": full_name,
-        "email": email,
-        "phone": raw_phone,
-        "username": username,
-    }
-
-    phone = _normalize_phone(raw_phone)
-    if len(full_name) < 2:
-        error = "Please enter your full name."
-    elif "@" not in email or "." not in email.split("@")[-1]:
-        error = "Please enter a valid email address."
-    elif not phone:
-        error = "Please enter a valid 10-digit mobile number."
-    elif len(username) < 3 or not all(ch.isalnum() or ch in "._-" for ch in username):
-        error = "Username must be at least 3 characters (letters, numbers, ., _, -)."
-    elif len(password) < 6:
-        error = "Password must be at least 6 characters long."
-    elif db.get_user_by_username_or_email(username, email) is not None:
-        error = "An account with this username or email already exists. Please use Existing Account Sign In."
-    else:
-        error = None
-
-    if error:
-        return _render_login_view(
-            error=error,
-            next_url=next_url,
-            active_tab="signup",
-            form_data=form_data,
-            from_submit=from_submit,
-        )
-
-    try:
-        user = db.create_user(
-            full_name,
-            username,
-            email,
-            password,
-            role="user",
-            phone=phone,
-        )
-    except db.DuplicateUserError:
-        return _render_login_view(
-            error="An account with that username or email already exists. Please sign in.",
-            next_url=next_url,
-            active_tab="signin",
-            from_submit=from_submit,
-        )
-
-    pending = session.pop("pending_submission", None)
-    session.clear()
-    session["user_id"] = user["id"]
-    session["role"] = user["role"]
-    if pending is not None:
-        session["pending_submission"] = pending
-        _finalize_pending_submission(user["id"])
-
-    return redirect(_safe_next_url(next_url))
+    return _handle_registration(require_confirm=False)
 
 
 @app.route("/register", methods=["GET", "POST"])
 def register_page():
-    if g.current_user is not None:
-        return redirect(url_for("home"))
-
-    error = None
-    form_data = {"full_name": "", "username": "", "email": "", "phone": ""}
-
-    if request.method == "POST":
-        full_name = (request.form.get("full_name") or "").strip()
-        username = (request.form.get("username") or "").strip()
-        email = (request.form.get("email") or "").strip()
-        phone = _normalize_phone(request.form.get("phone") or "")
-        password = request.form.get("password") or ""
-        confirm = request.form.get("confirm_password") or ""
-        form_data = {
-            "full_name": full_name,
-            "username": username,
-            "email": email,
-            "phone": (request.form.get("phone") or "").strip(),
-        }
-
-        if len(full_name) < 2:
-            error = "Please enter your full name."
-        elif len(username) < 3 or not all(ch.isalnum() or ch in "._-" for ch in username):
-            error = "Username must be at least 3 characters (letters, numbers, ., _, -)."
-        elif "@" not in email or "." not in email.split("@")[-1]:
-            error = "Please enter a valid email address."
-        elif not phone:
-            error = "Please enter a valid 10-digit mobile number."
-        elif len(password) < 6:
-            error = "Password must be at least 6 characters long."
-        elif password != confirm:
-            error = "Passwords do not match."
-        else:
-            try:
-                user = db.create_user(full_name, username, email, password, role="user", phone=phone)
-            except db.DuplicateUserError:
-                error = "An account with that username or email already exists."
-            else:
-                session.clear()
-                session["user_id"] = user["id"]
-                session["role"] = user["role"]
-                return redirect(url_for("home"))
-
-    return render_template("register.html", error=error, form_data=form_data)
+    return _handle_registration(require_confirm=True)
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -895,8 +989,8 @@ def vortex_stats_api():
     stats = db.get_user_vortex_stats(g.current_user["id"])
     return jsonify({
         "logged_in": True,
-        "username": g.current_user["username"],
         "full_name": g.current_user["full_name"],
+        "email": g.current_user["email"],
         "total_available_tests": total_available,
         "free_mock_days": "Unlimited (Free)",
         **stats,
@@ -1027,7 +1121,7 @@ def report_api():
 
     db.create_report(
         user_id=g.current_user["id"],
-        username=g.current_user["username"],
+        reporter_name=g.current_user["full_name"],
         paper_id=paper_id,
         display_num=info["display_num"],
         paper_title=info["display_title"],
@@ -1224,21 +1318,26 @@ def admin_list_users():
 def admin_create_user():
     payload = request.get_json(silent=True) or {}
     full_name = str(payload.get("full_name") or "").strip()
-    username = str(payload.get("username") or "").strip()
-    email = str(payload.get("email") or "").strip()
-    phone = str(payload.get("phone") or "").strip()
+    email = db.normalize_email(str(payload.get("email") or ""))
+    raw_phone = str(payload.get("phone") or "").strip()
+    phone = _normalize_phone(raw_phone)
     password = str(payload.get("password") or "")
     role = str(payload.get("role") or "user").strip()
 
-    if len(full_name) < 2 or len(username) < 3 or "@" not in email or len(password) < 6:
-        return jsonify({"error": "Valid full name, username (>=3), email, and password (>=6) required."}), 400
-    if role not in ("admin", "user"):
-        return jsonify({"error": "Role must be admin or user."}), 400
+    if len(full_name) < 2 or not email:
+        return jsonify({"error": "Valid full name (>=2) and email address required."}), 400
+    if not phone or not db.canonical_phone(phone):
+        return jsonify({"error": "Valid 10-digit mobile number is required."}), 400
+    pw_error = _validate_password_strength(password)
+    if pw_error:
+        return jsonify({"error": pw_error}), 400
+    if role not in db.VALID_ROLES:
+        return jsonify({"error": "Role must be user or admin."}), 400
 
     try:
-        user = db.create_user(full_name, username, email, password, role=role, phone=phone)
-    except db.DuplicateUserError:
-        return jsonify({"error": "Username or email already exists."}), 409
+        user = db.create_user(full_name, email, password, phone=phone, role=role)
+    except db.DuplicateUserError as exc:
+        return jsonify({"error": str(exc)}), 409
     return jsonify({"user": user}), 201
 
 
@@ -1247,28 +1346,38 @@ def admin_create_user():
 def admin_update_user(user_id: int):
     payload = request.get_json(silent=True) or {}
     full_name = str(payload.get("full_name") or "").strip()
-    username = str(payload.get("username") or "").strip()
-    email = str(payload.get("email") or "").strip()
-    phone = payload.get("phone")
-    phone_str = str(phone).strip() if phone is not None else None
+    email = db.normalize_email(str(payload.get("email") or ""))
+    raw_phone = payload.get("phone")
+    if raw_phone is None:
+        phone_str = None
+    else:
+        raw_phone_clean = str(raw_phone).strip()
+        if raw_phone_clean:
+            phone_str = _normalize_phone(raw_phone_clean)
+            if not phone_str or not db.canonical_phone(phone_str):
+                return jsonify({"error": "Please enter a valid 10-digit mobile number."}), 400
+        else:
+            phone_str = ""
     role = str(payload.get("role") or "user").strip()
     new_password = str(payload.get("password") or "").strip() or None
 
-    if len(full_name) < 2 or len(username) < 3 or "@" not in email:
-        return jsonify({"error": "Valid full name, username, and email required."}), 400
-    if role not in ("admin", "user"):
-        return jsonify({"error": "Role must be admin or user."}), 400
+    if len(full_name) < 2 or not email:
+        return jsonify({"error": "Valid full name and email address required."}), 400
+    if role not in db.VALID_ROLES:
+        return jsonify({"error": "Role must be user or admin."}), 400
     if user_id == g.current_user["id"] and role != "admin":
         return jsonify({"error": "You cannot remove your own admin role."}), 400
-    if new_password is not None and len(new_password) < 6:
-        return jsonify({"error": "New password must be at least 6 characters."}), 400
+    if new_password is not None:
+        pw_error = _validate_password_strength(new_password)
+        if pw_error:
+            return jsonify({"error": pw_error}), 400
 
     try:
         updated = db.update_user(
-            user_id, full_name, username, email, role, new_password, phone=phone_str
+            user_id, full_name, email, role, new_password, phone=phone_str
         )
-    except db.DuplicateUserError:
-        return jsonify({"error": "Username or email already exists."}), 409
+    except db.DuplicateUserError as exc:
+        return jsonify({"error": str(exc)}), 409
     if updated is None:
         return jsonify({"error": "User not found"}), 404
     return jsonify({"user": updated})

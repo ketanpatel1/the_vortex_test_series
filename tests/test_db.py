@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -13,71 +14,90 @@ import app as vortex_app  # noqa: E402
 import db  # noqa: E402
 import migrate_sqlite_to_mongo  # noqa: E402
 
+CSRF_RE = re.compile(r'name="csrf_token"\s+value="([^"]+)"')
+
+
+def _extract_csrf(html: str) -> str:
+    match = CSRF_RE.search(html)
+    assert match is not None, "CSRF token missing from form"
+    return match.group(1)
+
 
 @pytest.fixture(autouse=True)
 def mock_mongodb():
     """Provide an isolated in-memory MongoDB client for every test."""
+    vortex_app._LOGIN_FAILURES.clear()
     client = mongomock.MongoClient()
     db.set_client(client, db_name="vortex_test_suite")
     db.init_db()
     yield client
     db.reset_client()
+    vortex_app._LOGIN_FAILURES.clear()
 
 
-def test_init_db_seeds_default_admin():
-    admin = db.authenticate_user("admin", "admin123")
-    assert admin is not None
-    assert admin["role"] == "admin"
-    assert admin["username"] == "admin"
+def test_init_db_does_not_seed_hardcoded_admin():
+    assert db.list_users() == []
+    assert db.get_user_by_email("admin@vortex.local") is None
+    assert db.authenticate_user("admin@vortex.local", "admin123") is None
 
 
-def test_create_and_authenticate_user_case_insensitive():
+def test_create_and_authenticate_by_email_or_mobile():
     user = db.create_user(
         full_name="Ketan Patel",
-        username="Ketan01",
         email="Ketan@Example.com",
-        password="secret123",
-        phone="9876543210",
+        password="Password123",
+        phone="+91 9876543210",
     )
-    assert user["id"] >= 2
+    assert user["id"] >= 1
     assert user["email"] == "ketan@example.com"
+    assert user["role"] == "user"
+    assert "username" not in user
 
-    by_username = db.authenticate_user("ketan01", "secret123")
-    by_email = db.authenticate_user("KETAN@example.com", "secret123")
-    assert by_username is not None and by_username["id"] == user["id"]
+    by_email = db.authenticate_user("KETAN@example.com", "Password123")
+    by_phone_raw = db.authenticate_user("+91 9876543210", "Password123")
+    by_phone_short = db.authenticate_user("9876543210", "Password123")
     assert by_email is not None and by_email["id"] == user["id"]
-    assert db.authenticate_user("ketan01", "wrongpass") is None
+    assert by_phone_raw is not None and by_phone_raw["id"] == user["id"]
+    assert by_phone_short is not None and by_phone_short["id"] == user["id"]
+    assert db.authenticate_user("ketan@example.com", "WrongPass1") is None
 
 
-def test_duplicate_username_or_email_raises_custom_error():
-    db.create_user("User One", "userone", "one@example.com", "pass123")
-    with pytest.raises(db.DuplicateUserError):
-        db.create_user("User Two", "USERONE", "two@example.com", "pass123")
-    with pytest.raises(db.DuplicateUserError):
-        db.create_user("User Three", "userthree", "ONE@example.com", "pass123")
+def test_duplicate_email_or_mobile_raises_specific_error():
+    db.create_user("User One", "one@example.com", "Password123", phone="9876543210")
+
+    with pytest.raises(db.DuplicateUserError) as email_exc:
+        db.create_user("User Two", "ONE@example.com", "Password123", phone="9123456789")
+    assert email_exc.value.email_exists is True
+    assert email_exc.value.phone_exists is False
+
+    with pytest.raises(db.DuplicateUserError) as phone_exc:
+        db.create_user("User Three", "three@example.com", "Password123", phone="+91 9876543210")
+    assert phone_exc.value.email_exists is False
+    assert phone_exc.value.phone_exists is True
 
 
 def test_update_and_delete_user_cascades_attempts_and_anonymizes_reports():
-    user = db.create_user("Temp User", "tempuser", "temp@example.com", "pass123")
+    user = db.create_user("Temp User", "temp@example.com", "Password123", phone="9876500001")
     uid = user["id"]
 
     updated = db.update_user(
         uid,
         full_name="Updated User",
-        username="updateduser",
         email="updated@example.com",
-        role="user",
-        new_password="newpassword",
+        role="admin",
+        new_password="NewPassword1",
         phone="9998887776",
     )
     assert updated is not None
     assert updated["full_name"] == "Updated User"
-    assert db.authenticate_user("updateduser", "newpassword") is not None
+    assert updated["role"] == "admin"
+    assert db.authenticate_user("updated@example.com", "NewPassword1") is not None
+    assert db.authenticate_user("9998887776", "NewPassword1") is not None
 
     db.mark_attempt_started(uid, 101)
     report_id = db.create_report(
         user_id=uid,
-        username="updateduser",
+        reporter_name="Updated User",
         paper_id=101,
         display_num=1,
         paper_title="Paper 1",
@@ -97,7 +117,7 @@ def test_update_and_delete_user_cascades_attempts_and_anonymizes_reports():
 
 
 def test_attempts_submission_and_vortex_stats():
-    user = db.create_user("Student A", "studenta", "studenta@example.com", "pass123")
+    user = db.create_user("Student A", "studenta@example.com", "Password123", phone="9876500002")
     uid = user["id"]
 
     db.mark_attempt_started(uid, 1)
@@ -136,7 +156,7 @@ def test_attempts_submission_and_vortex_stats():
 
     all_attempts = db.list_attempts()
     assert len(all_attempts) == 1
-    assert all_attempts[0]["username"] == "studenta"
+    assert all_attempts[0]["email"] == "studenta@example.com"
     assert db.delete_attempt(attempt["id"]) is True
     assert db.list_attempts() == []
 
@@ -144,7 +164,7 @@ def test_attempts_submission_and_vortex_stats():
 def test_reports_crud():
     rid = db.create_report(
         user_id=None,
-        username="guest",
+        reporter_name="guest",
         paper_id=2,
         display_num=2,
         paper_title="Paper 2",
@@ -159,26 +179,109 @@ def test_reports_crud():
     assert db.list_reports() == []
 
 
-def test_flask_health_and_register_duplicate_returns_error():
+def test_register_defaults_to_user_ignores_role_and_warns_on_duplicates():
     client = vortex_app.app.test_client()
-    resp = client.get("/health")
-    assert resp.status_code == 200
-    data = resp.get_json()
-    assert data["database"] == "mongodb"
-    assert data["db_connected"] is True
+
+    # Rejects missing CSRF token
+    no_csrf = client.post(
+        "/register",
+        data={
+            "full_name": "Bad Actor",
+            "email": "bad@example.com",
+            "phone": "9876543200",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert no_csrf.status_code == 400
+
+    # Valid registration ignores any forged role=admin and forces role=user
+    reg_page = client.get("/register")
+    assert reg_page.status_code == 200
+    reg_html = reg_page.get_data(as_text=True)
+    assert 'name="username"' not in reg_html
+    assert 'name="role"' not in reg_html
+    csrf = _extract_csrf(reg_html)
 
     reg = client.post(
         "/register",
         data={
-            "full_name": "Test User",
-            "username": "testuser",
-            "email": "test@example.com",
+            "csrf_token": csrf,
+            "full_name": "Student One",
+            "email": "student1@example.com",
             "phone": "9876543210",
-            "password": "password123",
-            "confirm_password": "password123",
+            "role": "admin",
+            "password": "Password123",
+            "confirm_password": "Password123",
         },
     )
     assert reg.status_code == 302
+    created = db.get_user_by_email("student1@example.com")
+    assert created is not None
+    assert created["role"] == "user"
+
+    # Log out and attempt duplicate mobile number & duplicate email from a fresh client
+    client.get("/logout")
+    csrf2 = _extract_csrf(client.get("/register").get_data(as_text=True))
+    dup_phone = client.post(
+        "/register",
+        data={
+            "csrf_token": csrf2,
+            "full_name": "Duplicate Phone",
+            "email": "other@example.com",
+            "phone": "+91 9876543210",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert dup_phone.status_code == 409
+    assert "mobile number is already registered" in dup_phone.get_data(as_text=True).lower()
+
+    csrf3 = _extract_csrf(client.get("/register").get_data(as_text=True))
+    dup_email = client.post(
+        "/register",
+        data={
+            "csrf_token": csrf3,
+            "full_name": "Duplicate Email",
+            "email": "STUDENT1@example.com",
+            "phone": "9876543299",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+    )
+    assert dup_email.status_code == 409
+    assert "email address is already registered" in dup_email.get_data(as_text=True).lower()
+
+
+def test_login_by_phone_or_email_and_throttle():
+    db.create_user("Student Login", "login@example.com", "Password123", phone="9123456789")
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+
+    # Wrong password 5 times triggers throttle
+    for _ in range(5):
+        bad = client.post(
+            "/login",
+            data={"csrf_token": csrf, "identifier": "9123456789", "password": "Wrong123"},
+        )
+        assert bad.status_code == 401
+        csrf = _extract_csrf(bad.get_data(as_text=True))
+
+    throttled = client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "9123456789", "password": "Password123"},
+    )
+    assert throttled.status_code == 429
+
+    # Clear throttle and sign in via mobile number
+    vortex_app._LOGIN_FAILURES.clear()
+    csrf_ok = _extract_csrf(client.get("/login").get_data(as_text=True))
+    ok = client.post(
+        "/login",
+        data={"csrf_token": csrf_ok, "identifier": "+91 9123456789", "password": "Password123"},
+    )
+    assert ok.status_code == 302
+    assert "Student Login" in client.get("/").get_data(as_text=True)
 
 
 def test_header_displays_app_version():
@@ -187,26 +290,38 @@ def test_header_displays_app_version():
     for path in ("/", "/cce-test-series", "/login", "/register"):
         resp = client.get(path)
         assert resp.status_code == 200
-        html = resp.get_data(as_text=True)
-        assert expected in html
+        assert expected in resp.get_data(as_text=True)
     health_data = client.get("/health").get_json()
     assert health_data["version"] == vortex_app.APP_VERSION
+    assert health_data["database"] == "mongodb"
+    assert health_data["db_connected"] is True
 
 
-def test_quick_signup_without_otp():
+def test_admin_can_create_and_promote_roles():
+    admin = db.create_user(
+        "Portal Admin", "boss@example.com", "AdminPass123", phone="9000000001", role="admin"
+    )
     client = vortex_app.app.test_client()
-    resp = client.post(
-        "/auth/signup",
-        data={
-            "full_name": "Quick User",
-            "username": "quickuser",
-            "email": "quick@example.com",
-            "phone": "9876543210",
-            "password": "password123",
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    res = client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": admin["email"], "password": "AdminPass123"},
+    )
+    assert res.status_code == 302
+
+    # Admin creates a user and promotes/updates them
+    created = client.post(
+        "/api/admin/users",
+        json={
+            "full_name": "Sub Admin",
+            "email": "subadmin@example.com",
+            "phone": "9000000002",
+            "role": "admin",
+            "password": "UserPass123",
         },
     )
-    assert resp.status_code == 302
-    assert db.authenticate_user("quickuser", "password123") is not None
+    assert created.status_code == 201
+    assert created.get_json()["user"]["role"] == "admin"
 
 
 def test_sqlite_to_mongo_migration(tmp_path: Path):
@@ -261,20 +376,19 @@ def test_sqlite_to_mongo_migration(tmp_path: Path):
     conn.commit()
     conn.close()
 
-    # Reset mock DB so migration runs on a fresh DB
     db.set_client(mongomock.MongoClient(), db_name="vortex_migration_test")
     counts = migrate_sqlite_to_mongo.migrate(sqlite_file)
     assert counts == {"users": 1, "attempts": 1, "reports": 0}
 
     migrated_user = db.get_user_by_id(10)
     assert migrated_user is not None
-    assert migrated_user["username"] == "legacy"
+    assert migrated_user["full_name"] == "Legacy User"
+    assert "username" not in migrated_user
 
     migrated_attempt = db.get_attempt(10, 5)
     assert migrated_attempt is not None
     assert migrated_attempt["answers"] == {"1": "B"}
     assert migrated_attempt["marked"] == [4]
 
-    # Creating a new user after migration should get id > 10
-    new_user = db.create_user("New User", "newuser", "new@test.com", "pass123")
+    new_user = db.create_user("New User", "new@test.com", "Password123", phone="9876500099")
     assert new_user["id"] > 10

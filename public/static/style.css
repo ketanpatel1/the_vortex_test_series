@@ -395,6 +395,12 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 .auth-head h1{margin:8px 0 6px;font:800 26px/1.2 system-ui,-apple-system,'Segoe UI',Arial,sans-serif;color:#1d4ed8}
 .auth-head p{margin:0 0 22px;font-size:13px;color:#64748b}
 .auth-alert{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:11px 14px;border-radius:10px;font-size:13px;font-weight:600;margin-bottom:16px}
+.auth-warning{background:#fffbeb;border:1px solid #f59e0b;color:#92400e;padding:12px 14px;border-radius:10px;font-size:13px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.auth-warning-link{color:#1d4ed8;font-weight:800;white-space:nowrap}
+.auth-hint{font-size:11px;color:#64748b;margin:-6px 0 2px}
+.auth-security-note{margin:14px 0 0;text-align:center;font-size:11px;color:#64748b}
+.auth-footer-stack{flex-direction:column;gap:8px;align-items:center}
+.auth-home-link{font-size:12px;color:#475569!important;font-weight:600!important}
 .auth-form{display:grid;gap:12px}
 .auth-label{font-size:12px;font-weight:700;color:#334155;margin-bottom:-6px}
 .auth-input{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:11px 13px;font-size:14px;background:#fff;color:#0f172a;outline:none;transition:border-color .15s,box-shadow .15s}
