@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -7,12 +8,14 @@ import os
 import secrets
 import tempfile
 import time
+from decimal import Decimal
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
 from flask import (
     Flask,
+    Response,
     abort,
     g,
     jsonify,
@@ -24,17 +27,14 @@ from flask import (
     url_for,
 )
 
+import razorpay
+
 import db
 
 logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 APP_VERSION = os.environ.get("VORTEX_APP_VERSION", "0.0.1").strip() or "0.0.1"
-DATA_FILE = BASE_DIR / "data" / "papers.json"
-CIVIL_DATA_FILE = BASE_DIR / "data" / "civil_papers.json"
-GPSC_DATA_FILE = BASE_DIR / "data" / "gpsc_papers.json"
-GPSC_CIVIL_DATA_FILE = BASE_DIR / "data" / "gpsc_civil_papers.json"
-SECRET_KEY_FILE = BASE_DIR / "data" / ".secret_key"
 
 
 def _load_dotenv_file(env_path: Path) -> None:
@@ -53,6 +53,7 @@ def _load_dotenv_file(env_path: Path) -> None:
 
 
 _load_dotenv_file(BASE_DIR / ".env")
+_load_dotenv_file(BASE_DIR.parent / ".env")
 
 # Scoring scheme: +1 for correct, -0.25 negative marking for wrong answer.
 MARKS_PER_CORRECT = 1
@@ -112,22 +113,12 @@ def _load_secret_key() -> str:
     env_key = os.environ.get("VORTEX_SECRET_KEY") or os.environ.get("SECRET_KEY")
     if env_key:
         return env_key
-    if SECRET_KEY_FILE.exists():
-        return SECRET_KEY_FILE.read_text(encoding="utf-8").strip()
-    key = secrets.token_hex(32)
-    try:
-        SECRET_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        SECRET_KEY_FILE.write_text(key, encoding="utf-8")
-        return key
-    except OSError:
-        tmp_key_file = Path(tempfile.gettempdir()) / ".vortex_secret_key"
+    if os.environ.get("VORTEX_SKIP_DB_INIT") != "1":
         try:
-            if tmp_key_file.exists():
-                return tmp_key_file.read_text(encoding="utf-8").strip()
-            tmp_key_file.write_text(key, encoding="utf-8")
-        except OSError:
-            pass
-        return key
+            return db.get_or_create_secret_key()
+        except Exception as exc:
+            logger.warning("secret_key_db_fallback: %s", exc)
+    return secrets.token_hex(32)
 
 
 def _lerp_color(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) -> str:
@@ -251,12 +242,7 @@ def load_data() -> dict:
     global _DATA_CACHE
     if _DATA_CACHE is not None:
         return _DATA_CACHE
-    if not DATA_FILE.exists():
-        raise FileNotFoundError(
-            f"Question data not found: {DATA_FILE}. See README.md for setup instructions."
-        )
-    with DATA_FILE.open("r", encoding="utf-8") as handle:
-        _DATA_CACHE = json.load(handle)
+    _DATA_CACHE = db.get_series_dataset("cce")
     return _DATA_CACHE
 
 
@@ -264,11 +250,7 @@ def load_civil_data() -> dict:
     global _CIVIL_DATA_CACHE
     if _CIVIL_DATA_CACHE is not None:
         return _CIVIL_DATA_CACHE
-    if not CIVIL_DATA_FILE.exists():
-        _CIVIL_DATA_CACHE = {"paper_count": 0, "question_count": 0, "papers": []}
-        return _CIVIL_DATA_CACHE
-    with CIVIL_DATA_FILE.open("r", encoding="utf-8") as handle:
-        _CIVIL_DATA_CACHE = json.load(handle)
+    _CIVIL_DATA_CACHE = db.get_series_dataset("civil")
     return _CIVIL_DATA_CACHE
 
 
@@ -276,11 +258,7 @@ def load_gpsc_data() -> dict:
     global _GPSC_DATA_CACHE
     if _GPSC_DATA_CACHE is not None:
         return _GPSC_DATA_CACHE
-    if not GPSC_DATA_FILE.exists():
-        _GPSC_DATA_CACHE = {"paper_count": 0, "question_count": 0, "papers": []}
-        return _GPSC_DATA_CACHE
-    with GPSC_DATA_FILE.open("r", encoding="utf-8") as handle:
-        _GPSC_DATA_CACHE = json.load(handle)
+    _GPSC_DATA_CACHE = db.get_series_dataset("gpsc")
     return _GPSC_DATA_CACHE
 
 
@@ -288,46 +266,14 @@ def load_gpsc_civil_data() -> dict:
     global _GPSC_CIVIL_DATA_CACHE
     if _GPSC_CIVIL_DATA_CACHE is not None:
         return _GPSC_CIVIL_DATA_CACHE
-    if not GPSC_CIVIL_DATA_FILE.exists():
-        _GPSC_CIVIL_DATA_CACHE = {"paper_count": 0, "question_count": 0, "papers": []}
-        return _GPSC_CIVIL_DATA_CACHE
-    with GPSC_CIVIL_DATA_FILE.open("r", encoding="utf-8") as handle:
-        _GPSC_CIVIL_DATA_CACHE = json.load(handle)
+    _GPSC_CIVIL_DATA_CACHE = db.get_series_dataset("gpsc_civil")
     return _GPSC_CIVIL_DATA_CACHE
 
 
 def _save_data(data: dict, series: str = "cce") -> None:
-    """Persist updated papers JSON atomically and refresh in-memory cache."""
+    """Persist updated papers dataset to MongoDB and refresh in-memory cache."""
     global _DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
-    papers = data.get("papers", [])
-    for paper in papers:
-        paper["question_count"] = len(paper.get("questions", []))
-    data["paper_count"] = len(papers)
-    data["question_count"] = sum(p["question_count"] for p in papers)
-
-    target_file = (
-        CIVIL_DATA_FILE
-        if series == "civil"
-        else GPSC_DATA_FILE
-        if series == "gpsc"
-        else GPSC_CIVIL_DATA_FILE
-        if series == "gpsc_civil"
-        else DATA_FILE
-    )
-    tmp_path = target_file.with_suffix(".json.tmp")
-    try:
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, separators=(",", ":"))
-        tmp_path.replace(target_file)
-    except OSError:
-        abort(
-            make_response(
-                jsonify({
-                    "error": "Question data files are read-only on this deployment. Update JSON in Git and redeploy."
-                }),
-                503,
-            )
-        )
+    db.save_series_dataset(series, data)
     if series == "civil":
         _CIVIL_DATA_CACHE = data
     elif series == "gpsc":
@@ -424,6 +370,7 @@ def _build_paper_summaries(data: dict) -> list[dict]:
             "bg_color": info["bg_color"],
             "text_color": info["text_color"],
             "series": info["series"],
+            "is_pro_paper": _is_hard_paper(paper),
         })
     summaries.sort(key=lambda item: item["display_num"])
     return summaries
@@ -467,10 +414,28 @@ def load_logged_in_user() -> None:
         g.current_user = user
 
 
+def _is_user_pro(user: dict | None) -> bool:
+    """Return True if the user has Pro Mode or is an admin."""
+    return bool(user and (user.get("is_pro") or user.get("role") == "admin"))
+
+
+def _is_hard_paper(paper: dict) -> bool:
+    """Return True if the paper requires Pro Mode (explicit is_pro flag or CCE Hard papers > 20)."""
+    if paper.get("is_pro") is not None:
+        return bool(paper["is_pro"])
+    series = paper.get("series") or "cce"
+    if series != "cce":
+        return False
+    info = _paper_shift_info(paper)
+    return int(info["display_num"]) > 20
+
+
 @app.context_processor
 def inject_user() -> dict:
+    user = getattr(g, "current_user", None)
     return {
-        "current_user": getattr(g, "current_user", None),
+        "current_user": user,
+        "is_pro_user": _is_user_pro(user),
         "app_version": f"v {APP_VERSION}",
         "csrf_token": _get_csrf_token(),
     }
@@ -946,6 +911,8 @@ def test_page(paper_id: int):
     paper = get_paper(paper_id)
     if paper is None:
         abort(404)
+    if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
+        return redirect(url_for("pro_pricing_page", locked_paper=paper_id))
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
     info = _paper_shift_info(paper)
@@ -1003,6 +970,13 @@ def paper_api(paper_id: int):
     paper = get_paper(paper_id)
     if paper is None:
         return jsonify({"error": "Paper not found"}), 404
+    if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
+        return jsonify(
+            {
+                "error": "Pro Mode (₹99) is required to access Hard papers (Papers 21–40).",
+                "upgrade_url": url_for("pro_pricing_page"),
+            }
+        ), 403
 
     info = _paper_shift_info(paper)
     questions = [
@@ -1039,9 +1013,36 @@ def start_attempt_api(paper_id: int):
     paper = get_paper(paper_id)
     if paper is None:
         return jsonify({"error": "Paper not found"}), 404
+    if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
+        return jsonify(
+            {
+                "error": "Pro Mode (₹99) is required to access Hard papers.",
+                "upgrade_url": url_for("pro_pricing_page"),
+            }
+        ), 403
     if g.current_user is not None:
         db.mark_attempt_started(g.current_user["id"], paper_id)
     return jsonify({"status": "started"})
+
+
+@app.post("/api/paper/<int:paper_id>/reattempt")
+@login_required
+def reattempt_paper_api(paper_id: int):
+    """Allow Pro users to reset a paper for a 2nd attempt (Free users get 1 attempt)."""
+    paper = get_paper(paper_id)
+    if paper is None:
+        return jsonify({"error": "Paper not found"}), 404
+    max_attempts = 2 if _is_user_pro(g.current_user) else 1
+    if not db.reset_attempt_for_reattempt(
+        g.current_user["id"], paper_id, max_attempts=max_attempts
+    ):
+        return jsonify(
+            {
+                "error": "Attempt limit reached. Upgrade to Pro Mode (₹99) for 2 attempts per paper.",
+                "upgrade_url": url_for("pro_pricing_page"),
+            }
+        ), 403
+    return jsonify({"status": "reset", "max_attempts": max_attempts})
 
 
 @app.post("/api/pending-submit/<int:paper_id>")
@@ -1078,9 +1079,19 @@ def submit_api(paper_id: int):
     paper = get_paper(paper_id)
     if paper is None:
         return jsonify({"error": "Paper not found"}), 404
+    if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
+        return jsonify(
+            {
+                "error": "Pro Mode (₹99) is required for Hard papers.",
+                "upgrade_url": url_for("pro_pricing_page"),
+            }
+        ), 403
 
     existing = db.get_attempt(g.current_user["id"], paper_id)
+    max_attempts = 2 if _is_user_pro(g.current_user) else 1
     if existing and existing["submitted"] and existing["result"]:
+        if existing.get("attempt_count", 1) >= max_attempts:
+            return jsonify(existing["result"])
         return jsonify(existing["result"])
 
     payload = request.get_json(silent=True) or {}
@@ -1136,16 +1147,49 @@ def report_api():
 # Admin panel & CRUD APIs
 # ---------------------------------------------------------------------------
 
-@app.get("/admin")
-@admin_required
-def admin_page():
+def _all_admin_paper_summaries() -> tuple[list[dict], list[str]]:
     papers = (
         _build_paper_summaries(load_data())
         + _build_paper_summaries(load_gpsc_data())
         + _build_paper_summaries(load_civil_data())
         + _build_paper_summaries(load_gpsc_civil_data())
     )
-    return render_template("admin.html", papers=papers)
+    for p in papers:
+        p["series"] = (p.get("series") or "cce").strip().lower()
+    papers.sort(key=lambda p: (0 if p["series"] == "cce" else 1, p["series"], p["display_num"]))
+    categories = sorted(
+        {p["series"] for p in papers if p["series"]},
+        key=lambda c: (0 if c == "cce" else 1, c),
+    )
+    return papers, categories
+
+
+@app.get("/admin")
+@admin_required
+def admin_page():
+    papers, categories = _all_admin_paper_summaries()
+    raw_paper = request.args.get("paper")
+    selected_paper_id = int(raw_paper) if raw_paper and raw_paper.isdigit() else None
+    return render_template(
+        "admin.html",
+        papers=papers,
+        categories=categories,
+        selected_paper_id=selected_paper_id,
+    )
+
+
+@app.get("/admin/paper/<int:paper_id>")
+@admin_required
+def admin_paper_detail_page(paper_id: int):
+    if get_paper(paper_id) is None:
+        abort(404)
+    papers, categories = _all_admin_paper_summaries()
+    return render_template(
+        "admin.html",
+        papers=papers,
+        categories=categories,
+        selected_paper_id=paper_id,
+    )
 
 
 @app.get("/api/admin/papers")
@@ -1323,6 +1367,7 @@ def admin_create_user():
     phone = _normalize_phone(raw_phone)
     password = str(payload.get("password") or "")
     role = str(payload.get("role") or "user").strip()
+    is_pro = bool(payload.get("is_pro", False))
 
     if len(full_name) < 2 or not email:
         return jsonify({"error": "Valid full name (>=2) and email address required."}), 400
@@ -1335,7 +1380,7 @@ def admin_create_user():
         return jsonify({"error": "Role must be user or admin."}), 400
 
     try:
-        user = db.create_user(full_name, email, password, phone=phone, role=role)
+        user = db.create_user(full_name, email, password, phone=phone, role=role, is_pro=is_pro)
     except db.DuplicateUserError as exc:
         return jsonify({"error": str(exc)}), 409
     return jsonify({"user": user}), 201
@@ -1360,6 +1405,8 @@ def admin_update_user(user_id: int):
             phone_str = ""
     role = str(payload.get("role") or "user").strip()
     new_password = str(payload.get("password") or "").strip() or None
+    is_pro = payload.get("is_pro")
+    is_pro_val = bool(is_pro) if is_pro is not None else None
 
     if len(full_name) < 2 or not email:
         return jsonify({"error": "Valid full name and email address required."}), 400
@@ -1374,7 +1421,7 @@ def admin_update_user(user_id: int):
 
     try:
         updated = db.update_user(
-            user_id, full_name, email, role, new_password, phone=phone_str
+            user_id, full_name, email, role, new_password, phone=phone_str, is_pro=is_pro_val
         )
     except db.DuplicateUserError as exc:
         return jsonify({"error": str(exc)}), 409
@@ -1443,6 +1490,297 @@ def admin_delete_attempt(attempt_id: int):
     return jsonify({"status": "deleted"})
 
 
+PAYMENT_AMOUNT_INR = Decimal("99.00")
+PAYMENT_AMOUNT_PAISE = 9900
+
+
+def _get_razorpay_keys() -> tuple[str, str]:
+    key_id = os.environ.get("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()
+    return key_id, key_secret
+
+
+@app.get("/pro")
+def pro_pricing_page():
+    """Render the Free vs Pro Mode (₹99) pricing comparison page."""
+    locked_paper = request.args.get("locked_paper")
+    return render_template("pro.html", locked_paper=locked_paper)
+
+
+def _format_joined_date(raw_iso: str) -> str:
+    """Format an ISO timestamp into a readable date string."""
+    if not raw_iso:
+        return "—"
+    try:
+        from datetime import datetime
+        dt = datetime.fromisoformat(raw_iso)
+        return dt.strftime("%d %b %Y, %I:%M %p")
+    except ValueError:
+        return raw_iso
+
+
+@app.get("/profile")
+@login_required
+def profile_page():
+    """Render the logged-in user's basic profile details."""
+    _get_csrf_token()
+    stats = db.get_user_vortex_stats(g.current_user["id"])
+    payments = db.list_user_payments(g.current_user["id"])
+    return render_template(
+        "profile.html",
+        stats=stats,
+        payments=payments,
+        joined_display=_format_joined_date(g.current_user.get("created_at", "")),
+        error=None,
+        success=None,
+    )
+
+
+@app.post("/profile")
+@login_required
+def update_profile():
+    """Update the logged-in user's own profile details."""
+    if not _verify_csrf():
+        abort(400)
+    full_name = (request.form.get("full_name") or "").strip()
+    email = (request.form.get("email") or "").strip()
+    phone = (request.form.get("phone") or "").strip()
+    new_password = (request.form.get("new_password") or "").strip() or None
+
+    error = None
+    success = None
+    if new_password is not None and not _is_strong_password(new_password):
+        error = "New password must be at least 8 characters and include letters and numbers."
+    else:
+        try:
+            updated = db.update_user(
+                g.current_user["id"],
+                full_name=full_name,
+                email=email,
+                role=g.current_user["role"],
+                new_password=new_password,
+                phone=phone,
+            )
+            if updated is not None:
+                g.current_user = updated
+                success = "Profile updated successfully."
+        except (db.DuplicateUserError, db.ValidationError) as exc:
+            error = str(exc)
+
+    stats = db.get_user_vortex_stats(g.current_user["id"])
+    payments = db.list_user_payments(g.current_user["id"])
+    return render_template(
+        "profile.html",
+        stats=stats,
+        payments=payments,
+        joined_display=_format_joined_date(g.current_user.get("created_at", "")),
+        error=error,
+        success=success,
+    )
+
+
+@app.get("/papers")
+@admin_required
+def all_papers_page():
+    """Render the Admin All Papers browser, dynamic categories, and Pro Mode toggles."""
+    all_raw = (
+        load_data().get("papers", [])
+        + load_civil_data().get("papers", [])
+        + load_gpsc_data().get("papers", [])
+        + load_gpsc_civil_data().get("papers", [])
+    )
+    summaries = []
+    for paper in all_raw:
+        info = _paper_shift_info(paper)
+        series_key = (paper.get("series") or "cce").strip().lower()
+        summaries.append(
+            {
+                "id": paper["id"],
+                "series": series_key,
+                "display_num": info["display_num"],
+                "display_title": info["display_title"],
+                "date": paper.get("date", ""),
+                "time": paper.get("time", ""),
+                "duration_minutes": paper.get("duration_minutes", 120),
+                "question_count": paper.get("question_count", len(paper.get("questions", []))),
+                "sections": paper.get("sections", []),
+                "bg_color": info["bg_color"],
+                "text_color": info["text_color"],
+                "is_pro_paper": _is_hard_paper(paper),
+            }
+        )
+    summaries.sort(key=lambda p: (0 if p["series"] == "cce" else 1, p["series"], p["display_num"]))
+    categories = sorted(
+        {p["series"] for p in summaries if p["series"]},
+        key=lambda c: (0 if c == "cce" else 1, c),
+    )
+    return render_template("papers.html", papers=summaries, categories=categories)
+
+
+@app.get("/api/papers/<int:paper_id>/questions")
+@admin_required
+def api_public_paper_questions(paper_id: int):
+    """Return questions for a paper so the admin /papers viewer can display them on click."""
+    paper = get_paper(paper_id)
+    if paper is None:
+        return jsonify({"error": "Paper not found"}), 404
+    info = _paper_shift_info(paper)
+    return jsonify(
+        {
+            "paper": {
+                "id": paper["id"],
+                "series": paper.get("series") or "cce",
+                "display_num": info["display_num"],
+                "display_title": info["display_title"],
+                "date": paper.get("date", ""),
+                "time": paper.get("time", ""),
+                "duration_minutes": paper.get("duration_minutes", 120),
+                "question_count": paper.get("question_count", len(paper.get("questions", []))),
+                "sections": paper.get("sections", []),
+                "is_pro_paper": _is_hard_paper(paper),
+            },
+            "questions": paper.get("questions", []),
+        }
+    )
+
+
+@app.post("/api/admin/papers/<int:paper_id>/pro")
+@admin_required
+def admin_toggle_paper_pro(paper_id: int):
+    """Toggle or set whether a paper belongs to the Pro Mode (₹99) plan."""
+    paper, _, _ = _find_paper_and_dataset(paper_id)
+    if paper is None:
+        return jsonify({"error": "Paper not found"}), 404
+    payload = request.get_json(silent=True) or {}
+    if "is_pro" in payload:
+        next_pro = bool(payload["is_pro"])
+    else:
+        next_pro = not _is_hard_paper(paper)
+
+    if not db.set_paper_pro_status(paper_id, next_pro):
+        return jsonify({"error": "Paper not found"}), 404
+    paper["is_pro"] = next_pro
+    return jsonify({"paper_id": paper_id, "is_pro": next_pro})
+
+
+@app.get("/payment")
+def payment_page():
+    """Render the ₹100 Razorpay checkout page."""
+    _get_csrf_token()
+    key_id, key_secret = _get_razorpay_keys()
+    return render_template(
+        "payment.html",
+        payment=None,
+        razorpay_configured=bool(key_id and key_secret),
+        razorpay_key_id=key_id,
+    )
+
+
+@app.post("/api/razorpay/create-order")
+def razorpay_create_order():
+    """Create a ₹100 (10000 paise) Razorpay order for checkout."""
+    if not _verify_csrf():
+        return jsonify({"error": "Invalid CSRF token."}), 400
+
+    key_id, key_secret = _get_razorpay_keys()
+    if not key_id or not key_secret:
+        return jsonify(
+            {"error": "Razorpay keys (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured in .env."}
+        ), 503
+
+    try:
+        client = razorpay.Client(auth=(key_id, key_secret))
+        order = client.order.create(
+            {
+                "amount": PAYMENT_AMOUNT_PAISE,
+                "currency": "INR",
+                "receipt": f"vortex_{secrets.token_hex(6)}",
+                "notes": {"purpose": "The Vortex Test Series"},
+            }
+        )
+    except Exception as exc:
+        logger.error("razorpay_order_create_failed: %s", exc, exc_info=True)
+        return jsonify({"error": "Could not create Razorpay order. Check your Razorpay keys."}), 502
+
+    return jsonify(
+        {
+            "order_id": order["id"],
+            "amount": order["amount"],
+            "currency": order["currency"],
+            "key_id": key_id,
+        }
+    ), 201
+
+
+@app.post("/api/razorpay/verify")
+def razorpay_verify_payment():
+    """Verify Razorpay payment signature and record the ₹100 payment in MongoDB."""
+    if not _verify_csrf():
+        return jsonify({"error": "Invalid CSRF token."}), 400
+
+    key_id, key_secret = _get_razorpay_keys()
+    if not key_id or not key_secret:
+        return jsonify({"error": "Razorpay keys are not configured."}), 503
+
+    payload = request.get_json(silent=True) or {}
+    order_id = str(payload.get("razorpay_order_id") or "").strip()
+    payment_id = str(payload.get("razorpay_payment_id") or "").strip()
+    signature = str(payload.get("razorpay_signature") or "").strip()
+    payer_name = str(payload.get("payer_name") or "").strip()
+    if not payer_name and g.current_user:
+        payer_name = g.current_user["full_name"]
+
+    if not order_id or not payment_id or not signature:
+        return jsonify({"error": "Missing Razorpay payment verification fields."}), 400
+
+    expected_sig = hmac.new(
+        key_secret.encode("utf-8"),
+        f"{order_id}|{payment_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(expected_sig, signature):
+        return jsonify({"error": "Payment signature verification failed."}), 400
+
+    user_id = g.current_user["id"] if g.current_user else None
+    payment = db.create_payment(
+        user_id=user_id,
+        payer_name=payer_name or "Guest",
+        amount=PAYMENT_AMOUNT_INR,
+        method="Razorpay",
+        gateway="razorpay",
+        razorpay_order_id=order_id,
+        razorpay_payment_id=payment_id,
+    )
+    pro_unlocked = False
+    if user_id is not None:
+        upgraded = db.upgrade_user_to_pro(user_id)
+        if upgraded is not None:
+            g.current_user = upgraded
+            pro_unlocked = True
+    return jsonify(
+        {
+            "status": "success",
+            "message": "Successful Payment!",
+            "pro_unlocked": pro_unlocked,
+            "payment": payment,
+        }
+    )
+
+
+@app.get("/static/images/<path:filename>")
+def serve_binary_image(filename: str):
+    """Serve question/option binary images stored in MongoDB."""
+    img = db.get_image_binary(filename)
+    if img is None:
+        abort(404)
+    return Response(
+        img["data"],
+        mimetype=img["content_type"],
+        headers={"Cache-Control": "public, max-age=31536000"},
+    )
+
+
 @app.get("/health")
 def health():
     db_ok = db.ping_db()
@@ -1458,4 +1796,5 @@ def health():
 
 if __name__ == "__main__":
     # 0.0.0.0 allows another device, such as a phone, to connect on the same Wi-Fi.
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    port = int(os.environ.get("PORT", "5001"))
+    app.run(host="0.0.0.0", port=port, debug=False)

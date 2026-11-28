@@ -12,25 +12,10 @@
     <div class="header-inner">
       {% include '_header_brand.html' %}
       <div class="header-user-bar">
-        {% if current_user %}
-          {% if current_user.role == 'admin' %}
-          <a class="header-pill-btn header-admin-btn" href="{{ url_for('admin_page') }}">Admin Panel</a>
-          {% endif %}
-          <span class="user-badge" title="{{ current_user.email }}">
-            <span class="user-avatar" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
-            </span>
-            <strong>{{ current_user.full_name }}</strong>
-          </span>
-          <a class="header-pill-btn header-logout-btn" href="{{ url_for('logout') }}">Logout</a>
-        {% else %}
-          <a class="user-badge user-login-badge" href="{{ url_for('login_page', next=request.full_path.rstrip('?')) }}" title="Login">
-            <span class="user-avatar" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
-            </span>
-            <strong>Login</strong>
-          </a>
+        {% if not is_pro_user %}
+        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
         {% endif %}
+        {% include '_header_user_menu.html' %}
       </div>
     </div>
   </header>

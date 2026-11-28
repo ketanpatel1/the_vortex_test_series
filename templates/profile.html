@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>My Profile · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_subtitle = 'MY PROFILE' %}
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('home') }}">← Portal</a>
+        {% if not is_pro_user %}
+        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
+        {% endif %}
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap">
+    <div class="admin-header-row">
+      <div>
+        <span class="eyebrow">MY ACCOUNT</span>
+        <h1>{{ current_user.full_name }}</h1>
+      </div>
+    </div>
+
+    <div class="profile-grid">
+      <section class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Basic Details</h2>
+            <p class="admin-subtext">Your account information on The Vortex.</p>
+          </div>
+          <span class="role-tag {{ 'role-admin' if current_user.role == 'admin' else 'role-user' }}">{{ current_user.role|upper }}</span>
+        </div>
+
+        <div class="payment-receipt" style="margin-bottom:18px;">
+          <div class="payment-receipt-row">
+            <span>Full Name</span>
+            <strong>{{ current_user.full_name }}</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Email ID</span>
+            <strong>{{ current_user.email }}</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Mobile Number</span>
+            <strong>{{ current_user.phone or '—' }}</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Account Created</span>
+            <strong>{{ joined_display }}</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Account Age</span>
+            <strong>{{ stats.days_active }} day{{ '' if stats.days_active == 1 else 's' }}</strong>
+          </div>
+        </div>
+
+        {% if payments %}
+        <div class="admin-toolbar" style="margin-top:8px;">
+          <div>
+            <h2>Payments</h2>
+          </div>
+          <a href="{{ url_for('payment_page') }}" class="button button-outline admin-btn-sm">Pay ₹100</a>
+        </div>
+        <div class="admin-list">
+          {% for p in payments %}
+          <article class="admin-item-card">
+            <div class="admin-q-row">
+              <strong>₹{{ p.amount }}</strong>
+              <span class="admin-ans-pill">{{ p.status|upper }}</span>
+              <span class="admin-q-preview">{{ p.transaction_id }}</span>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="pro-promo-box" style="margin-top:16px;">
+          {% if is_pro_user %}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <span class="pricing-tier pricing-tier-pro">PRO MODE ACTIVE</span>
+              <p class="admin-subtext" style="margin-top:4px;">All Hard papers &amp; 2 attempts per paper are unlocked.</p>
+            </div>
+            <a href="{{ url_for('pro_pricing_page') }}" class="button button-outline admin-btn-sm">View Plan</a>
+          </div>
+          {% else %}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <strong>Get Pro Mode · ₹99</strong>
+              <p class="admin-subtext" style="margin-top:2px;">Unlock Hard papers (21–40) &amp; 2 attempts per paper.</p>
+            </div>
+            <a href="{{ url_for('pro_pricing_page') }}" class="button button-primary">Get Pro Mode →</a>
+          </div>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Update Profile</h2>
+            <p class="admin-subtext">Edit your name, email, mobile number, or password.</p>
+          </div>
+        </div>
+
+        {% if error %}
+        <div class="auth-alert" role="alert">{{ error }}</div>
+        {% endif %}
+        {% if success %}
+        <div class="auth-info" role="status">{{ success }}</div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('update_profile') }}" class="auth-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+          <label class="auth-label" for="profileFullName">Full Name</label>
+          <input class="auth-input" id="profileFullName" name="full_name" type="text" value="{{ current_user.full_name }}" required>
+
+          <label class="auth-label" for="profileEmail">Email Address</label>
+          <input class="auth-input" id="profileEmail" name="email" type="email" value="{{ current_user.email }}" required>
+
+          <label class="auth-label" for="profilePhone">Mobile Number</label>
+          <input class="auth-input" id="profilePhone" name="phone" type="tel" value="{{ current_user.phone }}" placeholder="10-digit mobile number">
+
+          <label class="auth-label" for="profileNewPassword">New Password (optional)</label>
+          <input class="auth-input" id="profileNewPassword" name="new_password" type="password" placeholder="Leave blank to keep current password">
+
+          <button type="submit" class="auth-submit-btn">Save Changes</button>
+        </form>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

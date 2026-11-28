@@ -8,8 +8,130 @@
   let papersCache = [];
   let questionsCache = [];
   let usersCache = [];
+  let reportsCache = [];
+  let attemptsCache = [];
+  let currentPaperId = null;
+  let activeCategory = 'all';
   let editingQuestionNumber = null;
   let editingUserId = null;
+
+  const pageState = {
+    questions: 1,
+    users: 1,
+    reports: 1,
+    attempts: 1,
+  };
+  let activeTab = 'questionsTab';
+  let allOptsExpanded = false;
+
+  const TAB_TO_QUERY = {
+    questionsTab: 'questions',
+    usersTab: 'users',
+    reportsTab: 'reports',
+    attemptsTab: 'attempts',
+  };
+  const QUERY_TO_TAB = {
+    questions: 'questionsTab',
+    users: 'usersTab',
+    reports: 'reportsTab',
+    attempts: 'attemptsTab',
+  };
+
+  function syncAdminUrl({ push = false } = {}) {
+    const params = new URLSearchParams();
+    const tabName = TAB_TO_QUERY[activeTab] || 'questions';
+    let basePath = '/admin';
+
+    if (activeTab === 'questionsTab') {
+      if (currentPaperId) {
+        basePath = `/admin/paper/${currentPaperId}`;
+        const qTerm = (el('adminQSearch')?.value || '').trim();
+        if (qTerm) params.set('q', qTerm);
+        const size = Number(el('adminQPageSize')?.value || 20);
+        if (size !== 20) params.set('size', String(size));
+        if (pageState.questions > 1) params.set('page', String(pageState.questions));
+      } else {
+        if (activeCategory !== 'all') params.set('series', activeCategory);
+        const pTerm = (el('adminPaperSearch')?.value || '').trim();
+        if (pTerm) params.set('q', pTerm);
+      }
+    } else {
+      params.set('tab', tabName);
+      if (pageState[tabName] > 1) params.set('page', String(pageState[tabName]));
+    }
+
+    const qs = params.toString();
+    const nextUrl = qs ? `${basePath}?${qs}` : basePath;
+    if (push) {
+      window.history.pushState(null, '', nextUrl);
+    } else {
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }
+
+  function paginateSlice(items, page, pageSize) {
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const safePage = Math.min(Math.max(1, page), totalPages);
+    const start = (safePage - 1) * pageSize;
+    return {
+      slice: items.slice(start, start + pageSize),
+      page: safePage,
+      totalPages,
+      start,
+    };
+  }
+
+  function renderPagination(containerId, totalItems, currentPage, pageSize, onPageChange) {
+    const container = el(containerId);
+    if (!container) return;
+    container.replaceChildren();
+    if (totalItems === 0) return;
+
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const startIdx = (currentPage - 1) * pageSize + 1;
+    const endIdx = Math.min(totalItems, currentPage * pageSize);
+
+    const info = document.createElement('span');
+    info.className = 'admin-pagination-info';
+    info.textContent = `Showing ${startIdx}–${endIdx} of ${totalItems}`;
+
+    const btns = document.createElement('div');
+    btns.className = 'admin-pagination-btns';
+
+    const makeBtn = (label, targetPage, disabled = false, active = false) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `admin-page-btn${active ? ' is-active' : ''}`;
+      btn.textContent = label;
+      btn.disabled = disabled;
+      if (!disabled && !active) {
+        btn.addEventListener('click', () => onPageChange(targetPage));
+      }
+      return btn;
+    };
+
+    btns.appendChild(makeBtn('← Prev', currentPage - 1, currentPage <= 1));
+
+    const pagesToShow = new Set([1, totalPages, currentPage - 1, currentPage, currentPage + 1]);
+    const sortedPages = Array.from(pagesToShow)
+      .filter((p) => p >= 1 && p <= totalPages)
+      .sort((a, b) => a - b);
+
+    let prev = 0;
+    sortedPages.forEach((p) => {
+      if (p - prev > 1) {
+        const dots = document.createElement('span');
+        dots.textContent = '…';
+        dots.style.padding = '0 4px';
+        btns.appendChild(dots);
+      }
+      btns.appendChild(makeBtn(String(p), p, false, p === currentPage));
+      prev = p;
+    });
+
+    btns.appendChild(makeBtn('Next →', currentPage + 1, currentPage >= totalPages));
+    container.append(info, btns);
+  }
 
   function showToast(msg) {
     toast.textContent = msg;
@@ -29,44 +151,77 @@
   }
 
   // Tabs
-  document.querySelectorAll('.admin-tab').forEach((tabBtn) => {
-    tabBtn.addEventListener('click', () => {
-      document.querySelectorAll('.admin-tab').forEach(b => b.classList.remove('is-active'));
-      document.querySelectorAll('.admin-panel').forEach(p => { p.hidden = true; });
-      tabBtn.classList.add('is-active');
-      el(tabBtn.dataset.tab).hidden = false;
-
-      if (tabBtn.dataset.tab === 'usersTab') loadUsers();
-      if (tabBtn.dataset.tab === 'reportsTab') loadReports();
-      if (tabBtn.dataset.tab === 'attemptsTab') loadAttempts();
+  function activateTab(tabId, { skipLoad = false } = {}) {
+    activeTab = tabId;
+    document.querySelectorAll('.admin-header-row .admin-tab').forEach(b => {
+      b.classList.toggle('is-active', b.dataset.tab === tabId);
     });
+    document.querySelectorAll('.admin-panel').forEach(p => {
+      p.hidden = p.id !== tabId;
+    });
+    syncAdminUrl();
+    if (skipLoad) return;
+    if (tabId === 'usersTab') loadUsers();
+    if (tabId === 'reportsTab') loadReports();
+    if (tabId === 'attemptsTab') loadAttempts();
+  }
+
+  document.querySelectorAll('.admin-header-row .admin-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => activateTab(tabBtn.dataset.tab));
   });
 
   // -------------------------------------------------------------------------
   // Papers & Questions
   // -------------------------------------------------------------------------
 
-  async function refreshPapersSelect(selectIdAfter = null) {
+  async function refreshPapersCache() {
     const data = await apiJson('/api/admin/papers');
     papersCache = data.papers || [];
-    const select = el('adminPaperSelect');
-    const current = selectIdAfter || Number(select.value);
-    select.replaceChildren();
-    papersCache.forEach((p) => {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.time
-        ? `Paper ${p.display_num} (${p.date} · ${p.time})`
-        : `Paper ${p.display_num} (${p.date})`;
-      select.appendChild(opt);
-    });
-    if (papersCache.some(p => p.id === current)) {
-      select.value = String(current);
-    }
   }
 
-  async function loadQuestions() {
-    const paperId = el('adminPaperSelect').value;
+  function filterAdminPapersGrid(sync = true) {
+    const term = (el('adminPaperSearch')?.value || '').trim().toLowerCase();
+    const cards = [...document.querySelectorAll('#adminPapersGrid .paper-browser-card')];
+    let visible = 0;
+    cards.forEach((card) => {
+      const matchesSeries = activeCategory === 'all' || card.dataset.series === activeCategory;
+      const matchesSearch = !term || card.dataset.search.includes(term);
+      const show = matchesSeries && matchesSearch;
+      card.hidden = !show;
+      if (show) visible++;
+    });
+    const countPill = el('adminPapersCountPill');
+    if (countPill) countPill.textContent = `${visible} papers`;
+    const noPapers = el('adminNoPapers');
+    if (noPapers) noPapers.hidden = visible !== 0;
+    if (sync) syncAdminUrl();
+  }
+
+  function showAdminPapersGrid({ push = true } = {}) {
+    currentPaperId = null;
+    questionsCache = [];
+    el('adminPaperQuestionsView').hidden = true;
+    el('adminPapersGridView').hidden = false;
+    filterAdminPapersGrid(false);
+    syncAdminUrl({ push });
+  }
+
+  async function openAdminPaper(paperId, { preservePage = false, push = true } = {}) {
+    currentPaperId = Number(paperId);
+    el('adminPapersGridView').hidden = true;
+    el('adminPaperQuestionsView').hidden = false;
+    const p = papersCache.find(item => item.id === currentPaperId);
+    el('adminSelectedPaperTitle').textContent = p ? (p.title || `Paper ${p.display_num}`) : `Paper ${currentPaperId}`;
+    el('adminSelectedPaperMeta').textContent = p
+      ? `${p.date}${p.time ? ' · ' + p.time : ''} · ${p.question_count} Questions`
+      : '';
+    if (!preservePage) el('adminQSearch').value = '';
+    syncAdminUrl({ push });
+    await loadQuestions({ preservePage });
+  }
+
+  async function loadQuestions({ preservePage = false } = {}) {
+    const paperId = currentPaperId;
     if (!paperId) {
       el('adminQuestionsList').replaceChildren();
       el('adminQCount').textContent = '0 questions';
@@ -75,14 +230,23 @@
     try {
       const data = await apiJson(`/api/admin/papers/${paperId}/questions`);
       questionsCache = data.questions || [];
+      if (!preservePage) pageState.questions = 1;
+      allOptsExpanded = false;
+      updateToggleAllBtn();
       renderQuestions();
     } catch (err) {
       showToast(err.message);
     }
   }
 
+  function updateToggleAllBtn() {
+    const btn = el('toggleAllOptsBtn');
+    if (btn) btn.textContent = allOptsExpanded ? 'Collapse All Options' : 'Expand All Options';
+  }
+
   function renderQuestions() {
     const term = el('adminQSearch').value.trim().toLowerCase();
+    const pageSize = Number(el('adminQPageSize')?.value || 20);
     const list = el('adminQuestionsList');
     list.replaceChildren();
 
@@ -102,48 +266,47 @@
       empty.className = 'empty-search';
       empty.textContent = 'No questions found.';
       list.appendChild(empty);
+      renderPagination('questionsPagination', 0, 1, pageSize, () => {});
       return;
     }
 
-    filtered.forEach((q) => {
-      const item = document.createElement('article');
-      item.className = 'admin-item-card';
+    const { slice, page } = paginateSlice(filtered, pageState.questions, pageSize);
+    pageState.questions = page;
 
-      const head = document.createElement('div');
-      head.className = 'admin-item-head';
-      const title = document.createElement('div');
+    slice.forEach((q) => {
+      const item = document.createElement('article');
+      item.className = 'admin-item-card admin-q-card';
+
+      const row = document.createElement('div');
+      row.className = 'admin-q-row';
 
       const qStrong = document.createElement('strong');
+      qStrong.className = 'admin-q-num';
       qStrong.textContent = `Q.${q.number}`;
+
       const secSpan = document.createElement('span');
-      secSpan.className = 'question-section';
+      secSpan.className = 'question-section admin-q-sec';
       secSpan.textContent = q.section || '';
+
+      const prompt = document.createElement('span');
+      prompt.className = 'admin-q-preview';
+      prompt.textContent = q.text || '(Image-based question)';
+      prompt.title = q.text || '';
+
       const ansSpan = document.createElement('span');
       ansSpan.className = 'admin-ans-pill';
-      ansSpan.textContent = `Ans: Option ${q.correct_option}`;
-      title.append(qStrong, ' ', secSpan, ' ', ansSpan);
+      ansSpan.textContent = `Ans: ${q.correct_option}`;
 
       const actions = document.createElement('div');
       actions.className = 'admin-item-actions';
 
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'button button-outline';
-      editBtn.textContent = 'Edit';
-      editBtn.addEventListener('click', () => openQuestionModal(q));
+      const drawer = document.createElement('div');
+      drawer.className = 'admin-q-drawer';
+      drawer.hidden = !allOptsExpanded;
 
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'button button-danger';
-      delBtn.textContent = 'Delete';
-      delBtn.addEventListener('click', () => deleteQuestion(q.number));
-
-      actions.append(editBtn, delBtn);
-      head.append(title, actions);
-
-      const prompt = document.createElement('p');
-      prompt.className = 'admin-item-text';
-      prompt.textContent = q.text || '(Image-based question)';
+      const fullPrompt = document.createElement('p');
+      fullPrompt.className = 'admin-item-text';
+      fullPrompt.textContent = q.text || '(Image-based question)';
 
       const opts = document.createElement('div');
       opts.className = 'admin-opts-preview';
@@ -153,10 +316,41 @@
         span.textContent = `${o.id}. ${o.text || '[Image]'}`;
         opts.appendChild(span);
       });
+      drawer.append(fullPrompt, opts);
 
-      item.append(head, prompt, opts);
+      const optsBtn = document.createElement('button');
+      optsBtn.type = 'button';
+      optsBtn.className = 'button button-soft admin-btn-sm';
+      optsBtn.textContent = allOptsExpanded ? 'Hide Options' : 'Options ▾';
+      optsBtn.addEventListener('click', () => {
+        drawer.hidden = !drawer.hidden;
+        optsBtn.textContent = drawer.hidden ? 'Options ▾' : 'Hide Options';
+      });
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'button button-outline admin-btn-sm';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => openQuestionModal(q));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'button button-danger admin-btn-sm';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', () => deleteQuestion(q.number));
+
+      actions.append(ansSpan, optsBtn, editBtn, delBtn);
+      row.append(qStrong, secSpan, prompt, actions);
+      item.append(row, drawer);
       list.appendChild(item);
     });
+
+    renderPagination('questionsPagination', filtered.length, page, pageSize, (nextPage) => {
+      pageState.questions = nextPage;
+      renderQuestions();
+      list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    syncAdminUrl();
   }
 
   function openQuestionModal(q = null) {
@@ -180,7 +374,7 @@
 
   el('questionForm').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const paperId = el('adminPaperSelect').value;
+    const paperId = currentPaperId;
     const payload = {
       section: el('qSectionInput').value,
       text: el('qTextInput').value,
@@ -214,8 +408,8 @@
   });
 
   async function deleteQuestion(qNum) {
-    if (!window.confirm(`Delete Question ${qNum}? This updates the paper JSON immediately.`)) return;
-    const paperId = el('adminPaperSelect').value;
+    if (!window.confirm(`Delete Question ${qNum}? This updates the database immediately.`)) return;
+    const paperId = currentPaperId;
     try {
       await apiJson(`/api/admin/papers/${paperId}/questions/${qNum}`, { method: 'DELETE' });
       showToast(`Question ${qNum} deleted.`);
@@ -226,7 +420,7 @@
   }
 
   el('editPaperBtn').addEventListener('click', () => {
-    const paperId = Number(el('adminPaperSelect').value);
+    const paperId = Number(currentPaperId);
     const p = papersCache.find(item => item.id === paperId);
     if (!p) return;
     el('pDateInput').value = p.date;
@@ -237,7 +431,7 @@
 
   el('paperForm').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const paperId = Number(el('adminPaperSelect').value);
+    const paperId = Number(currentPaperId);
     try {
       await apiJson(`/api/admin/papers/${paperId}`, {
         method: 'PUT',
@@ -248,7 +442,11 @@
         }),
       });
       el('paperModal').hidden = true;
-      await refreshPapersSelect(paperId);
+      await refreshPapersCache();
+      const updated = papersCache.find(item => item.id === paperId);
+      if (updated) {
+        el('adminSelectedPaperMeta').textContent = `${updated.date}${updated.time ? ' · ' + updated.time : ''} · ${updated.question_count} Questions`;
+      }
       showToast('Paper details updated.');
     } catch (err) {
       showToast(err.message);
@@ -256,14 +454,16 @@
   });
 
   el('deletePaperBtn').addEventListener('click', async () => {
-    const paperId = Number(el('adminPaperSelect').value);
+    const paperId = Number(currentPaperId);
     const p = papersCache.find(item => item.id === paperId);
     if (!p) return;
     if (!window.confirm(`Delete Paper ${p.display_num} (${p.date}) permanently?`)) return;
     try {
       await apiJson(`/api/admin/papers/${paperId}`, { method: 'DELETE' });
-      await refreshPapersSelect();
-      await loadQuestions();
+      const card = document.querySelector(`#adminPapersGrid .paper-browser-card[data-paper-id="${paperId}"]`);
+      if (card) card.remove();
+      await refreshPapersCache();
+      showAdminPapersGrid();
       showToast('Paper deleted.');
     } catch (err) {
       showToast(err.message);
@@ -278,56 +478,131 @@
     try {
       const data = await apiJson('/api/admin/users');
       usersCache = data.users || [];
-      const tbody = el('adminUsersBody');
-      tbody.replaceChildren();
-
-      usersCache.forEach((u) => {
-        const tr = document.createElement('tr');
-        const isSelf = u.id === window.VORTEX_CURRENT_USER_ID;
-
-        const idTd = document.createElement('td');
-        idTd.textContent = String(u.id);
-
-        const nameTd = document.createElement('td');
-        nameTd.textContent = u.full_name;
-
-        const emailTd = document.createElement('td');
-        emailTd.textContent = u.email;
-
-        const phoneTd = document.createElement('td');
-        phoneTd.textContent = u.phone || '—';
-
-        const roleTd = document.createElement('td');
-        const roleTag = document.createElement('span');
-        roleTag.className = `role-tag ${u.role === 'admin' ? 'role-admin' : 'role-user'}`;
-        roleTag.textContent = u.role.toUpperCase();
-        roleTd.appendChild(roleTag);
-
-        const actionsTd = document.createElement('td');
-        actionsTd.className = 'admin-table-actions';
-
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'button button-outline';
-        editBtn.textContent = 'Edit';
-        editBtn.addEventListener('click', () => openUserModal(u));
-        actionsTd.appendChild(editBtn);
-
-        if (!isSelf) {
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'button button-danger';
-          delBtn.textContent = 'Delete';
-          delBtn.addEventListener('click', () => deleteUser(u));
-          actionsTd.appendChild(delBtn);
-        }
-
-        tr.append(idTd, nameTd, emailTd, phoneTd, roleTd, actionsTd);
-        tbody.appendChild(tr);
-      });
+      renderUsers();
     } catch (err) {
       showToast(err.message);
     }
+  }
+
+  function formatDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
+  function renderUsers() {
+    const tbody = el('adminUsersBody');
+    tbody.replaceChildren();
+    const term = (el('adminUserSearch')?.value || '').trim().toLowerCase();
+    const planFilter = el('adminUserPlanFilter')?.value || 'all';
+
+    const filtered = usersCache.filter((u) => {
+      const hasPro = Boolean(u.is_pro);
+      if (planFilter === 'pro' && !hasPro) return false;
+      if (planFilter === 'free' && hasPro) return false;
+      if (!term) return true;
+      return (
+        (u.full_name || '').toLowerCase().includes(term) ||
+        (u.email || '').toLowerCase().includes(term) ||
+        (u.phone || '').toLowerCase().includes(term)
+      );
+    });
+
+    const countPill = el('adminUsersCountPill');
+    if (countPill) countPill.textContent = `${filtered.length} users`;
+
+    if (!filtered.length) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="9" style="text-align:center;color:#64748b;padding:20px;">No users found.</td>';
+      tbody.appendChild(tr);
+      renderPagination('usersPagination', 0, 1, 10, () => {});
+      syncAdminUrl();
+      return;
+    }
+
+    const pageSize = 10;
+    const { slice, page } = paginateSlice(filtered, pageState.users, pageSize);
+    pageState.users = page;
+
+    slice.forEach((u) => {
+      const tr = document.createElement('tr');
+      const isSelf = u.id === window.VORTEX_CURRENT_USER_ID;
+
+      const idTd = document.createElement('td');
+      idTd.textContent = String(u.id);
+
+      const nameTd = document.createElement('td');
+      nameTd.textContent = u.full_name;
+
+      const emailTd = document.createElement('td');
+      emailTd.textContent = u.email;
+
+      const phoneTd = document.createElement('td');
+      phoneTd.textContent = u.phone || '—';
+
+      const roleTd = document.createElement('td');
+      const roleTag = document.createElement('span');
+      roleTag.className = `role-tag ${u.role === 'admin' ? 'role-admin' : 'role-user'}`;
+      roleTag.textContent = u.role.toUpperCase();
+      roleTd.appendChild(roleTag);
+
+      const planTd = document.createElement('td');
+      const planTag = document.createElement('span');
+      if (u.is_pro) {
+        planTag.className = 'role-tag role-admin';
+        planTag.textContent = 'PRO ₹99';
+      } else if (u.role === 'admin') {
+        planTag.className = 'role-tag role-user';
+        planTag.textContent = 'ADMIN';
+      } else {
+        planTag.className = 'role-tag';
+        planTag.style.background = '#f1f5f9';
+        planTag.style.color = '#64748b';
+        planTag.textContent = 'FREE';
+      }
+      planTd.appendChild(planTag);
+
+      const createdTd = document.createElement('td');
+      createdTd.textContent = formatDateTime(u.created_at);
+
+      const proJoinedTd = document.createElement('td');
+      proJoinedTd.textContent = u.is_pro ? formatDateTime(u.pro_upgraded_at) : '—';
+
+      const actionsTd = document.createElement('td');
+      actionsTd.className = 'admin-table-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'button button-outline';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => openUserModal(u));
+      actionsTd.appendChild(editBtn);
+
+      if (!isSelf) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'button button-danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => deleteUser(u));
+        actionsTd.appendChild(delBtn);
+      }
+
+      tr.append(idTd, nameTd, emailTd, phoneTd, roleTd, planTd, createdTd, proJoinedTd, actionsTd);
+      tbody.appendChild(tr);
+    });
+
+    renderPagination('usersPagination', filtered.length, page, pageSize, (nextPage) => {
+      pageState.users = nextPage;
+      renderUsers();
+    });
+    syncAdminUrl();
   }
 
   function openUserModal(u = null) {
@@ -338,6 +613,7 @@
     el('uPhone').value = u ? (u.phone || '') : '';
     el('uPhone').required = !u;
     el('uRole').value = u ? u.role : 'user';
+    if (el('uIsPro')) el('uIsPro').checked = u ? Boolean(u.is_pro) : false;
     el('uPassword').value = '';
     el('uPassword').required = !u;
     el('uPasswordLabel').textContent = u
@@ -353,6 +629,7 @@
       email: el('uEmail').value,
       phone: el('uPhone').value,
       role: el('uRole').value,
+      is_pro: Boolean(el('uIsPro')?.checked),
       password: el('uPassword').value,
     };
     try {
@@ -394,84 +671,98 @@
   async function loadReports() {
     try {
       const data = await apiJson('/api/admin/reports');
-      const reports = data.reports || [];
-      const list = el('adminReportsList');
-      list.replaceChildren();
-
-      if (!reports.length) {
-        const empty = document.createElement('p');
-        empty.className = 'empty-search';
-        empty.textContent = 'No question mistake reports submitted yet.';
-        list.appendChild(empty);
-        return;
-      }
-
-      reports.forEach((r) => {
-        const card = document.createElement('article');
-        card.className = 'admin-item-card';
-
-        const head = document.createElement('div');
-        head.className = 'admin-item-head';
-        const info = document.createElement('div');
-
-        const titleStrong = document.createElement('strong');
-        titleStrong.textContent = `${r.paper_title} · Q.${r.question_number}`;
-        const badgeSpan = document.createElement('span');
-        badgeSpan.className = r.status === 'resolved' ? 'review-status correct' : 'review-status incorrect';
-        badgeSpan.textContent = r.status.toUpperCase();
-        info.append(titleStrong, ' ', badgeSpan);
-
-        const actions = document.createElement('div');
-        actions.className = 'admin-item-actions';
-
-        const jumpBtn = document.createElement('button');
-        jumpBtn.type = 'button';
-        jumpBtn.className = 'button button-outline';
-        jumpBtn.textContent = 'Edit Question';
-        jumpBtn.addEventListener('click', async () => {
-          document.querySelector('[data-tab="questionsTab"]').click();
-          el('adminPaperSelect').value = String(r.paper_id);
-          await loadQuestions();
-          const target = questionsCache.find(q => q.number === r.question_number);
-          if (target) openQuestionModal(target);
-        });
-
-        const toggleBtn = document.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'button button-soft';
-        toggleBtn.textContent = r.status === 'open' ? 'Mark Resolved' : 'Reopen';
-        toggleBtn.addEventListener('click', async () => {
-          const nextStatus = r.status === 'open' ? 'resolved' : 'open';
-          await apiJson(`/api/admin/reports/${r.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ status: nextStatus }),
-          });
-          loadReports();
-        });
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'button button-danger';
-        delBtn.textContent = 'Delete';
-        delBtn.addEventListener('click', async () => {
-          await apiJson(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
-          showToast('Report deleted.');
-          loadReports();
-        });
-
-        actions.append(jumpBtn, toggleBtn, delBtn);
-        head.append(info, actions);
-
-        const body = document.createElement('p');
-        body.className = 'admin-item-text';
-        body.textContent = `By ${r.reporter_name || 'Anonymous'} · ${r.issue_type}${r.note ? ' — ' + r.note : ''}`;
-
-        card.append(head, body);
-        list.appendChild(card);
-      });
+      reportsCache = data.reports || [];
+      renderReports();
     } catch (err) {
       showToast(err.message);
     }
+  }
+
+  function renderReports() {
+    const list = el('adminReportsList');
+    list.replaceChildren();
+    const pageSize = 10;
+
+    if (!reportsCache.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-search';
+      empty.textContent = 'No question mistake reports submitted yet.';
+      list.appendChild(empty);
+      renderPagination('reportsPagination', 0, 1, pageSize, () => {});
+      return;
+    }
+
+    const { slice, page } = paginateSlice(reportsCache, pageState.reports, pageSize);
+    pageState.reports = page;
+
+    slice.forEach((r) => {
+      const card = document.createElement('article');
+      card.className = 'admin-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+      const info = document.createElement('div');
+
+      const titleStrong = document.createElement('strong');
+      titleStrong.textContent = `${r.paper_title} · Q.${r.question_number}`;
+      const badgeSpan = document.createElement('span');
+      badgeSpan.className = r.status === 'resolved' ? 'review-status correct' : 'review-status incorrect';
+      badgeSpan.textContent = r.status.toUpperCase();
+      info.append(titleStrong, ' ', badgeSpan);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'button button-outline';
+      jumpBtn.textContent = 'Edit Question';
+      jumpBtn.addEventListener('click', async () => {
+        activateTab('questionsTab', { skipLoad: true });
+        await openAdminPaper(r.paper_id);
+        const target = questionsCache.find(q => q.number === r.question_number);
+        if (target) openQuestionModal(target);
+      });
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'button button-soft';
+      toggleBtn.textContent = r.status === 'open' ? 'Mark Resolved' : 'Reopen';
+      toggleBtn.addEventListener('click', async () => {
+        const nextStatus = r.status === 'open' ? 'resolved' : 'open';
+        await apiJson(`/api/admin/reports/${r.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        loadReports();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'button button-danger';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', async () => {
+        await apiJson(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
+        showToast('Report deleted.');
+        loadReports();
+      });
+
+      actions.append(jumpBtn, toggleBtn, delBtn);
+      head.append(info, actions);
+
+      const body = document.createElement('p');
+      body.className = 'admin-item-text';
+      body.textContent = `By ${r.reporter_name || 'Anonymous'} · ${r.issue_type}${r.note ? ' — ' + r.note : ''}`;
+
+      card.append(head, body);
+      list.appendChild(card);
+    });
+
+    renderPagination('reportsPagination', reportsCache.length, page, pageSize, (nextPage) => {
+      pageState.reports = nextPage;
+      renderReports();
+    });
+    syncAdminUrl();
   }
 
   // -------------------------------------------------------------------------
@@ -481,71 +772,164 @@
   async function loadAttempts() {
     try {
       const data = await apiJson('/api/admin/attempts');
-      const attempts = data.attempts || [];
-      const tbody = el('adminAttemptsBody');
-      tbody.replaceChildren();
-
-      if (!attempts.length) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = '<td colspan="6" style="text-align:center;color:#64748b;padding:20px;">No exam attempts recorded yet.</td>';
-        tbody.appendChild(tr);
-        return;
-      }
-
-      attempts.forEach((a) => {
-        const tr = document.createElement('tr');
-        const statusText = a.submitted ? 'Submitted' : 'In Progress';
-        const scoreText = a.submitted && a.score !== null ? `${a.score} / ${a.max_score}` : '—';
-        const cwText = a.submitted ? `${a.correct_count} ✓ / ${a.wrong_count} ✗` : '—';
-
-        const userTd = document.createElement('td');
-        userTd.textContent = `${a.full_name} (${a.email})`;
-
-        const paperTd = document.createElement('td');
-        paperTd.textContent = a.paper_title;
-
-        const statusTd = document.createElement('td');
-        const statusSpan = document.createElement('span');
-        statusSpan.className = `review-status ${a.submitted ? 'correct' : 'unanswered'}`;
-        statusSpan.textContent = statusText;
-        statusTd.appendChild(statusSpan);
-
-        const scoreTd = document.createElement('td');
-        const scoreStrong = document.createElement('strong');
-        scoreStrong.textContent = scoreText;
-        scoreTd.appendChild(scoreStrong);
-
-        const cwTd = document.createElement('td');
-        cwTd.textContent = cwText;
-
-        const actionsTd = document.createElement('td');
-        actionsTd.className = 'admin-table-actions';
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'button button-danger';
-        delBtn.textContent = 'Delete Attempt';
-        delBtn.addEventListener('click', async () => {
-          if (!window.confirm(`Delete this attempt for ${a.full_name}? They will be able to take it again.`)) return;
-          await apiJson(`/api/admin/attempts/${a.id}`, { method: 'DELETE' });
-          showToast('Attempt deleted.');
-          loadAttempts();
-        });
-        actionsTd.appendChild(delBtn);
-
-        tr.append(userTd, paperTd, statusTd, scoreTd, cwTd, actionsTd);
-        tbody.appendChild(tr);
-      });
+      attemptsCache = data.attempts || [];
+      renderAttempts();
     } catch (err) {
       showToast(err.message);
     }
   }
 
-  // Wire modal closes & controls
-  el('adminPaperSelect').addEventListener('change', loadQuestions);
-  el('adminQSearch').addEventListener('input', renderQuestions);
+  function renderAttempts() {
+    const tbody = el('adminAttemptsBody');
+    tbody.replaceChildren();
+    const pageSize = 10;
+
+    if (!attemptsCache.length) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td colspan="6" style="text-align:center;color:#64748b;padding:20px;">No exam attempts recorded yet.</td>';
+      tbody.appendChild(tr);
+      renderPagination('attemptsPagination', 0, 1, pageSize, () => {});
+      return;
+    }
+
+    const { slice, page } = paginateSlice(attemptsCache, pageState.attempts, pageSize);
+    pageState.attempts = page;
+
+    slice.forEach((a) => {
+      const tr = document.createElement('tr');
+      const statusText = a.submitted ? 'Submitted' : 'In Progress';
+      const scoreText = a.submitted && a.score !== null ? `${a.score} / ${a.max_score}` : '—';
+      const cwText = a.submitted ? `${a.correct_count} ✓ / ${a.wrong_count} ✗` : '—';
+
+      const userTd = document.createElement('td');
+      userTd.textContent = `${a.full_name} (${a.email})`;
+
+      const paperTd = document.createElement('td');
+      paperTd.textContent = a.paper_title;
+
+      const statusTd = document.createElement('td');
+      const statusSpan = document.createElement('span');
+      statusSpan.className = `review-status ${a.submitted ? 'correct' : 'unanswered'}`;
+      statusSpan.textContent = statusText;
+      statusTd.appendChild(statusSpan);
+
+      const scoreTd = document.createElement('td');
+      const scoreStrong = document.createElement('strong');
+      scoreStrong.textContent = scoreText;
+      scoreTd.appendChild(scoreStrong);
+
+      const cwTd = document.createElement('td');
+      cwTd.textContent = cwText;
+
+      const actionsTd = document.createElement('td');
+      actionsTd.className = 'admin-table-actions';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'button button-danger';
+      delBtn.textContent = 'Delete Attempt';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Delete this attempt for ${a.full_name}? They will be able to take it again.`)) return;
+        await apiJson(`/api/admin/attempts/${a.id}`, { method: 'DELETE' });
+        showToast('Attempt deleted.');
+        loadAttempts();
+      });
+      actionsTd.appendChild(delBtn);
+
+      tr.append(userTd, paperTd, statusTd, scoreTd, cwTd, actionsTd);
+      tbody.appendChild(tr);
+    });
+
+    renderPagination('attemptsPagination', attemptsCache.length, page, pageSize, (nextPage) => {
+      pageState.attempts = nextPage;
+      renderAttempts();
+    });
+    syncAdminUrl();
+  }
+
+  // Wire papers grid, category tabs, Pro toggles, & controls
+  document.querySelectorAll('#adminCategoryTabs .admin-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#adminCategoryTabs .admin-tab').forEach(b => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      activeCategory = btn.dataset.series;
+      filterAdminPapersGrid(true);
+    });
+  });
+
+  if (el('adminPaperSearch')) {
+    el('adminPaperSearch').addEventListener('input', () => filterAdminPapersGrid(true));
+  }
+
+  document.querySelectorAll('#adminPapersGrid .paper-browser-card').forEach((card) => {
+    card.addEventListener('click', () => openAdminPaper(Number(card.dataset.paperId)));
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openAdminPaper(Number(card.dataset.paperId));
+      }
+    });
+  });
+
+  document.querySelectorAll('#adminPapersGrid .pro-toggle-input').forEach((toggle) => {
+    toggle.addEventListener('change', async () => {
+      const paperId = Number(toggle.dataset.proPaperId);
+      const nextPro = toggle.checked;
+      const labelSpan = toggle.closest('.pro-toggle-wrap').querySelector('.pro-toggle-label');
+      toggle.disabled = true;
+      try {
+        const data = await apiJson(`/api/admin/papers/${paperId}/pro`, {
+          method: 'POST',
+          body: JSON.stringify({ is_pro: nextPro }),
+        });
+        toggle.checked = Boolean(data.is_pro);
+        if (labelSpan) labelSpan.textContent = data.is_pro ? 'Pro ₹99' : 'Free';
+        showToast(data.is_pro ? 'Paper moved to Pro ₹99 plan.' : 'Paper set to Free plan.');
+      } catch (err) {
+        toggle.checked = !nextPro;
+        showToast(err.message);
+      } finally {
+        toggle.disabled = false;
+      }
+    });
+  });
+
+  if (el('backToAdminPapersBtn')) {
+    el('backToAdminPapersBtn').addEventListener('click', () => showAdminPapersGrid({ push: true }));
+  }
+
+  el('adminQSearch').addEventListener('input', () => {
+    pageState.questions = 1;
+    renderQuestions();
+  });
+  el('adminQPageSize').addEventListener('change', () => {
+    pageState.questions = 1;
+    renderQuestions();
+  });
+  el('toggleAllOptsBtn').addEventListener('click', () => {
+    allOptsExpanded = !allOptsExpanded;
+    updateToggleAllBtn();
+    document.querySelectorAll('#adminQuestionsList .admin-q-card').forEach((card) => {
+      const drawer = card.querySelector('.admin-q-drawer');
+      const btn = card.querySelector('.admin-item-actions .button-soft');
+      if (drawer) drawer.hidden = !allOptsExpanded;
+      if (btn) btn.textContent = allOptsExpanded ? 'Hide Options' : 'Options ▾';
+    });
+  });
   el('addQuestionBtn').addEventListener('click', () => openQuestionModal(null));
   el('addUserBtn').addEventListener('click', () => openUserModal(null));
+  if (el('adminUserSearch')) {
+    el('adminUserSearch').addEventListener('input', () => {
+      pageState.users = 1;
+      renderUsers();
+    });
+  }
+  if (el('adminUserPlanFilter')) {
+    el('adminUserPlanFilter').addEventListener('change', () => {
+      pageState.users = 1;
+      renderUsers();
+    });
+  }
   el('refreshReportsBtn').addEventListener('click', loadReports);
   el('refreshAttemptsBtn').addEventListener('click', loadAttempts);
 
@@ -561,6 +945,58 @@
   el('userModalCancel').addEventListener('click', () => { el('userModal').hidden = true; });
   el('userModalBackdrop').addEventListener('click', () => { el('userModal').hidden = true; });
 
-  // Init
-  refreshPapersSelect().then(loadQuestions);
+  window.addEventListener('popstate', () => {
+    const match = window.location.pathname.match(/^\/admin\/paper\/(\d+)$/);
+    if (match) {
+      activateTab('questionsTab', { skipLoad: true });
+      openAdminPaper(Number(match[1]), { preservePage: false, push: false });
+    } else if (activeTab === 'questionsTab') {
+      showAdminPapersGrid({ push: false });
+    }
+  });
+
+  // Init from URL path & query parameters
+  async function initAdminFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = (params.get('tab') || 'questions').toLowerCase();
+    const targetTab = QUERY_TO_TAB[tabParam] || 'questionsTab';
+    const pathMatch = window.location.pathname.match(/^\/admin\/paper\/(\d+)$/);
+    const urlPaper = pathMatch
+      ? Number(pathMatch[1])
+      : (window.VORTEX_SELECTED_PAPER_ID || Number(params.get('paper') || 0) || null);
+    const urlSearch = params.get('q') || '';
+    const urlSize = params.get('size');
+    const urlPage = Math.max(1, Number(params.get('page') || 1) || 1);
+
+    const tabKey = TAB_TO_QUERY[targetTab] || 'questions';
+    pageState[tabKey] = urlPage;
+
+    await refreshPapersCache();
+
+    if (targetTab === 'questionsTab') {
+      activateTab('questionsTab', { skipLoad: true });
+      if (urlPaper) {
+        if (urlSearch) el('adminQSearch').value = urlSearch;
+        if (urlSize && ['10', '20', '50'].includes(urlSize)) {
+          el('adminQPageSize').value = urlSize;
+        }
+        await openAdminPaper(urlPaper, { preservePage: true, push: false });
+      } else {
+        const urlSeries = params.get('series');
+        const validCats = ['all', ...(window.VORTEX_CATEGORIES || [])];
+        if (urlSeries && validCats.includes(urlSeries)) {
+          activeCategory = urlSeries;
+          document.querySelectorAll('#adminCategoryTabs .admin-tab').forEach(b => {
+            b.classList.toggle('is-active', b.dataset.series === urlSeries);
+          });
+        }
+        if (urlSearch && el('adminPaperSearch')) el('adminPaperSearch').value = urlSearch;
+        showAdminPapersGrid({ push: false });
+      }
+    } else {
+      activateTab(targetTab);
+    }
+  }
+
+  initAdminFromUrl();
 })();

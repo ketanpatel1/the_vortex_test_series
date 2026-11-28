@@ -14,13 +14,7 @@
       {% include '_header_brand.html' %}
       <div class="header-user-bar">
         <a class="header-pill-btn" href="/">← Portal</a>
-        <span class="user-badge" title="{{ current_user.full_name }}">
-          <span class="user-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
-          </span>
-          <strong>{{ current_user.full_name }}</strong>
-        </span>
-        <a class="header-pill-btn header-logout-btn" href="{{ url_for('logout') }}">Logout</a>
+        {% include '_header_user_menu.html' %}
       </div>
     </div>
   </header>
@@ -41,15 +35,69 @@
 
     <!-- Tab 1: Papers & Questions -->
     <section id="questionsTab" class="admin-panel">
-      <div class="admin-card">
+      <!-- Papers Grid View -->
+      <div id="adminPapersGridView" class="admin-card">
         <div class="admin-toolbar">
-          <div class="admin-field-inline">
-            <label for="adminPaperSelect">Select Paper</label>
-            <select id="adminPaperSelect" class="section-filter">
-              {% for paper in papers %}
-              <option value="{{ paper.id }}">Paper {{ paper.display_num }} ({{ paper.date }}{% if paper.time %} · {{ paper.time }}{% endif %})</option>
-              {% endfor %}
-            </select>
+          <div>
+            <h2>All Papers</h2>
+            <p class="admin-subtext">Click any paper to view/edit its questions, or toggle Pro ₹99 access.</p>
+          </div>
+          <div class="admin-tabs" id="adminCategoryTabs">
+            <button type="button" class="admin-tab is-active" data-series="all">All</button>
+            {% for cat in categories %}
+            <button type="button" class="admin-tab" data-series="{{ cat }}">{{ cat|replace('_', ' ')|upper }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="admin-search-row">
+          <input id="adminPaperSearch" type="search" class="auth-input" placeholder="Search paper number, title, or date…">
+          <span id="adminPapersCountPill" class="admin-count-pill">{{ papers|length }} papers</span>
+        </div>
+
+        <div id="adminPapersGrid" class="papers-browser-grid">
+          {% for p in papers %}
+          <div
+            class="paper-browser-card"
+            role="button"
+            tabindex="0"
+            data-paper-id="{{ p.id }}"
+            data-series="{{ p.series }}"
+            data-search="paper {{ p.display_num }} {{ p.title|lower }} {{ p.date|lower }} {{ p.series|lower }}"
+          >
+            <div class="paper-browser-card-top">
+              <strong>Paper {{ p.display_num }}</strong>
+              <span class="paper-browser-series">{{ p.series|replace('_', ' ')|upper }}</span>
+            </div>
+            <div class="paper-browser-meta">
+              {{ p.date }}{% if p.time %} · {{ p.time }}{% endif %}
+            </div>
+            <div class="paper-browser-foot">
+              <span>{{ p.question_count }} Questions</span>
+              <label class="pro-toggle-wrap" onclick="event.stopPropagation()" title="Toggle Pro Mode (₹99) for this paper">
+                <input
+                  type="checkbox"
+                  class="pro-toggle-input"
+                  data-pro-paper-id="{{ p.id }}"
+                  {% if p.is_pro_paper %}checked{% endif %}
+                >
+                <span class="pro-toggle-slider"></span>
+                <span class="pro-toggle-label">{{ 'Pro ₹99' if p.is_pro_paper else 'Free' }}</span>
+              </label>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <p id="adminNoPapers" class="empty-search" hidden>No papers match your search.</p>
+      </div>
+
+      <!-- Single Paper Questions View (/admin/paper/<id>) -->
+      <div id="adminPaperQuestionsView" class="admin-card" hidden>
+        <div class="admin-toolbar">
+          <div>
+            <button type="button" id="backToAdminPapersBtn" class="button button-outline admin-btn-sm" style="margin-bottom:8px;">← All Papers</button>
+            <h2 id="adminSelectedPaperTitle">Paper Questions</h2>
+            <p id="adminSelectedPaperMeta" class="admin-subtext"></p>
           </div>
           <div class="admin-toolbar-actions">
             <button type="button" class="button button-outline" id="editPaperBtn">Edit Paper Details</button>
@@ -60,10 +108,17 @@
 
         <div class="admin-search-row">
           <input id="adminQSearch" type="search" class="auth-input" placeholder="Search question number, section, or text…">
+          <select id="adminQPageSize" class="section-filter admin-page-size" aria-label="Questions per page">
+            <option value="10">10 / page</option>
+            <option value="20" selected>20 / page</option>
+            <option value="50">50 / page</option>
+          </select>
+          <button type="button" class="button button-soft" id="toggleAllOptsBtn">Expand All Options</button>
           <span id="adminQCount" class="admin-count-pill">0 questions</span>
         </div>
 
         <div id="adminQuestionsList" class="admin-list"></div>
+        <div id="questionsPagination" class="admin-pagination"></div>
       </div>
     </section>
 
@@ -73,9 +128,18 @@
         <div class="admin-toolbar">
           <div>
             <h2>Registered Users</h2>
-            <p class="admin-subtext">Create users or admins, change roles, reset passwords, or delete accounts.</p>
+            <p class="admin-subtext">View Pro Mode members, account creation dates, and manage user roles.</p>
           </div>
           <button type="button" class="button button-primary" id="addUserBtn">+ Add User / Admin</button>
+        </div>
+        <div class="admin-search-row">
+          <input id="adminUserSearch" type="search" class="auth-input" placeholder="Search name, email, or mobile…">
+          <select id="adminUserPlanFilter" class="section-filter admin-page-size" aria-label="Filter by plan">
+            <option value="all">All Plans</option>
+            <option value="pro">Pro Mode Only</option>
+            <option value="free">Free Only</option>
+          </select>
+          <span id="adminUsersCountPill" class="admin-count-pill">0 users</span>
         </div>
         <div class="admin-table-wrap">
           <table class="admin-table">
@@ -86,12 +150,16 @@
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Role</th>
+                <th>Plan</th>
+                <th>Account Created</th>
+                <th>Pro Joined</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="adminUsersBody"></tbody>
           </table>
         </div>
+        <div id="usersPagination" class="admin-pagination"></div>
       </div>
     </section>
 
@@ -106,6 +174,7 @@
           <button type="button" class="button button-outline" id="refreshReportsBtn">Refresh</button>
         </div>
         <div id="adminReportsList" class="admin-list"></div>
+        <div id="reportsPagination" class="admin-pagination"></div>
       </div>
     </section>
 
@@ -134,6 +203,7 @@
             <tbody id="adminAttemptsBody"></tbody>
           </table>
         </div>
+        <div id="attemptsPagination" class="admin-pagination"></div>
       </div>
     </section>
   </main>
@@ -238,6 +308,12 @@
           <option value="admin">Admin (Full Edit &amp; Delete)</option>
         </select>
 
+        <label class="pro-toggle-wrap" style="margin:8px 0 4px;">
+          <input id="uIsPro" type="checkbox" class="pro-toggle-input">
+          <span class="pro-toggle-slider"></span>
+          <span class="pro-toggle-label">Pro Mode Active (₹99)</span>
+        </label>
+
         <label class="report-field-label" for="uPassword" id="uPasswordLabel">Password</label>
         <input id="uPassword" class="auth-input" type="password" placeholder="Min 8 chars (letters + numbers)">
 
@@ -252,6 +328,8 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
     window.VORTEX_CURRENT_USER_ID = {{ current_user.id }};
+    window.VORTEX_SELECTED_PAPER_ID = {{ selected_paper_id|tojson }};
+    window.VORTEX_CATEGORIES = {{ categories|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 </body>

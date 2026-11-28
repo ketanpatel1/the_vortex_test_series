@@ -3,9 +3,12 @@ from __future__ import annotations
 import logging
 import os
 import re
+import secrets
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
+from bson.binary import Binary
 from pymongo import ASCENDING, MongoClient, ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -196,6 +199,18 @@ def _ensure_indexes(database: Database) -> None:
     reports.create_index([("id", ASCENDING)], unique=True)
     reports.create_index([("status", ASCENDING), ("id", ASCENDING)])
 
+    payments = database["payments"]
+    payments.create_index([("id", ASCENDING)], unique=True)
+    payments.create_index([("transaction_id", ASCENDING)], unique=True)
+    payments.create_index([("user_id", ASCENDING)])
+
+    papers = database["papers"]
+    papers.create_index([("id", ASCENDING)], unique=True)
+    papers.create_index([("_series_key", ASCENDING), ("id", ASCENDING)])
+
+    images = database["images"]
+    images.create_index([("filename", ASCENDING)], unique=True)
+
 
 def init_db() -> None:
     """Initialize MongoDB collections and indexes."""
@@ -219,6 +234,8 @@ def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
         "email": doc["email"],
         "phone": doc.get("phone", ""),
         "role": role,
+        "is_pro": bool(doc.get("is_pro", False)),
+        "pro_upgraded_at": doc.get("pro_upgraded_at"),
         "created_at": doc["created_at"],
     }
 
@@ -226,12 +243,14 @@ def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
 def _doc_to_attempt(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
+    submitted = bool(doc.get("submitted", False))
     return {
         "id": int(doc["id"]),
         "user_id": int(doc["user_id"]),
         "paper_id": int(doc["paper_id"]),
         "started": bool(doc.get("started", True)),
-        "submitted": bool(doc.get("submitted", False)),
+        "submitted": submitted,
+        "attempt_count": int(doc.get("attempt_count", 1 if submitted else 0)),
         "score": doc.get("score"),
         "max_score": doc.get("max_score"),
         "answers": doc.get("answers") or {},
@@ -291,6 +310,7 @@ def create_user(
     password: str,
     phone: str = "",
     role: str = "user",
+    is_pro: bool = False,
 ) -> dict[str, Any]:
     """Create a new user document and return its public dictionary."""
     if role not in VALID_ROLES:
@@ -324,6 +344,7 @@ def create_user(
 
     database = get_db()
     user_id = _next_seq(database, "users")
+    now = _utc_now()
     doc: dict[str, Any] = {
         "id": user_id,
         "full_name": clean_name,
@@ -331,7 +352,9 @@ def create_user(
         "phone": clean_phone,
         "password_hash": generate_password_hash(password),
         "role": role,
-        "created_at": _utc_now(),
+        "is_pro": bool(is_pro),
+        "pro_upgraded_at": now if is_pro else None,
+        "created_at": now,
     }
     if phone_norm:
         doc["phone_normalized"] = phone_norm
@@ -413,6 +436,7 @@ def update_user(
     role: str,
     new_password: str | None = None,
     phone: str | None = None,
+    is_pro: bool | None = None,
 ) -> dict[str, Any] | None:
     """Update an existing user's profile, role, and optional password."""
     if role not in VALID_ROLES:
@@ -459,6 +483,12 @@ def update_user(
     }
     if new_password:
         updates["password_hash"] = generate_password_hash(new_password)
+    if is_pro is not None:
+        updates["is_pro"] = bool(is_pro)
+        if is_pro and not existing.get("is_pro"):
+            updates["pro_upgraded_at"] = _utc_now()
+        elif not is_pro:
+            updates["pro_upgraded_at"] = None
 
     update_op: dict[str, Any] = {"$set": updates}
     if phone_norm:
@@ -564,7 +594,7 @@ def save_attempt_submission(
 
     res = attempts.update_one(
         {"user_id": uid, "paper_id": pid},
-        {"$set": update_fields},
+        {"$set": update_fields, "$inc": {"attempt_count": 1}},
     )
     if res.matched_count > 0:
         return
@@ -576,6 +606,7 @@ def save_attempt_submission(
                 "id": attempt_id,
                 "user_id": uid,
                 "paper_id": pid,
+                "attempt_count": 1,
                 "started_at": now,
                 **update_fields,
             }
@@ -583,8 +614,50 @@ def save_attempt_submission(
     except DuplicateKeyError:
         attempts.update_one(
             {"user_id": uid, "paper_id": pid},
-            {"$set": update_fields},
+            {"$set": update_fields, "$inc": {"attempt_count": 1}},
         )
+
+
+def reset_attempt_for_reattempt(
+    user_id: int, paper_id: int, max_attempts: int = 2
+) -> bool:
+    """Reset a submitted attempt for a re-attempt if attempt_count < max_attempts."""
+    database = get_db()
+    uid = int(user_id)
+    pid = int(paper_id)
+    attempts = database["attempts"]
+    doc = attempts.find_one({"user_id": uid, "paper_id": pid})
+    if doc is None:
+        return False
+    count = int(doc.get("attempt_count", 1 if doc.get("submitted") else 0))
+    if count >= max_attempts:
+        return False
+    attempts.update_one(
+        {"user_id": uid, "paper_id": pid},
+        {
+            "$set": {
+                "attempt_count": count,
+                "started": False,
+                "submitted": False,
+                "answers": {},
+                "marked": [],
+                "result": None,
+                "submitted_at": None,
+            }
+        },
+    )
+    return True
+
+
+def upgrade_user_to_pro(user_id: int) -> dict[str, Any] | None:
+    """Mark a user account as Pro Mode in MongoDB."""
+    database = get_db()
+    updated = database["users"].find_one_and_update(
+        {"id": int(user_id)},
+        {"$set": {"is_pro": True, "pro_upgraded_at": _utc_now()}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_user(updated)
 
 
 def get_user_attempted_paper_ids(user_id: int) -> list[int]:
@@ -780,3 +853,196 @@ def delete_report(report_id: int) -> bool:
     database = get_db()
     res = database["reports"].delete_one({"id": int(report_id)})
     return res.deleted_count > 0
+
+
+def _doc_to_payment(doc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(doc["id"]),
+        "transaction_id": doc["transaction_id"],
+        "user_id": int(doc["user_id"]) if doc.get("user_id") is not None else None,
+        "payer_name": doc.get("payer_name", "Guest"),
+        "amount": doc["amount"],
+        "currency": doc.get("currency", "INR"),
+        "method": doc.get("method", "Razorpay"),
+        "gateway": doc.get("gateway", "razorpay"),
+        "razorpay_order_id": doc.get("razorpay_order_id"),
+        "razorpay_payment_id": doc.get("razorpay_payment_id"),
+        "status": doc.get("status", "success"),
+        "paid_at": doc["paid_at"],
+    }
+
+
+def create_payment(
+    user_id: int | None,
+    payer_name: str,
+    amount: Decimal,
+    method: str = "Razorpay",
+    gateway: str = "razorpay",
+    razorpay_order_id: str | None = None,
+    razorpay_payment_id: str | None = None,
+) -> dict[str, Any]:
+    """Record a verified ₹100 (or specified Decimal) payment in MongoDB and return the receipt."""
+    if amount <= Decimal("0"):
+        raise ValidationError("Payment amount must be positive")
+
+    database = get_db()
+    payment_id = _next_seq(database, "payments")
+    txn_id = razorpay_payment_id or f"VTXPAY-{secrets.token_hex(4).upper()}"
+    doc = {
+        "id": payment_id,
+        "transaction_id": txn_id,
+        "user_id": int(user_id) if user_id is not None else None,
+        "payer_name": (payer_name or "Guest").strip() or "Guest",
+        "amount": str(amount.quantize(Decimal("0.01"))),
+        "currency": "INR",
+        "method": (method or "Razorpay").strip() or "Razorpay",
+        "gateway": gateway,
+        "razorpay_order_id": razorpay_order_id,
+        "razorpay_payment_id": razorpay_payment_id,
+        "status": "success",
+        "paid_at": _utc_now(),
+    }
+    database["payments"].insert_one(doc)
+    return _doc_to_payment(doc)
+
+
+def list_user_payments(user_id: int) -> list[dict[str, Any]]:
+    """Return all payments for a user, newest first."""
+    database = get_db()
+    docs = list(database["payments"].find({"user_id": int(user_id)}))
+    payments = [_doc_to_payment(d) for d in docs]
+    payments.sort(key=lambda p: p["id"], reverse=True)
+    return payments
+
+
+def get_or_create_secret_key() -> str:
+    """Return the persisted Flask secret key from MongoDB, creating one if absent."""
+    database = get_db()
+    settings = database["settings"]
+    doc = settings.find_one({"_id": "app_secret_key"})
+    if doc and doc.get("value"):
+        return str(doc["value"])
+    new_key = secrets.token_hex(32)
+    settings.update_one(
+        {"_id": "app_secret_key"},
+        {"$setOnInsert": {"value": new_key}},
+        upsert=True,
+    )
+    stored = settings.find_one({"_id": "app_secret_key"})
+    return str(stored["value"]) if stored and stored.get("value") else new_key
+
+
+def get_series_dataset(series: str) -> dict[str, Any]:
+    """Load a full test-series dataset (metadata + papers) from MongoDB without altering question data."""
+    database = get_db()
+    meta = database["series_meta"].find_one({"_id": series}) or {}
+    paper_docs = list(
+        database["papers"].find({"_series_key": series}).sort("id", ASCENDING)
+    )
+    papers: list[dict[str, Any]] = []
+    for doc in paper_docs:
+        clean_paper = {
+            k: v for k, v in doc.items() if k not in ("_id", "_series_key")
+        }
+        papers.append(clean_paper)
+
+    result: dict[str, Any] = {
+        "paper_count": len(papers),
+        "question_count": sum(
+            int(p.get("question_count", len(p.get("questions", []))))
+            for p in papers
+        ),
+        "papers": papers,
+    }
+    if "source_pdf" in meta:
+        result["source_pdf"] = meta["source_pdf"]
+    if "image_count" in meta:
+        result["image_count"] = meta["image_count"]
+    return result
+
+
+def save_series_dataset(series: str, data: dict[str, Any]) -> None:
+    """Persist a test-series dataset (metadata + papers) to MongoDB."""
+    database = get_db()
+    papers = data.get("papers", [])
+    for paper in papers:
+        paper["question_count"] = len(paper.get("questions", []))
+
+    question_count = sum(int(p["question_count"]) for p in papers)
+    meta_doc: dict[str, Any] = {
+        "paper_count": len(papers),
+        "question_count": question_count,
+    }
+    if "source_pdf" in data:
+        meta_doc["source_pdf"] = data["source_pdf"]
+    if "image_count" in data:
+        meta_doc["image_count"] = data["image_count"]
+
+    database["series_meta"].update_one(
+        {"_id": series},
+        {"$set": meta_doc},
+        upsert=True,
+    )
+
+    keep_ids: list[int] = []
+    for paper in papers:
+        pid = int(paper["id"])
+        keep_ids.append(pid)
+        paper_doc = {**paper, "_series_key": series}
+        database["papers"].replace_one(
+            {"id": pid},
+            paper_doc,
+            upsert=True,
+        )
+
+    if keep_ids:
+        database["papers"].delete_many(
+            {"_series_key": series, "id": {"$nin": keep_ids}}
+        )
+    else:
+        database["papers"].delete_many({"_series_key": series})
+
+
+def save_image_binary(
+    filename: str, raw_bytes: bytes, content_type: str = "image/png"
+) -> None:
+    """Store an image file in MongoDB as BSON Binary."""
+    database = get_db()
+    clean_name = filename.strip().lstrip("/")
+    database["images"].update_one(
+        {"filename": clean_name},
+        {
+            "$set": {
+                "filename": clean_name,
+                "content_type": content_type,
+                "data": Binary(raw_bytes),
+                "size": len(raw_bytes),
+            }
+        },
+        upsert=True,
+    )
+
+
+def get_image_binary(filename: str) -> dict[str, Any] | None:
+    """Fetch a binary image document from MongoDB by filename."""
+    database = get_db()
+    clean_name = filename.strip().lstrip("/")
+    doc = database["images"].find_one({"filename": clean_name})
+    if doc is None:
+        return None
+    return {
+        "filename": doc["filename"],
+        "content_type": doc.get("content_type", "image/png"),
+        "data": bytes(doc["data"]),
+        "size": int(doc.get("size", len(doc["data"]))),
+    }
+
+
+def set_paper_pro_status(paper_id: int, is_pro: bool) -> bool:
+    """Set or clear the Pro Mode requirement flag on a paper in MongoDB."""
+    database = get_db()
+    res = database["papers"].update_one(
+        {"id": int(paper_id)},
+        {"$set": {"is_pro": bool(is_pro)}},
+    )
+    return res.matched_count > 0

@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>All Papers &amp; Questions · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_subtitle = 'QUESTION BANK' %}
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('admin_page') }}">← Admin Panel</a>
+        <a class="header-pill-btn" href="{{ url_for('home') }}">Portal</a>
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap">
+    <!-- Papers Directory View -->
+    <section id="papersDirectoryView">
+      <div class="admin-header-row">
+        <div>
+          <span class="eyebrow">ALL PAPERS &amp; QUESTIONS</span>
+          <h1>Browse All Papers</h1>
+        </div>
+        <div class="admin-tabs" id="seriesFilterTabs">
+          <button type="button" class="admin-tab is-active" data-series="all">All</button>
+          {% for cat in categories %}
+          <button type="button" class="admin-tab" data-series="{{ cat }}">{{ cat|replace('_', ' ')|upper }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="admin-card">
+        <div class="admin-search-row">
+          <input id="papersSearchInput" type="search" class="auth-input" placeholder="Search paper number, title, or date…">
+          <span id="papersCountPill" class="admin-count-pill">{{ papers|length }} papers</span>
+        </div>
+
+        <div id="papersBrowserGrid" class="papers-browser-grid">
+          {% for p in papers %}
+          <div
+            class="paper-browser-card"
+            role="button"
+            tabindex="0"
+            data-paper-id="{{ p.id }}"
+            data-series="{{ p.series }}"
+            data-search="paper {{ p.display_num }} {{ p.display_title|lower }} {{ p.date|lower }} {{ p.series|lower }}"
+          >
+            <div class="paper-browser-card-top">
+              <strong>Paper {{ p.display_num }}</strong>
+              <span class="paper-browser-series">{{ p.series|replace('_', ' ')|upper }}</span>
+            </div>
+            <div class="paper-browser-meta">
+              {{ p.date }}{% if p.time %} · {{ p.time }}{% endif %}
+            </div>
+            <div class="paper-browser-foot">
+              <span>{{ p.question_count }} Questions</span>
+              <label class="pro-toggle-wrap" onclick="event.stopPropagation()" title="Toggle Pro Mode (₹99) for this paper">
+                <input
+                  type="checkbox"
+                  class="pro-toggle-input"
+                  data-pro-paper-id="{{ p.id }}"
+                  {% if p.is_pro_paper %}checked{% endif %}
+                >
+                <span class="pro-toggle-slider"></span>
+                <span class="pro-toggle-label">{{ 'Pro ₹99' if p.is_pro_paper else 'Free' }}</span>
+              </label>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <p id="noPapersMatch" class="empty-search" hidden>No papers match your search.</p>
+      </div>
+    </section>
+
+    <!-- Single Paper Questions View -->
+    <section id="paperQuestionsView" hidden>
+      <div class="admin-header-row">
+        <div>
+          <button type="button" id="backToPapersBtn" class="button button-outline" style="margin-bottom:8px;">← All Papers</button>
+          <h1 id="selectedPaperTitle">Paper Questions</h1>
+          <p id="selectedPaperMeta" class="admin-subtext"></p>
+        </div>
+        <div class="admin-toolbar-actions">
+          <a id="takeTimedTestLink" href="#" class="button button-primary">Start Timed Test →</a>
+        </div>
+      </div>
+
+      <div class="admin-card">
+        <div class="admin-search-row">
+          <input id="qSearchInput" type="search" class="auth-input" placeholder="Search question number or text…">
+          <select id="qSectionSelect" class="section-filter admin-page-size">
+            <option value="all">All Sections</option>
+          </select>
+          <select id="qPageSizeSelect" class="section-filter admin-page-size">
+            <option value="10">10 / page</option>
+            <option value="20" selected>20 / page</option>
+            <option value="50">50 / page</option>
+          </select>
+          <button type="button" id="toggleAllQOptsBtn" class="button button-soft">Expand All</button>
+          <span id="qCountPill" class="admin-count-pill">0 questions</span>
+        </div>
+
+        <div id="paperQuestionsList" class="admin-list"></div>
+        <div id="paperQuestionsPagination" class="admin-pagination"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+      const el = (id) => document.getElementById(id);
+
+      let activeSeries = 'all';
+      let currentPaper = null;
+      let questionsCache = [];
+      let currentPage = 1;
+      let allExpanded = false;
+
+      function syncUrl() {
+        const params = new URLSearchParams();
+        if (currentPaper) {
+          params.set('paper', String(currentPaper.id));
+          const sec = el('qSectionSelect').value;
+          if (sec && sec !== 'all') params.set('section', sec);
+          const qTerm = el('qSearchInput').value.trim();
+          if (qTerm) params.set('q', qTerm);
+          const size = Number(el('qPageSizeSelect').value || 20);
+          if (size !== 20) params.set('size', String(size));
+          if (currentPage > 1) params.set('page', String(currentPage));
+        } else {
+          if (activeSeries !== 'all') params.set('series', activeSeries);
+          const pTerm = el('papersSearchInput').value.trim();
+          if (pTerm) params.set('q', pTerm);
+        }
+        const qs = params.toString();
+        window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+      }
+
+      function filterPapersDirectory(sync = true) {
+        const term = el('papersSearchInput').value.trim().toLowerCase();
+        const cards = [...document.querySelectorAll('.paper-browser-card')];
+        let visible = 0;
+        cards.forEach((card) => {
+          const matchesSeries = activeSeries === 'all' || card.dataset.series === activeSeries;
+          const matchesSearch = !term || card.dataset.search.includes(term);
+          const show = matchesSeries && matchesSearch;
+          card.hidden = !show;
+          if (show) visible++;
+        });
+        el('papersCountPill').textContent = `${visible} papers`;
+        el('noPapersMatch').hidden = visible !== 0;
+        if (sync) syncUrl();
+      }
+
+      document.querySelectorAll('#seriesFilterTabs .admin-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#seriesFilterTabs .admin-tab').forEach(b => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          activeSeries = btn.dataset.series;
+          filterPapersDirectory(true);
+        });
+      });
+
+      el('papersSearchInput').addEventListener('input', () => filterPapersDirectory(true));
+
+      function renderPagination(totalItems, page, pageSize) {
+        const container = el('paperQuestionsPagination');
+        container.replaceChildren();
+        if (totalItems === 0) return;
+
+        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        const startIdx = (page - 1) * pageSize + 1;
+        const endIdx = Math.min(totalItems, page * pageSize);
+
+        const info = document.createElement('span');
+        info.className = 'admin-pagination-info';
+        info.textContent = `Showing ${startIdx}–${endIdx} of ${totalItems}`;
+
+        const btns = document.createElement('div');
+        btns.className = 'admin-pagination-btns';
+
+        const makeBtn = (label, target, disabled = false, active = false) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `admin-page-btn${active ? ' is-active' : ''}`;
+          btn.textContent = label;
+          btn.disabled = disabled;
+          if (!disabled && !active) {
+            btn.addEventListener('click', () => {
+              currentPage = target;
+              renderQuestions();
+              el('paperQuestionsList').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }
+          return btn;
+        };
+
+        btns.appendChild(makeBtn('← Prev', page - 1, page <= 1));
+        const pages = Array.from(new Set([1, totalPages, page - 1, page, page + 1]))
+          .filter(p => p >= 1 && p <= totalPages)
+          .sort((a, b) => a - b);
+
+        let prev = 0;
+        pages.forEach((p) => {
+          if (p - prev > 1) {
+            const dots = document.createElement('span');
+            dots.textContent = '…';
+            dots.style.padding = '0 4px';
+            btns.appendChild(dots);
+          }
+          btns.appendChild(makeBtn(String(p), p, false, p === page));
+          prev = p;
+        });
+
+        btns.appendChild(makeBtn('Next →', page + 1, page >= totalPages));
+        container.append(info, btns);
+      }
+
+      function renderQuestions() {
+        const term = el('qSearchInput').value.trim().toLowerCase();
+        const section = el('qSectionSelect').value;
+        const pageSize = Number(el('qPageSizeSelect').value || 20);
+        const list = el('paperQuestionsList');
+        list.replaceChildren();
+
+        const filtered = questionsCache.filter((q) => {
+          const matchesSection = section === 'all' || q.section === section;
+          const matchesTerm = !term || String(q.number).includes(term) || (q.text || '').toLowerCase().includes(term);
+          return matchesSection && matchesTerm;
+        });
+
+        el('qCountPill').textContent = `${filtered.length} questions`;
+
+        if (!filtered.length) {
+          const empty = document.createElement('p');
+          empty.className = 'empty-search';
+          empty.textContent = 'No questions found.';
+          list.appendChild(empty);
+          renderPagination(0, 1, pageSize);
+          syncUrl();
+          return;
+        }
+
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        currentPage = Math.min(Math.max(1, currentPage), totalPages);
+        const start = (currentPage - 1) * pageSize;
+        const slice = filtered.slice(start, start + pageSize);
+
+        slice.forEach((q) => {
+          const card = document.createElement('article');
+          card.className = 'admin-item-card admin-q-card';
+
+          const row = document.createElement('div');
+          row.className = 'admin-q-row';
+
+          const qNum = document.createElement('strong');
+          qNum.className = 'admin-q-num';
+          qNum.textContent = `Q.${q.number}`;
+
+          const qSec = document.createElement('span');
+          qSec.className = 'question-section admin-q-sec';
+          qSec.textContent = q.section || '';
+
+          const qPreview = document.createElement('span');
+          qPreview.className = 'admin-q-preview';
+          qPreview.textContent = q.text || '(Image-based question)';
+          qPreview.title = q.text || '';
+
+          const drawer = document.createElement('div');
+          drawer.className = 'admin-q-drawer';
+          drawer.hidden = !allExpanded;
+
+          const fullText = document.createElement('p');
+          fullText.className = 'admin-item-text';
+          fullText.textContent = q.text || '(Image-based question)';
+          drawer.appendChild(fullText);
+
+          if (q.stem_images && q.stem_images.length) {
+            const imgsWrap = document.createElement('div');
+            imgsWrap.className = 'paper-viewer-imgs';
+            q.stem_images.forEach((imgPath) => {
+              const img = document.createElement('img');
+              img.src = `/static/${imgPath}`;
+              img.alt = `Question ${q.number} figure`;
+              img.loading = 'lazy';
+              imgsWrap.appendChild(img);
+            });
+            drawer.appendChild(imgsWrap);
+          }
+
+          const optsGrid = document.createElement('div');
+          optsGrid.className = 'admin-opts-preview';
+          (q.options || []).forEach((o) => {
+            const span = document.createElement('span');
+            if (o.id === q.correct_option) span.className = 'is-correct';
+            span.textContent = `${o.id}. ${o.text || ''}`;
+            if (o.images && o.images.length) {
+              o.images.forEach((imgPath) => {
+                const img = document.createElement('img');
+                img.src = `/static/${imgPath}`;
+                img.alt = `Option ${o.id} figure`;
+                img.loading = 'lazy';
+                img.style.maxHeight = '80px';
+                img.style.display = 'block';
+                img.style.marginTop = '4px';
+                span.appendChild(img);
+              });
+            }
+            optsGrid.appendChild(span);
+          });
+          drawer.appendChild(optsGrid);
+
+          const actions = document.createElement('div');
+          actions.className = 'admin-item-actions';
+
+          const ansPill = document.createElement('span');
+          ansPill.className = 'admin-ans-pill';
+          ansPill.textContent = `Ans: ${q.correct_option}`;
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'button button-soft admin-btn-sm';
+          toggleBtn.textContent = allExpanded ? 'Hide' : 'Options ▾';
+          toggleBtn.addEventListener('click', () => {
+            drawer.hidden = !drawer.hidden;
+            toggleBtn.textContent = drawer.hidden ? 'Options ▾' : 'Hide';
+          });
+
+          actions.append(ansPill, toggleBtn);
+          row.append(qNum, qSec, qPreview, actions);
+          card.append(row, drawer);
+          list.appendChild(card);
+        });
+
+        renderPagination(filtered.length, currentPage, pageSize);
+        syncUrl();
+      }
+
+      async function openPaper(paperId, { preserveParams = false } = {}) {
+        el('papersDirectoryView').hidden = true;
+        el('paperQuestionsView').hidden = false;
+        el('paperQuestionsList').innerHTML = '<p class="empty-search">Loading questions…</p>';
+
+        const res = await fetch(`/api/papers/${paperId}/questions`);
+        const data = await res.json();
+        if (!res.ok) {
+          el('paperQuestionsList').innerHTML = '<p class="empty-search">Paper not found.</p>';
+          return;
+        }
+
+        currentPaper = data.paper;
+        questionsCache = data.questions || [];
+
+        el('selectedPaperTitle').textContent = currentPaper.display_title || `Paper ${currentPaper.display_num}`;
+        el('selectedPaperMeta').textContent = `${currentPaper.date}${currentPaper.time ? ' · ' + currentPaper.time : ''} · ${questionsCache.length} Questions`;
+        el('takeTimedTestLink').href = `/test/${currentPaper.id}`;
+
+        const secSelect = el('qSectionSelect');
+        secSelect.innerHTML = '<option value="all">All Sections</option>';
+        (currentPaper.sections || []).forEach((s) => {
+          const opt = document.createElement('option');
+          opt.value = s;
+          opt.textContent = s;
+          secSelect.appendChild(opt);
+        });
+
+        if (!preserveParams) {
+          currentPage = 1;
+          el('qSearchInput').value = '';
+          el('qSectionSelect').value = 'all';
+        }
+        renderQuestions();
+      }
+
+      document.querySelectorAll('.paper-browser-card').forEach((card) => {
+        card.addEventListener('click', () => openPaper(Number(card.dataset.paperId)));
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openPaper(Number(card.dataset.paperId));
+          }
+        });
+      });
+
+      document.querySelectorAll('.pro-toggle-input').forEach((toggle) => {
+        toggle.addEventListener('change', async () => {
+          const paperId = Number(toggle.dataset.proPaperId);
+          const nextPro = toggle.checked;
+          const labelSpan = toggle.closest('.pro-toggle-wrap').querySelector('.pro-toggle-label');
+          toggle.disabled = true;
+          try {
+            const res = await fetch(`/api/admin/papers/${paperId}/pro`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ is_pro: nextPro }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Failed to update');
+            toggle.checked = Boolean(data.is_pro);
+            if (labelSpan) labelSpan.textContent = data.is_pro ? 'Pro ₹99' : 'Free';
+          } catch (_) {
+            toggle.checked = !nextPro;
+          } finally {
+            toggle.disabled = false;
+          }
+        });
+      });
+
+      el('backToPapersBtn').addEventListener('click', () => {
+        currentPaper = null;
+        questionsCache = [];
+        el('paperQuestionsView').hidden = true;
+        el('papersDirectoryView').hidden = false;
+        syncUrl();
+      });
+
+      el('qSearchInput').addEventListener('input', () => { currentPage = 1; renderQuestions(); });
+      el('qSectionSelect').addEventListener('change', () => { currentPage = 1; renderQuestions(); });
+      el('qPageSizeSelect').addEventListener('change', () => { currentPage = 1; renderQuestions(); });
+      el('toggleAllQOptsBtn').addEventListener('click', () => {
+        allExpanded = !allExpanded;
+        el('toggleAllQOptsBtn').textContent = allExpanded ? 'Collapse All' : 'Expand All';
+        document.querySelectorAll('#paperQuestionsList .admin-q-card').forEach((card) => {
+          const drawer = card.querySelector('.admin-q-drawer');
+          const btn = card.querySelector('.admin-item-actions .button-soft');
+          if (drawer) drawer.hidden = !allExpanded;
+          if (btn) btn.textContent = allExpanded ? 'Hide' : 'Options ▾';
+        });
+      });
+
+      // Restore from URL query params
+      const params = new URLSearchParams(window.location.search);
+      const urlPaper = Number(params.get('paper') || 0);
+      if (urlPaper > 0) {
+        if (params.get('q')) el('qSearchInput').value = params.get('q');
+        if (params.get('size') && ['10', '20', '50'].includes(params.get('size'))) {
+          el('qPageSizeSelect').value = params.get('size');
+        }
+        currentPage = Math.max(1, Number(params.get('page') || 1) || 1);
+        openPaper(urlPaper, { preserveParams: true }).then(() => {
+          const urlSec = params.get('section');
+          if (urlSec && [...el('qSectionSelect').options].some(o => o.value === urlSec)) {
+            el('qSectionSelect').value = urlSec;
+            renderQuestions();
+          }
+        });
+      } else {
+        const urlSeries = params.get('series');
+        const validCategories = ['all', ...{{ categories|tojson }}];
+        if (urlSeries && validCategories.includes(urlSeries)) {
+          activeSeries = urlSeries;
+          document.querySelectorAll('#seriesFilterTabs .admin-tab').forEach(b => {
+            b.classList.toggle('is-active', b.dataset.series === urlSeries);
+          });
+        }
+        if (params.get('q')) el('papersSearchInput').value = params.get('q');
+        filterPapersDirectory(false);
+      }
+    })();
+  </script>
+</body>
+</html>

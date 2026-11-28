@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Pro Mode Payment ₹99 · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('home') }}">Home</a>
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-wrap">
+    <section class="auth-card">
+      <div id="checkoutSection">
+        <div class="auth-head">
+          <span class="eyebrow">RAZORPAY SECURE CHECKOUT</span>
+          <h1>Pay ₹99 for Pro Mode</h1>
+          <p>Unlock all Hard papers (21–40) and 2 attempts per paper with a one-time ₹99.00 payment.</p>
+        </div>
+
+        <div class="payment-amount-card">
+          <div>
+            <small>Pro Mode (One-Time)</small>
+            <strong>₹99.00</strong>
+          </div>
+          <span class="payment-currency-badge">INR</span>
+        </div>
+
+        <div id="paymentError" class="auth-alert" role="alert" hidden></div>
+
+        {% if not razorpay_configured %}
+        <div class="auth-alert" role="alert">
+          Razorpay keys (<code>RAZORPAY_KEY_ID</code> / <code>RAZORPAY_KEY_SECRET</code>) are not configured in <code>.env</code>.
+        </div>
+        {% endif %}
+
+        <form id="razorpayForm" class="auth-form" onsubmit="return false;">
+          <input type="hidden" id="csrfToken" name="csrf_token" value="{{ csrf_token }}">
+
+          <label class="auth-label" for="payer_name">Your Name</label>
+          <input
+            class="auth-input"
+            id="payer_name"
+            name="payer_name"
+            type="text"
+            value="{{ current_user.full_name if current_user else '' }}"
+            placeholder="Enter your name"
+            required
+          >
+
+          <button
+            type="button"
+            id="payNowBtn"
+            class="auth-submit-btn payment-pay-btn"
+            {% if not razorpay_configured %}disabled{% endif %}
+          >
+            Pay ₹99 with Razorpay →
+          </button>
+        </form>
+      </div>
+
+      <div id="successSection" hidden>
+        <div class="payment-success-box" role="status">
+          <div class="payment-success-icon" aria-hidden="true">✓</div>
+          <span class="eyebrow">PAYMENT CONFIRMED</span>
+          <h1>Successful Payment!</h1>
+          <p>Your ₹99.00 Razorpay payment is verified and <strong>Pro Mode</strong> is unlocked.</p>
+        </div>
+
+        <div class="payment-receipt">
+          <div class="payment-receipt-row">
+            <span>Status</span>
+            <strong class="payment-status-tag">Successful</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Amount Paid</span>
+            <strong id="receiptAmount">₹100.00 (INR)</strong>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Payment ID</span>
+            <code id="receiptPaymentId">-</code>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Order ID</span>
+            <code id="receiptOrderId">-</code>
+          </div>
+          <div class="payment-receipt-row">
+            <span>Paid By</span>
+            <strong id="receiptPayer">-</strong>
+          </div>
+        </div>
+
+        <div class="payment-actions">
+          <a href="{{ url_for('home') }}" class="auth-submit-btn" style="text-align:center;text-decoration:none;display:block;">Back to Home →</a>
+        </div>
+      </div>
+
+      <div class="auth-footer">
+        <a href="{{ url_for('home') }}">← Back to homepage</a>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+    const payBtn = document.getElementById('payNowBtn');
+    const errorBox = document.getElementById('paymentError');
+    const checkoutSection = document.getElementById('checkoutSection');
+    const successSection = document.getElementById('successSection');
+    const csrfToken = document.getElementById('csrfToken').value;
+    const prefillEmail = {{ (current_user.email if current_user else '')|tojson }};
+    const prefillPhone = {{ (current_user.phone if current_user else '')|tojson }};
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.hidden = false;
+    }
+
+    if (payBtn) {
+      payBtn.addEventListener('click', async () => {
+        errorBox.hidden = true;
+        const payerName = (document.getElementById('payer_name').value || '').trim();
+        if (!payerName) {
+          showError('Please enter your name before paying.');
+          return;
+        }
+        if (typeof Razorpay === 'undefined') {
+          showError('Razorpay checkout script failed to load. Please check your internet connection.');
+          return;
+        }
+
+        payBtn.disabled = true;
+        const originalText = payBtn.textContent;
+        payBtn.textContent = 'Opening Razorpay...';
+
+        try {
+          const orderResp = await fetch('/api/razorpay/create-order', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': csrfToken,
+            },
+            body: JSON.stringify({ payer_name: payerName }),
+          });
+          const orderData = await orderResp.json();
+          if (!orderResp.ok) {
+            throw new Error(orderData.error || 'Failed to initiate Razorpay order.');
+          }
+
+          const options = {
+            key: orderData.key_id,
+            amount: orderData.amount,
+            currency: orderData.currency,
+            name: 'The Vortex Test Series',
+            description: 'Test Series Payment (₹100)',
+            order_id: orderData.order_id,
+            prefill: {
+              name: payerName,
+              email: prefillEmail,
+              contact: prefillPhone,
+            },
+            theme: { color: '#172554' },
+            handler: async function (response) {
+              try {
+                const verifyResp = await fetch('/api/razorpay/verify', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken,
+                  },
+                  body: JSON.stringify({
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_signature: response.razorpay_signature,
+                    payer_name: payerName,
+                  }),
+                });
+                const verifyData = await verifyResp.json();
+                if (!verifyResp.ok) {
+                  throw new Error(verifyData.error || 'Payment verification failed.');
+                }
+
+                const p = verifyData.payment;
+                document.getElementById('receiptAmount').textContent = `₹${p.amount} (${p.currency})`;
+                document.getElementById('receiptPaymentId').textContent = p.razorpay_payment_id || p.transaction_id;
+                document.getElementById('receiptOrderId').textContent = p.razorpay_order_id || '-';
+                document.getElementById('receiptPayer').textContent = p.payer_name;
+                checkoutSection.hidden = true;
+                successSection.hidden = false;
+              } catch (err) {
+                showError(err.message || 'Verification failed.');
+                payBtn.disabled = false;
+                payBtn.textContent = originalText;
+              }
+            },
+            modal: {
+              ondismiss: function () {
+                payBtn.disabled = false;
+                payBtn.textContent = originalText;
+              },
+            },
+          };
+
+          const rzp = new Razorpay(options);
+          rzp.on('payment.failed', function (resp) {
+            showError((resp.error && resp.error.description) || 'Payment failed. Please try again.');
+            payBtn.disabled = false;
+            payBtn.textContent = originalText;
+          });
+          rzp.open();
+        } catch (err) {
+          showError(err.message || 'Could not start Razorpay payment.');
+          payBtn.disabled = false;
+          payBtn.textContent = originalText;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

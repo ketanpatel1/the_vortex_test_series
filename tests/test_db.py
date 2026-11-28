@@ -392,3 +392,320 @@ def test_sqlite_to_mongo_migration(tmp_path: Path):
 
     new_user = db.create_user("New User", "new@test.com", "Password123", phone="9876500099")
     assert new_user["id"] > 10
+
+
+def test_payment_100_rupees_header_and_checkout(monkeypatch):
+    import hashlib
+    import hmac
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_123456")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "secret_test_123456")
+
+    mock_order_client = MagicMock()
+    mock_order_client.order.create.return_value = {
+        "id": "order_test_001",
+        "amount": 10000,
+        "currency": "INR",
+    }
+    monkeypatch.setattr(vortex_app.razorpay, "Client", lambda auth: mock_order_client)
+
+    client = vortex_app.app.test_client()
+
+    home_html = client.get("/").get_data(as_text=True)
+    assert "Pro ₹99" in home_html
+    assert "/pro" in home_html
+
+    pro_html = client.get("/pro").get_data(as_text=True)
+    assert "₹99" in pro_html
+    assert "20 Easy &amp; Medium Papers" in pro_html
+
+    pay_page = client.get("/payment")
+    assert pay_page.status_code == 200
+    pay_html = pay_page.get_data(as_text=True)
+    assert "Pay ₹99 with Razorpay" in pay_html
+    assert "checkout.razorpay.com/v1/checkout.js" in pay_html
+    csrf = _extract_csrf(pay_html)
+
+    mock_order_client.order.create.return_value = {
+        "id": "order_test_001",
+        "amount": 9900,
+        "currency": "INR",
+    }
+
+    order_resp = client.post(
+        "/api/razorpay/create-order",
+        headers={"X-CSRF-Token": csrf},
+        json={"payer_name": "Ketan Patel"},
+    )
+    assert order_resp.status_code == 201
+    order_data = order_resp.get_json()
+    assert order_data["order_id"] == "order_test_001"
+    assert order_data["amount"] == 9900
+    assert order_data["key_id"] == "rzp_test_123456"
+
+    # Invalid signature must be rejected
+    bad_verify = client.post(
+        "/api/razorpay/verify",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "razorpay_order_id": "order_test_001",
+            "razorpay_payment_id": "pay_test_001",
+            "razorpay_signature": "invalid_sig",
+            "payer_name": "Ketan Patel",
+        },
+    )
+    assert bad_verify.status_code == 400
+
+    # Valid HMAC-SHA256 signature succeeds and saves to MongoDB
+    valid_sig = hmac.new(
+        b"secret_test_123456",
+        b"order_test_001|pay_test_001",
+        hashlib.sha256,
+    ).hexdigest()
+    good_verify = client.post(
+        "/api/razorpay/verify",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "razorpay_order_id": "order_test_001",
+            "razorpay_payment_id": "pay_test_001",
+            "razorpay_signature": valid_sig,
+            "payer_name": "Ketan Patel",
+        },
+    )
+    assert good_verify.status_code == 200
+    verify_data = good_verify.get_json()
+    assert verify_data["status"] == "success"
+    assert verify_data["message"] == "Successful Payment!"
+    assert verify_data["payment"]["amount"] == "99.00"
+    assert verify_data["payment"]["razorpay_payment_id"] == "pay_test_001"
+    assert verify_data["payment"]["razorpay_order_id"] == "order_test_001"
+
+
+def test_papers_dataset_and_binary_images_in_mongodb():
+    sample_dataset = {
+        "source_pdf": "sample.pdf",
+        "image_count": 1,
+        "papers": [
+            {
+                "id": 1,
+                "title": "Sample Paper 1",
+                "date": "16/09/2026",
+                "time": "9:00 AM - 11:00 AM",
+                "duration_minutes": 120,
+                "sections": ["English"],
+                "questions": [
+                    {
+                        "number": 1,
+                        "section": "English",
+                        "text": "Q1?",
+                        "options": [{"id": 1, "text": "A", "images": []}],
+                        "correct_option": 1,
+                        "stem_images": ["images/test_fig.png"],
+                    }
+                ],
+            }
+        ],
+    }
+    db.save_series_dataset("cce", sample_dataset)
+    loaded = db.get_series_dataset("cce")
+    assert loaded["paper_count"] == 1
+    assert loaded["question_count"] == 1
+    assert loaded["papers"][0]["questions"][0]["stem_images"] == ["images/test_fig.png"]
+
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    db.save_image_binary("test_fig.png", png_bytes, "image/png")
+
+    client = vortex_app.app.test_client()
+    img_resp = client.get("/static/images/test_fig.png")
+    assert img_resp.status_code == 200
+    assert img_resp.data == png_bytes
+    assert img_resp.mimetype == "image/png"
+
+    missing_resp = client.get("/static/images/does_not_exist.png")
+    assert missing_resp.status_code == 404
+
+    vortex_app._DATA_CACHE = None
+    # /papers is admin-only
+    assert client.get("/papers").status_code == 302
+    assert client.get("/api/papers/1/questions").status_code == 401
+
+    db.create_user("Papers Admin", "padmin@example.com", "Password123", role="admin", phone="9876500888")
+    login_csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": login_csrf, "identifier": "padmin@example.com", "password": "Password123"},
+    )
+
+    papers_page = client.get("/papers")
+    assert papers_page.status_code == 200
+    assert 'data-paper-id="1"' in papers_page.get_data(as_text=True)
+
+    admin_page_resp = client.get("/admin")
+    assert admin_page_resp.status_code == 200
+    assert 'id="adminPapersGrid"' in admin_page_resp.get_data(as_text=True)
+
+    admin_paper_resp = client.get("/admin/paper/1")
+    assert admin_paper_resp.status_code == 200
+    assert "VORTEX_SELECTED_PAPER_ID = 1" in admin_paper_resp.get_data(as_text=True)
+
+    q_resp = client.get("/api/papers/1/questions")
+    assert q_resp.status_code == 200
+    q_data = q_resp.get_json()
+    assert q_data["paper"]["id"] == 1
+    assert len(q_data["questions"]) == 1
+    assert q_data["questions"][0]["text"] == "Q1?"
+
+
+def test_profile_page_and_update():
+    db.create_user("Profile User", "profile@example.com", "Password123", phone="9876543211")
+    client = vortex_app.app.test_client()
+
+    # Redirects to login when not authenticated
+    anon = client.get("/profile")
+    assert anon.status_code == 302
+
+    login_html = client.get("/login").get_data(as_text=True)
+    csrf_login = _extract_csrf(login_html)
+    login_resp = client.post(
+        "/login",
+        data={
+            "csrf_token": csrf_login,
+            "identifier": "profile@example.com",
+            "password": "Password123",
+        },
+    )
+    assert login_resp.status_code == 302
+
+    prof = client.get("/profile")
+    assert prof.status_code == 200
+    prof_html = prof.get_data(as_text=True)
+    assert "Profile User" in prof_html
+    assert "My Profile" in prof_html
+    csrf_prof = _extract_csrf(prof_html)
+
+    upd = client.post(
+        "/profile",
+        data={
+            "csrf_token": csrf_prof,
+            "full_name": "Updated Profile",
+            "email": "profile@example.com",
+            "phone": "9876543211",
+            "new_password": "",
+        },
+    )
+    assert upd.status_code == 200
+    assert "Profile updated successfully." in upd.get_data(as_text=True)
+    assert "Get Pro Mode" in upd.get_data(as_text=True)
+    assert db.get_user_by_email("profile@example.com")["full_name"] == "Updated Profile"
+
+
+def test_free_vs_pro_hard_paper_lock_and_two_attempts():
+    # Paper 1 (Easy: 28/09/2026 5:00 PM - 7:00 PM -> display_num=1)
+    # Paper 25 (Hard: 22/09/2026 5:00 PM - 7:00 PM -> display_num=40 > 20)
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "title": "Easy Paper",
+                    "date": "28/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "sections": ["English"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "English",
+                            "text": "Q1",
+                            "options": [{"id": 1, "text": "A", "images": []}],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+                {
+                    "id": 40,
+                    "title": "Hard Paper",
+                    "date": "22/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "sections": ["English"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "English",
+                            "text": "Q1",
+                            "options": [{"id": 1, "text": "A", "images": []}],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+            ]
+        },
+    )
+    vortex_app._DATA_CACHE = None
+
+    user = db.create_user("Free User", "free@example.com", "Password123", phone="9876500111")
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "free@example.com", "password": "Password123"},
+    )
+
+    # Free user can access Easy paper (display_num 1)
+    assert client.get("/api/paper/1").status_code == 200
+    # Free user blocked from Hard paper (display_num 40 > 20)
+    assert client.get("/api/paper/40").status_code == 403
+    hard_redirect = client.get("/test/40")
+    assert hard_redirect.status_code == 302
+    assert "/pro" in hard_redirect.headers["Location"]
+
+    # Free user submits Paper 1 -> 1st attempt used, reattempt blocked
+    assert client.post("/api/submit/1", json={"answers": {"1": 1}, "marked": []}).status_code == 200
+    assert client.post("/api/paper/1/reattempt").status_code == 403
+
+    # Upgrade to Pro Mode
+    db.upgrade_user_to_pro(user["id"])
+    # Pro user can access Hard paper and can reattempt Paper 1 once (2 total attempts)
+    assert client.get("/api/paper/40").status_code == 200
+    assert client.post("/api/paper/1/reattempt").status_code == 200
+    assert client.post("/api/submit/1", json={"answers": {"1": 1}, "marked": []}).status_code == 200
+    # 3rd attempt blocked (max 2)
+    assert client.post("/api/paper/1/reattempt").status_code == 403
+
+    # Admin can toggle any paper between Free and Pro dynamically
+    db.create_user("Toggle Admin", "tadmin@example.com", "Password123", role="admin", phone="9876500999")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "tadmin@example.com", "password": "Password123"},
+    )
+    # Make Hard Paper (id 40) Free and Easy Paper (id 1) Pro
+    assert admin_client.post("/api/admin/papers/40/pro", json={"is_pro": False}).get_json()["is_pro"] is False
+    assert admin_client.post("/api/admin/papers/1/pro", json={"is_pro": True}).get_json()["is_pro"] is True
+
+    # Verify a fresh Free user now gets Paper 40 (Free) and is blocked from Paper 1 (Pro)
+    db.create_user("Free User 2", "free2@example.com", "Password123", phone="9876500222")
+    free2_client = vortex_app.app.test_client()
+    f2csrf = _extract_csrf(free2_client.get("/login").get_data(as_text=True))
+    free2_client.post(
+        "/login",
+        data={"csrf_token": f2csrf, "identifier": "free2@example.com", "password": "Password123"},
+    )
+    assert free2_client.get("/api/paper/40").status_code == 200
+    assert free2_client.get("/api/paper/1").status_code == 403
+
+    # /api/admin/users exposes is_pro, created_at, and pro_upgraded_at
+    users_list = admin_client.get("/api/admin/users").get_json()["users"]
+    pro_entry = next(u for u in users_list if u["id"] == user["id"])
+    free_entry = next(u for u in users_list if u["email"] == "free2@example.com")
+    assert pro_entry["is_pro"] is True
+    assert pro_entry["pro_upgraded_at"] is not None
+    assert pro_entry["created_at"]
+    assert free_entry["is_pro"] is False
+    assert free_entry["pro_upgraded_at"] is None

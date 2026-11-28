@@ -1,0 +1,78 @@
+{% if current_user %}
+<div class="user-menu-wrap">
+  <button
+    type="button"
+    class="user-badge user-menu-trigger"
+    aria-haspopup="menu"
+    aria-expanded="false"
+    title="{{ current_user.email }}"
+  >
+    <span class="user-avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+    </span>
+    <strong>{{ current_user.full_name }}</strong>
+    {% if is_pro_user %}<span class="user-pro-badge" title="Pro Mode Active" aria-label="Pro Mode Active">★ PRO</span>{% endif %}
+    <span class="user-menu-caret" aria-hidden="true">▾</span>
+  </button>
+
+  <div class="user-menu-dropdown" role="menu" hidden>
+    <a class="user-menu-account user-menu-account-link" href="{{ url_for('profile_page') }}" role="menuitem">
+      <div class="user-menu-account-top">
+        <strong>{{ current_user.full_name }}</strong>
+        <span class="role-tag {{ 'role-admin' if current_user.role == 'admin' else 'role-user' }}">{{ current_user.role|upper }}</span>
+      </div>
+      <small>{{ current_user.email }}</small>
+    </a>
+
+    <div class="user-menu-divider"></div>
+
+    <a class="user-menu-item" href="{{ url_for('profile_page') }}" role="menuitem">
+      <span>My Profile</span>
+    </a>
+    {% if current_user.role == 'admin' %}
+    <a class="user-menu-item user-menu-item-admin" href="{{ url_for('admin_page') }}" role="menuitem">
+      <span>Admin Panel</span>
+    </a>
+    {% endif %}
+    <a class="user-menu-item user-menu-item-danger" href="{{ url_for('logout') }}" role="menuitem">
+      <span>Logout</span>
+    </a>
+  </div>
+</div>
+<script>
+  if (!window.__vortexUserMenuInit) {
+    window.__vortexUserMenuInit = true;
+    document.addEventListener('click', (event) => {
+      const trigger = event.target.closest('.user-menu-trigger');
+      if (trigger) {
+        const wrap = trigger.closest('.user-menu-wrap');
+        const menu = wrap && wrap.querySelector('.user-menu-dropdown');
+        if (!menu) return;
+        const willOpen = menu.hidden;
+        document.querySelectorAll('.user-menu-dropdown').forEach((m) => { m.hidden = true; });
+        document.querySelectorAll('.user-menu-trigger').forEach((t) => { t.setAttribute('aria-expanded', 'false'); });
+        menu.hidden = !willOpen;
+        trigger.setAttribute('aria-expanded', String(willOpen));
+        return;
+      }
+      if (!event.target.closest('.user-menu-wrap')) {
+        document.querySelectorAll('.user-menu-dropdown').forEach((m) => { m.hidden = true; });
+        document.querySelectorAll('.user-menu-trigger').forEach((t) => { t.setAttribute('aria-expanded', 'false'); });
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        document.querySelectorAll('.user-menu-dropdown').forEach((m) => { m.hidden = true; });
+        document.querySelectorAll('.user-menu-trigger').forEach((t) => { t.setAttribute('aria-expanded', 'false'); });
+      }
+    });
+  }
+</script>
+{% else %}
+<a class="user-badge user-login-badge" href="{{ url_for('login_page', next=request.full_path.rstrip('?')) }}" title="Login">
+  <span class="user-avatar" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
+  </span>
+  <strong>Login</strong>
+</a>
+{% endif %}

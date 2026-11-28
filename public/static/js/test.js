@@ -224,11 +224,23 @@
     }
   }
 
+  function syncTestUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const q = currentQuestion();
+    if (q) params.set('q', String(q.number));
+    const sec = el('sectionFilter')?.value || 'all';
+    if (sec && sec !== 'all') params.set('section', sec);
+    else params.delete('section');
+    const qs = params.toString();
+    window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  }
+
   function goToQuestion(number) {
     const index = questions.findIndex(q => q.number === number);
     if (index < 0) return;
     currentIndex = index;
     renderQuestion();
+    syncTestUrl();
     if (isMobileViewport()) closePalette(testLayout, 'paletteBackdrop');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -275,6 +287,7 @@
       } else {
         renderPalette();
       }
+      syncTestUrl();
     });
     reviewSelect.addEventListener('change', renderReviewPalette);
   }
@@ -724,6 +737,18 @@
 
       setUpSectionFilter();
       wireActions();
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlSection = urlParams.get('section');
+      if (urlSection && paper.sections.includes(urlSection)) {
+        el('sectionFilter').value = urlSection;
+        el('reviewSectionFilter').value = urlSection;
+      }
+      const urlQ = Number(urlParams.get('q') || 0);
+      if (urlQ > 0) {
+        const idx = questions.findIndex(q => q.number === urlQ);
+        if (idx >= 0) currentIndex = idx;
+      }
 
       if (isLoggedIn && resultData) {
         renderResults(resultData);

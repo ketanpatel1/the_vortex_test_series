@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Pro Mode ₹99 · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_subtitle = 'PLANS & PRICING' %}
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('home') }}">← Portal</a>
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap">
+    <div class="pricing-head">
+      <span class="eyebrow">CHOOSE YOUR PLAN</span>
+      <h1>Unlock Pro Mode for just ₹99</h1>
+      <p>Start free with Easy &amp; Medium papers, or upgrade once to unlock all Hard papers and 2 attempts per paper.</p>
+      {% if locked_paper %}
+      <div class="auth-alert" style="max-width:560px;margin:14px auto 0;">
+        Hard papers (Papers 21–40) require <strong>Pro Mode (₹99)</strong>. Upgrade below to unlock immediately.
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="pricing-grid">
+      <!-- Free Plan -->
+      <article class="pricing-card">
+        <div class="pricing-card-top">
+          <span class="pricing-tier">FREE PLAN</span>
+          <div class="pricing-price"><strong>₹0</strong><span>forever</span></div>
+          <p class="pricing-desc">Great for getting started with Easy &amp; Medium shift papers.</p>
+        </div>
+
+        <ul class="pricing-features">
+          <li class="is-included">✓ <strong>20 Easy &amp; Medium Papers</strong> (Papers 1–20)</li>
+          <li class="is-included">✓ <strong>1 Attempt</strong> per paper</li>
+          <li class="is-included">✓ Instant score &amp; answer key review</li>
+          <li class="is-excluded">✕ Hard Papers (Papers 21–40) locked</li>
+          <li class="is-excluded">✕ 2nd Re-attempt not included</li>
+        </ul>
+
+        <div class="pricing-cta">
+          {% if is_pro_user %}
+            <span class="button button-soft" style="width:100%;text-align:center;">Included in Pro</span>
+          {% else %}
+            <a href="{{ url_for('series_page') }}" class="button button-outline" style="width:100%;text-align:center;">Continue with Free</a>
+          {% endif %}
+        </div>
+      </article>
+
+      <!-- Pro Plan -->
+      <article class="pricing-card pricing-card-pro">
+        <div class="pricing-card-top">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span class="pricing-tier pricing-tier-pro">PRO MODE</span>
+            <span class="pricing-badge">BEST VALUE</span>
+          </div>
+          <div class="pricing-price"><strong>₹99</strong><span>one-time payment</span></div>
+          <p class="pricing-desc">Full access to all Easy, Medium &amp; Hard papers with 2 attempts each.</p>
+        </div>
+
+        <ul class="pricing-features">
+          <li class="is-included">✓ <strong>All 40+ Papers</strong> (Easy, Medium &amp; <strong>Hard Papers 21–40</strong>)</li>
+          <li class="is-included">✓ <strong>2 Attempts</strong> per paper (Re-attempt any paper)</li>
+          <li class="is-included">✓ Civil &amp; GPSC full question bank access</li>
+          <li class="is-included">✓ Instant score, accuracy &amp; printable response sheet</li>
+          <li class="is-included">✓ Lifetime Pro badge on your account</li>
+        </ul>
+
+        <div class="pricing-cta">
+          {% if is_pro_user %}
+            <div class="auth-info" style="margin:0;text-align:center;">✓ Pro Mode is Active on your account</div>
+          {% else %}
+            <a href="{{ url_for('payment_page') }}" class="auth-submit-btn payment-pay-btn" style="display:block;text-align:center;text-decoration:none;">Get Pro Mode · Pay ₹99 →</a>
+          {% endif %}
+        </div>
+      </article>
+    </div>
+  </main>
+</body>
+</html>
