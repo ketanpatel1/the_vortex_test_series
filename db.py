@@ -933,9 +933,8 @@ def get_or_create_secret_key() -> str:
 
 
 def get_series_dataset(series: str) -> dict[str, Any]:
-    """Load a full test-series dataset (metadata + papers) from MongoDB without altering question data."""
+    """Load a full test-series dataset from MongoDB without altering question data."""
     database = get_db()
-    meta = database["series_meta"].find_one({"_id": series}) or {}
     paper_docs = list(
         database["papers"].find({"_series_key": series}).sort("id", ASCENDING)
     )
@@ -946,7 +945,7 @@ def get_series_dataset(series: str) -> dict[str, Any]:
         }
         papers.append(clean_paper)
 
-    result: dict[str, Any] = {
+    return {
         "paper_count": len(papers),
         "question_count": sum(
             int(p.get("question_count", len(p.get("questions", []))))
@@ -954,35 +953,14 @@ def get_series_dataset(series: str) -> dict[str, Any]:
         ),
         "papers": papers,
     }
-    if "source_pdf" in meta:
-        result["source_pdf"] = meta["source_pdf"]
-    if "image_count" in meta:
-        result["image_count"] = meta["image_count"]
-    return result
 
 
 def save_series_dataset(series: str, data: dict[str, Any]) -> None:
-    """Persist a test-series dataset (metadata + papers) to MongoDB."""
+    """Persist a test-series dataset to MongoDB."""
     database = get_db()
     papers = data.get("papers", [])
     for paper in papers:
         paper["question_count"] = len(paper.get("questions", []))
-
-    question_count = sum(int(p["question_count"]) for p in papers)
-    meta_doc: dict[str, Any] = {
-        "paper_count": len(papers),
-        "question_count": question_count,
-    }
-    if "source_pdf" in data:
-        meta_doc["source_pdf"] = data["source_pdf"]
-    if "image_count" in data:
-        meta_doc["image_count"] = data["image_count"]
-
-    database["series_meta"].update_one(
-        {"_id": series},
-        {"$set": meta_doc},
-        upsert=True,
-    )
 
     keep_ids: list[int] = []
     for paper in papers:
