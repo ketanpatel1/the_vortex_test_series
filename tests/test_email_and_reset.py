@@ -98,7 +98,18 @@ def test_register_sends_welcome_email():
     get_res = client.get("/register")
     csrf = _extract_csrf(get_res.get_data(as_text=True))
 
-    with patch.object(email_service, "send_html_email", return_value=True) as mock_send:
+    captured_tokens: list[str] = []
+
+    def _capture_welcome(*, to_email: str, subject: str, html_body: str, text_body: str | None = None) -> bool:
+        assert to_email == "welcome@example.com"
+        assert "Welcome" in subject
+        assert "Welcome Tester" in html_body
+        match = re.search(r"http://localhost/verify-email/([A-Za-z0-9_\-]+)", html_body)
+        if match:
+            captured_tokens.append(match.group(1))
+        return True
+
+    with patch.object(email_service, "send_html_email", side_effect=_capture_welcome) as mock_send:
         post_res = client.post(
             "/register",
             data={
@@ -112,11 +123,64 @@ def test_register_sends_welcome_email():
             follow_redirects=False,
         )
         assert post_res.status_code == 302
+        assert "verify_pending=1" in post_res.headers["Location"]
         mock_send.assert_called_once()
-        args, kwargs = mock_send.call_args
-        assert kwargs["to_email"] == "welcome@example.com"
-        assert "Welcome" in kwargs["subject"]
-        assert "Welcome Tester" in kwargs["html_body"]
+
+    assert len(captured_tokens) == 1
+    token = captured_tokens[0]
+
+    created = db.get_user_by_email("welcome@example.com")
+    assert created is not None
+    assert created["is_verified"] is False
+
+    # Login before verification must be blocked with 403
+    login_get = client.get("/login")
+    csrf_login = _extract_csrf(login_get.get_data(as_text=True))
+    blocked = client.post(
+        "/login",
+        data={
+            "csrf_token": csrf_login,
+            "identifier": "welcome@example.com",
+            "password": "Password123",
+        },
+    )
+    assert blocked.status_code == 403
+    blocked_html = blocked.get_data(as_text=True)
+    assert "not verified yet" in blocked_html.lower()
+    assert "Resend verification email" in blocked_html
+
+    # Clicking the verification link marks user verified and shows thank-you page
+    verify_res = client.get(f"/verify-email/{token}")
+    assert verify_res.status_code == 200
+    verify_html = verify_res.get_data(as_text=True)
+    assert "Thanks for verifying!" in verify_html
+    assert "Welcome Tester" in verify_html
+    assert "welcome@example.com" in verify_html
+    assert f"#{created['id']}" in verify_html
+    assert "/login" in verify_html
+    assert "/register" in verify_html
+
+    verified_user = db.get_user_by_email("welcome@example.com")
+    assert verified_user is not None
+    assert verified_user["is_verified"] is True
+
+    # Reusing the verification link fails
+    reuse_res = client.get(f"/verify-email/{token}")
+    assert reuse_res.status_code == 400
+    assert "Link Invalid or Expired" in reuse_res.get_data(as_text=True)
+
+    # Login after verification succeeds
+    csrf_login2 = _extract_csrf(client.get("/login").get_data(as_text=True))
+    ok_login = client.post(
+        "/login",
+        data={
+            "csrf_token": csrf_login2,
+            "identifier": "welcome@example.com",
+            "password": "Password123",
+        },
+        follow_redirects=False,
+    )
+    assert ok_login.status_code == 302
 
 
 def test_forgot_and_reset_password_full_flow():

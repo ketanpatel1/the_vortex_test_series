@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Email Verification · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .verify-box {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin: 18px 0 22px;
+    }
+    .verify-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #166534;
+      background: #dcfce7;
+      padding: 3px 10px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+    }
+    .verify-name {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .verify-meta {
+      font-size: 13px;
+      color: #334155;
+      margin-top: 4px;
+    }
+    .verify-actions {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .verify-btn-primary {
+      display: block;
+      text-align: center;
+      text-decoration: none;
+    }
+    .verify-links {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_aria = 'The Vortex' %}
+      {% include '_header_brand.html' %}
+      <span class="header-note">Account Verification</span>
+    </div>
+  </header>
+
+  <main class="auth-wrap">
+    <section class="auth-card">
+      {% if invalid %}
+      <div class="auth-head">
+        <span class="eyebrow" style="color:#b91c1c;">VERIFICATION FAILED</span>
+        <h1 style="color:#b91c1c;">Link Invalid or Expired</h1>
+        <p>This verification link is invalid, has expired, or has already been used.</p>
+      </div>
+
+      <div class="auth-alert" role="alert">
+        Please sign in to request a new verification email, or create a new account.
+      </div>
+
+      <div class="verify-actions">
+        <a href="{{ url_for('login_page') }}" class="auth-submit-btn verify-btn-primary">Go to Sign In →</a>
+      </div>
+
+      <div class="auth-footer">
+        <a href="{{ url_for('register_page') }}">Create Account</a>
+        <span>·</span>
+        <a href="/">Homepage</a>
+      </div>
+
+      {% else %}
+      <div class="auth-head">
+        <span class="eyebrow" style="color:#16a34a;">EMAIL VERIFIED</span>
+        <h1 style="color:#15803d;">Thanks for verifying!</h1>
+        <p>Your account is now active and verified. You can sign in and start taking tests right away.</p>
+      </div>
+
+      <div class="verify-box">
+        <span class="verify-badge">Verified Account ✓</span>
+        <div class="verify-name">{{ user.full_name }}</div>
+        <div class="verify-meta">
+          Email: <strong>{{ user.email }}</strong><br>
+          Account ID: <strong>#{{ user.id }}</strong>
+        </div>
+      </div>
+
+      <div class="verify-actions">
+        <a href="{{ url_for('login_page', verified='1') }}" class="auth-submit-btn verify-btn-primary">Sign In to Your Account →</a>
+      </div>
+
+      <div class="auth-footer auth-footer-stack">
+        <div class="verify-links">
+          <a href="{{ url_for('register_page') }}">Register Another Account</a>
+          <span>·</span>
+          <a href="/">← Back to Homepage</a>
+        </div>
+      </div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

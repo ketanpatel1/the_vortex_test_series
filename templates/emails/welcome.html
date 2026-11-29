@@ -121,7 +121,11 @@
       </div>
       <div class="content">
         <h1>Welcome, {{ full_name }}! 👋</h1>
-        <p>Thank you for creating an account on <strong>The Vortex Test Series</strong>. Your account is ready, and you can now start exploring test papers, practice tests, and track your performance.</p>
+        <p>Thank you for creating an account on <strong>The Vortex Test Series</strong>. To activate your account and sign in, please verify your email address by clicking the button below:</p>
+
+        <div class="btn-wrap">
+          <a href="{{ verify_url }}" class="btn">Verify My Account &rarr;</a>
+        </div>
 
         <div class="account-box">
           <table style="width: 100%; border-collapse: collapse;">
@@ -142,12 +146,13 @@
           </table>
         </div>
 
-        <div class="btn-wrap">
-          <a href="{{ portal_url }}" class="btn">Go to Dashboard &rarr;</a>
-        </div>
+        <p style="font-size: 12px; color: #64748b; word-break: break-all; border-top: 1px dashed #cbd5e1; padding-top: 14px;">
+          If the button above doesn't work, copy and paste this verification link into your browser:<br>
+          <a href="{{ verify_url }}" style="color: #2563eb;">{{ verify_url }}</a>
+        </p>
 
-        <p style="font-size: 13px; color: #64748b; margin-top: 24px;">
-          Need help or have questions? Simply reply to this email or contact support. Happy practicing!
+        <p style="font-size: 13px; color: #64748b; margin-top: 16px;">
+          This verification link is valid for 24 hours. Once verified, you can sign in anytime at <a href="{{ portal_url }}" style="color: #2563eb;">{{ portal_url }}</a>.
         </p>
       </div>
       <div class="footer">

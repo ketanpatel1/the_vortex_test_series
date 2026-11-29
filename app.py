@@ -578,8 +578,8 @@ def _finalize_pending_submission(user_id: int) -> int | None:
     return paper_id
 
 
-def _send_welcome_email(user: dict) -> None:
-    """Send a simple HTML welcome email after user registration."""
+def _send_welcome_email(user: dict, verify_url: str) -> None:
+    """Send a simple HTML welcome & account verification email after registration."""
     email_addr = (user.get("email") or "").strip()
     if not email_addr:
         return
@@ -590,20 +590,24 @@ def _send_welcome_email(user: dict) -> None:
         full_name=user.get("full_name", "Student"),
         email=email_addr,
         phone=user.get("phone", ""),
+        verify_url=verify_url,
         portal_url=portal_url,
         current_year=current_year,
     )
     text_body = (
         f"Welcome to The Vortex Test Series, {user.get('full_name', 'Student')}!\n\n"
         f"Account Email: {email_addr}\n"
+        f"Verify your account here (valid for 24 hours): {verify_url}\n\n"
         f"Portal: {portal_url}\n"
     )
-    email_service.send_html_email(
+    sent = email_service.send_html_email(
         to_email=email_addr,
-        subject="Welcome to The Vortex Test Series!",
+        subject="Welcome to The Vortex · Verify Your Account",
         html_body=html_body,
         text_body=text_body,
     )
+    if not sent:
+        logger.info("Email verification URL for %s: %s", email_addr, verify_url)
 
 
 def _send_password_reset_email(user: dict, reset_url: str) -> None:
@@ -666,6 +670,7 @@ def _render_login_view(
     *,
     error: str | None = None,
     info_message: str | None = None,
+    unverified_email: str | None = None,
     identifier: str = "",
     next_url: str = "",
     from_submit: bool = False,
@@ -674,6 +679,7 @@ def _render_login_view(
         "login.html",
         error=error,
         info_message=info_message,
+        unverified_email=unverified_email,
         identifier=identifier,
         next_url=next_url,
         from_submit=from_submit,
@@ -779,13 +785,14 @@ def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
         ), 409
 
     try:
-        # Registration always assigns the standard "user" role; client role fields are ignored.
+        # Registration always assigns the standard "user" role and requires email verification.
         user = db.create_user(
             full_name=full_name,
             email=email,
             password=password,
             phone=phone,
             role="user",
+            is_verified=False,
         )
     except db.DuplicateUserError as exc:
         return _render_register_view(
@@ -798,9 +805,17 @@ def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
             from_submit=from_submit,
         ), 409
 
-    _establish_user_session(user)
-    _send_welcome_email(user)
-    return redirect(_safe_next_url(next_url))
+    verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
+    verify_url = url_for("verify_email_page", token=verify_token, _external=True)
+    _send_welcome_email(user, verify_url=verify_url)
+    return redirect(
+        url_for(
+            "login_page",
+            verify_pending="1",
+            email=user["email"],
+            next=next_url if next_url else None,
+        )
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -846,12 +861,36 @@ def login_page():
             ), 401
 
         _clear_login_failures(identifier)
+        if not user.get("is_verified", True):
+            return _render_login_view(
+                error=(
+                    f"Your account is not verified yet. Please check your email "
+                    f"({user['email']}) and click the Verify Account link before signing in."
+                ),
+                unverified_email=user["email"],
+                identifier=identifier,
+                next_url=next_url,
+                from_submit=from_submit,
+            ), 403
+
         _establish_user_session(user)
         return redirect(_safe_next_url(next_url))
 
     info_message = None
     if request.args.get("reset") == "1":
         info_message = "Your password has been successfully reset. Please sign in with your new password."
+    elif request.args.get("verify_pending") == "1":
+        pending_email = (request.args.get("email") or "").strip()
+        info_message = (
+            f"Account created! We sent a welcome & verification link to {pending_email}. "
+            "Please check your email and verify your account before signing in."
+            if pending_email
+            else "Account created! Please check your email and verify your account before signing in."
+        )
+    elif request.args.get("resent") == "1":
+        info_message = "A new verification link has been sent to your registered email address."
+    elif request.args.get("verified") == "1":
+        info_message = "Your email is verified! You can now sign in to your account."
 
     return _render_login_view(
         info_message=info_message,
@@ -874,6 +913,28 @@ def register_page():
 def logout():
     session.clear()
     return redirect(url_for("home"))
+
+
+@app.get("/verify-email/<token>")
+def verify_email_page(token: str):
+    user = db.verify_email_token(token)
+    if user is None:
+        return render_template("verify_email.html", invalid=True), 400
+    return render_template("verify_email.html", invalid=False, user=user)
+
+
+@app.post("/resend-verification")
+def resend_verification():
+    if not _verify_csrf():
+        return redirect(url_for("login_page"))
+    email = db.normalize_email(request.form.get("email") or "")
+    if email:
+        user = db.get_user_by_email(email)
+        if user is not None and not user.get("is_verified", True):
+            verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
+            verify_url = url_for("verify_email_page", token=verify_token, _external=True)
+            _send_welcome_email(user, verify_url=verify_url)
+    return redirect(url_for("login_page", resent="1"))
 
 
 @app.route("/forgot-password", methods=["GET", "POST"])

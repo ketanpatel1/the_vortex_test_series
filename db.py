@@ -216,6 +216,10 @@ def _ensure_indexes(database: Database) -> None:
     resets.create_index([("token_hash", ASCENDING)], unique=True)
     resets.create_index([("user_id", ASCENDING)])
 
+    verifications = database["email_verifications"]
+    verifications.create_index([("token_hash", ASCENDING)], unique=True)
+    verifications.create_index([("user_id", ASCENDING)])
+
 
 def init_db() -> None:
     """Initialize MongoDB collections and indexes."""
@@ -241,6 +245,8 @@ def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
         "role": role,
         "is_pro": bool(doc.get("is_pro", False)),
         "pro_upgraded_at": doc.get("pro_upgraded_at"),
+        "is_verified": bool(doc.get("is_verified", True)),
+        "verified_at": doc.get("verified_at"),
         "created_at": doc["created_at"],
     }
 
@@ -316,6 +322,7 @@ def create_user(
     phone: str = "",
     role: str = "user",
     is_pro: bool = False,
+    is_verified: bool = True,
 ) -> dict[str, Any]:
     """Create a new user document and return its public dictionary."""
     if role not in VALID_ROLES:
@@ -359,6 +366,8 @@ def create_user(
         "role": role,
         "is_pro": bool(is_pro),
         "pro_upgraded_at": now if is_pro else None,
+        "is_verified": bool(is_verified),
+        "verified_at": now if is_verified else None,
         "created_at": now,
     }
     if phone_norm:
@@ -1120,6 +1129,59 @@ def consume_password_reset_token(raw_token: str, new_password: str) -> dict[str,
     updated = database["users"].find_one_and_update(
         {"id": uid},
         {"$set": {"password_hash": generate_password_hash(new_password)}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_user(updated)
+
+
+def create_email_verification_token(user_id: int, ttl_hours: int = 24) -> str:
+    """Create a single-use email verification token and store its SHA-256 hash."""
+    database = get_db()
+    uid = int(user_id)
+    now = datetime.now(timezone.utc)
+    expires_at = (now + timedelta(hours=ttl_hours)).isoformat()
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = _hash_reset_token(raw_token)
+
+    verifications = database["email_verifications"]
+    verifications.update_many({"user_id": uid, "used": False}, {"$set": {"used": True}})
+    verifications.insert_one(
+        {
+            "user_id": uid,
+            "token_hash": token_hash,
+            "used": False,
+            "created_at": now.isoformat(),
+            "expires_at": expires_at,
+        }
+    )
+    return raw_token
+
+
+def verify_email_token(raw_token: str) -> dict[str, Any] | None:
+    """Verify an email token once, mark the user as verified in DB, and return the user."""
+    clean_token = (raw_token or "").strip()
+    if not clean_token:
+        return None
+    database = get_db()
+    token_hash = _hash_reset_token(clean_token)
+    doc = database["email_verifications"].find_one_and_update(
+        {"token_hash": token_hash, "used": False},
+        {"$set": {"used": True, "used_at": _utc_now()}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if doc is None:
+        return None
+    try:
+        expires_at = datetime.fromisoformat(str(doc["expires_at"]))
+    except (KeyError, ValueError):
+        return None
+    if datetime.now(timezone.utc) > expires_at:
+        return None
+
+    uid = int(doc["user_id"])
+    updated = database["users"].find_one_and_update(
+        {"id": uid},
+        {"$set": {"is_verified": True, "verified_at": _utc_now()}},
         return_document=ReturnDocument.AFTER,
     )
     return _doc_to_user(updated)
