@@ -24,16 +24,22 @@
         <div class="auth-head">
           <span class="eyebrow">RAZORPAY SECURE CHECKOUT</span>
           <h1>Pay ₹99 for Pro Mode</h1>
-          <p>Unlock all Hard papers (21–40) and 2 attempts per paper with a one-time ₹99.00 payment.</p>
+          <p>Unlock all Hard papers (21–40) and 2 attempts per paper for <strong>{{ pro_plan_days }} days</strong> from payment date.</p>
         </div>
 
         <div class="payment-amount-card">
           <div>
-            <small>Pro Mode (One-Time)</small>
+            <small>Pro Mode ({{ pro_plan_days }} Days Validity)</small>
             <strong>₹99.00</strong>
           </div>
           <span class="payment-currency-badge">INR</span>
         </div>
+
+        {% if not current_user %}
+        <div class="auth-info" role="note">
+          <a href="{{ url_for('login_page', next=url_for('payment_page')) }}" style="text-decoration:underline;font-weight:700;">Sign in</a> first so the {{ pro_plan_days }}-day Pro Mode unlocks on your account automatically after payment.
+        </div>
+        {% endif %}
 
         <div id="paymentError" class="auth-alert" role="alert" hidden></div>
 
@@ -73,7 +79,7 @@
           <div class="payment-success-icon" aria-hidden="true">✓</div>
           <span class="eyebrow">PAYMENT CONFIRMED</span>
           <h1>Successful Payment!</h1>
-          <p>Your ₹99.00 Razorpay payment is verified and <strong>Pro Mode</strong> is unlocked.</p>
+          <p>Your ₹99.00 Razorpay payment is verified and <strong>Pro Mode</strong> is valid for <strong>{{ pro_plan_days }} days</strong>.</p>
         </div>
 
         <div class="payment-receipt">

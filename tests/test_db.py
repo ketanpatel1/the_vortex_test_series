@@ -298,6 +298,8 @@ def test_header_displays_app_version():
         assert "vortex-spiral-svg" not in html
     home_html = client.get("/").get_data(as_text=True)
     assert "vortex-fab-logo" in home_html
+    assert "y = mx + c" in home_html
+    assert '"Every mistake you make in a test series is one less mistake you will make on exam day."' in home_html
     logo_resp = client.get("/static/vortex-logo.jpg")
     assert logo_resp.status_code == 200
     assert len(logo_resp.data) > 0
@@ -683,6 +685,9 @@ def test_free_vs_pro_hard_paper_lock_and_two_attempts():
 
     # Free user can access Easy paper (display_num 1)
     assert client.get("/api/paper/1").status_code == 200
+    test_html = client.get("/test/1").get_data(as_text=True)
+    assert "printResponseBtn" not in test_html
+    assert "Print / Save PDF" not in test_html
     # Free user blocked from Hard paper (display_num 40 > 20)
     assert client.get("/api/paper/40").status_code == 403
     hard_redirect = client.get("/test/40")
@@ -734,3 +739,218 @@ def test_free_vs_pro_hard_paper_lock_and_two_attempts():
     assert pro_entry["created_at"]
     assert free_entry["is_pro"] is False
     assert free_entry["pro_upgraded_at"] is None
+
+
+def test_vortex_stats_overall_vs_series_scoped():
+    def _paper(pid: int, series: str) -> dict:
+        return {
+            "id": pid,
+            "series": series,
+            "display_num": 1,
+            "title": f"{series} {pid}",
+            "date": "28/09/2026",
+            "time": "5:00 PM - 7:00 PM",
+            "duration_minutes": 120,
+            "question_count": 100,
+            "sections": ["General"],
+            "questions": [
+                {
+                    "number": 1,
+                    "section": "General",
+                    "text": "Q1",
+                    "options": [{"id": 1, "text": "A", "images": []}],
+                    "correct_option": 1,
+                }
+            ],
+        }
+
+    db.save_series_dataset("cce", {"papers": [_paper(1, "cce"), _paper(2, "cce")]})
+    db.save_series_dataset("gpsc", {"papers": [_paper(101, "gpsc")]})
+    db.save_series_dataset("civil", {"papers": [_paper(201, "civil")]})
+    db.save_series_dataset("gpsc_civil", {"papers": []})
+    vortex_app._DATA_CACHE = None
+    vortex_app._GPSC_DATA_CACHE = None
+    vortex_app._CIVIL_DATA_CACHE = None
+    vortex_app._GPSC_CIVIL_DATA_CACHE = None
+
+    user = db.create_user("Scoped User", "scoped@example.com", "Password123", phone="9876500333")
+    uid = user["id"]
+    db.save_attempt_submission(
+        uid,
+        1,
+        {"1": 1},
+        [],
+        {"score": 87.5, "max_score": 100.0, "correct": 90, "wrong": 10, "unanswered": 0},
+    )
+    db.save_attempt_submission(
+        uid,
+        101,
+        {"1": 1},
+        [],
+        {"score": 37.5, "max_score": 100.0, "correct": 50, "wrong": 50, "unanswered": 0},
+    )
+
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "scoped@example.com", "password": "Password123"},
+    )
+
+    # Homepage renders overall widget scope; series page renders series-specific scope
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'data-series=""' in home_html
+    cce_html = client.get("/cce-test-series").get_data(as_text=True)
+    assert 'data-series="cce"' in cce_html
+    assert "GSSSB CCE Test Series Summary" in cce_html
+
+    # Overall endpoint aggregates across all series
+    overall = client.get("/api/vortex-stats").get_json()
+    assert overall["series"] == "all"
+    assert overall["tests_attended"] == 2
+    assert overall["total_available_tests"] == 4
+    assert overall["total_correct"] == 140
+    assert overall["total_wrong"] == 60
+    assert overall["overall_accuracy"] == 70.0
+
+    # Series endpoint returns only that series' attempts and total
+    cce_stats = client.get("/api/vortex-stats?series=cce").get_json()
+    assert cce_stats["series"] == "cce"
+    assert cce_stats["series_label"] == "GSSSB CCE Test Series"
+    assert cce_stats["tests_attended"] == 1
+    assert cce_stats["total_available_tests"] == 2
+    assert cce_stats["total_correct"] == 90
+    assert cce_stats["total_wrong"] == 10
+    assert cce_stats["overall_accuracy"] == 90.0
+
+    gpsc_stats = client.get("/api/vortex-stats?series=gpsc").get_json()
+    assert gpsc_stats["series"] == "gpsc"
+    assert gpsc_stats["tests_attended"] == 1
+    assert gpsc_stats["total_available_tests"] == 1
+    assert gpsc_stats["overall_accuracy"] == 50.0
+
+    civil_stats = client.get("/api/vortex-stats?series=civil").get_json()
+    assert civil_stats["series"] == "civil"
+    assert civil_stats["tests_attended"] == 0
+    assert civil_stats["total_available_tests"] == 1
+    assert civil_stats["total_correct"] == 0
+
+
+def test_pro_plan_99_days_expiry_and_renewal(monkeypatch):
+    import hashlib
+    import hmac
+    from datetime import datetime, timedelta, timezone
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 40,
+                    "title": "Hard Paper",
+                    "date": "22/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "sections": ["English"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "English",
+                            "text": "Q1",
+                            "options": [{"id": 1, "text": "A", "images": []}],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+            ]
+        },
+    )
+    vortex_app._DATA_CACHE = None
+
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_99days")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "sec_test_99days")
+
+    user = db.create_user("Paid Student", "paid99@example.com", "Password123", phone="9876500444")
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "paid99@example.com", "password": "Password123"},
+    )
+
+    # Active Pro granted -> valid for 99 days
+    pro_user = db.upgrade_user_to_pro(user["id"])
+    assert pro_user is not None
+    assert pro_user["is_pro"] is True
+    assert pro_user["pro_expired"] is False
+    assert pro_user["pro_days_remaining"] == 99
+    assert pro_user["pro_expires_at"] is not None
+    assert client.get("/api/paper/40").status_code == 200
+    assert "99 days left" in client.get("/profile").get_data(as_text=True)
+
+    # Simulate 100 days elapsed (beyond 99-day validity)
+    past_start = datetime.now(timezone.utc) - timedelta(days=100)
+    past_exp = past_start + timedelta(days=99)
+    db.get_db()["users"].update_one(
+        {"id": user["id"]},
+        {
+            "$set": {
+                "is_pro": True,
+                "pro_upgraded_at": past_start.isoformat(),
+                "pro_expires_at": past_exp.isoformat(),
+            }
+        },
+    )
+
+    # Access must now be blocked and is_pro synced to False
+    expired_user = db.get_user_by_id(user["id"])
+    assert expired_user is not None
+    assert expired_user["is_pro"] is False
+    assert expired_user["pro_expired"] is True
+    assert expired_user["pro_days_remaining"] == 0
+    assert db.get_db()["users"].find_one({"id": user["id"]})["is_pro"] is False
+
+    blocked_api = client.get("/api/paper/40")
+    assert blocked_api.status_code == 403
+    assert "expired" in blocked_api.get_json()["error"].lower()
+
+    blocked_page = client.get("/test/40")
+    assert blocked_page.status_code == 302
+    assert "expired=1" in blocked_page.headers["Location"]
+    assert "Renew Pro Mode" in client.get("/pro").get_data(as_text=True)
+    assert "Pro Mode Expired" in client.get("/profile").get_data(as_text=True)
+
+    # Also test legacy user doc missing pro_expires_at but upgraded 100 days ago
+    db.get_db()["users"].update_one(
+        {"id": user["id"]},
+        {"$set": {"is_pro": True, "pro_upgraded_at": past_start.isoformat()}, "$unset": {"pro_expires_at": ""}},
+    )
+    legacy_expired = db.get_user_by_id(user["id"])
+    assert legacy_expired is not None and legacy_expired["is_pro"] is False and legacy_expired["pro_expired"] is True
+
+    # Renew via Razorpay payment verify -> unlocked again for another 99 days
+    pay_csrf = _extract_csrf(client.get("/payment").get_data(as_text=True))
+    sig = hmac.new(b"sec_test_99days", b"order_renew_1|pay_renew_1", hashlib.sha256).hexdigest()
+    renew_resp = client.post(
+        "/api/razorpay/verify",
+        headers={"X-CSRF-Token": pay_csrf},
+        json={
+            "razorpay_order_id": "order_renew_1",
+            "razorpay_payment_id": "pay_renew_1",
+            "razorpay_signature": sig,
+            "payer_name": "Paid Student",
+        },
+    )
+    assert renew_resp.status_code == 200
+    renew_json = renew_resp.get_json()
+    assert renew_json["pro_unlocked"] is True
+    assert renew_json["pro_valid_days"] == 99
+    assert renew_json["pro_expires_at"] is not None
+
+    renewed_user = db.get_user_by_id(user["id"])
+    assert renewed_user is not None
+    assert renewed_user["is_pro"] is True
+    assert renewed_user["pro_expired"] is False
+    assert renewed_user["pro_days_remaining"] == 99
+    assert client.get("/api/paper/40").status_code == 200

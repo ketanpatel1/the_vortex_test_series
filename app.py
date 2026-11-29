@@ -418,8 +418,14 @@ def load_logged_in_user() -> None:
 
 
 def _is_user_pro(user: dict | None) -> bool:
-    """Return True if the user has Pro Mode or is an admin."""
+    """Return True if the user has an active Pro Mode plan (within 99 days) or is an admin."""
     return bool(user and (user.get("is_pro") or user.get("role") == "admin"))
+
+
+def _pro_access_denied_message(user: dict | None, *, default_msg: str) -> str:
+    if user and user.get("pro_expired"):
+        return f"Your {db.PRO_PLAN_DAYS}-day Pro Mode plan has expired. Renew for ₹99 to access Pro tests."
+    return default_msg
 
 
 def _is_hard_paper(paper: dict) -> bool:
@@ -439,6 +445,7 @@ def inject_user() -> dict:
     return {
         "current_user": user,
         "is_pro_user": _is_user_pro(user),
+        "pro_plan_days": db.PRO_PLAN_DAYS,
         "app_version": f"v {APP_VERSION}",
         "csrf_token": _get_csrf_token(),
     }
@@ -1156,7 +1163,8 @@ def test_page(paper_id: int):
     if paper is None:
         abort(404)
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
-        return redirect(url_for("pro_pricing_page", locked_paper=paper_id))
+        expired_flag = "1" if (g.current_user and g.current_user.get("pro_expired")) else None
+        return redirect(url_for("pro_pricing_page", locked_paper=paper_id, expired=expired_flag))
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
     info = _paper_shift_info(paper)
@@ -1172,18 +1180,39 @@ def test_page(paper_id: int):
     )
 
 
+_SERIES_VORTEX_META = {
+    "cce": ("GSSSB CCE Test Series", load_data),
+    "gpsc": ("GPSC Test Series", load_gpsc_data),
+    "civil": ("GSSSB Civil Engineering Test Series", load_civil_data),
+    "gpsc_civil": ("GPSC Civil Engineering Test Series", load_gpsc_civil_data),
+}
+
+
 @app.get("/api/vortex-stats")
 def vortex_stats_api():
-    """Return user performance stats and portal mock availability for the Vortex widget."""
-    total_available = (
-        len(load_data().get("papers", []))
-        + len(load_gpsc_data().get("papers", []))
-        + len(load_civil_data().get("papers", []))
-        + len(load_gpsc_civil_data().get("papers", []))
-    )
+    """Return overall or series-specific user performance stats for the Vortex widget."""
+    series = (request.args.get("series") or "").strip().lower()
+    if series and series in _SERIES_VORTEX_META:
+        series_label, loader = _SERIES_VORTEX_META[series]
+        scoped_papers = loader().get("papers", [])
+        scoped_paper_ids: list[int] | None = [int(p["id"]) for p in scoped_papers]
+        total_available = len(scoped_papers)
+    else:
+        series = "all"
+        series_label = "Overall Performance"
+        scoped_paper_ids = None
+        total_available = (
+            len(load_data().get("papers", []))
+            + len(load_gpsc_data().get("papers", []))
+            + len(load_civil_data().get("papers", []))
+            + len(load_gpsc_civil_data().get("papers", []))
+        )
+
     if g.current_user is None:
         return jsonify({
             "logged_in": False,
+            "series": series,
+            "series_label": series_label,
             "tests_attended": 0,
             "tests_submitted": 0,
             "total_available_tests": total_available,
@@ -1197,9 +1226,11 @@ def vortex_stats_api():
             "days_active": 0,
         })
 
-    stats = db.get_user_vortex_stats(g.current_user["id"])
+    stats = db.get_user_vortex_stats(g.current_user["id"], paper_ids=scoped_paper_ids)
     return jsonify({
         "logged_in": True,
+        "series": series,
+        "series_label": series_label,
         "full_name": g.current_user["full_name"],
         "email": g.current_user["email"],
         "total_available_tests": total_available,
@@ -1217,7 +1248,10 @@ def paper_api(paper_id: int):
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
         return jsonify(
             {
-                "error": "Pro Mode (₹99) is required to access Hard papers (Papers 21–40).",
+                "error": _pro_access_denied_message(
+                    g.current_user,
+                    default_msg="Pro Mode (₹99 · 99 Days) is required to access Hard papers (Papers 21–40).",
+                ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
         ), 403
@@ -1260,7 +1294,10 @@ def start_attempt_api(paper_id: int):
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
         return jsonify(
             {
-                "error": "Pro Mode (₹99) is required to access Hard papers.",
+                "error": _pro_access_denied_message(
+                    g.current_user,
+                    default_msg="Pro Mode (₹99 · 99 Days) is required to access Hard papers.",
+                ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
         ), 403
@@ -1282,7 +1319,10 @@ def reattempt_paper_api(paper_id: int):
     ):
         return jsonify(
             {
-                "error": "Attempt limit reached. Upgrade to Pro Mode (₹99) for 2 attempts per paper.",
+                "error": _pro_access_denied_message(
+                    g.current_user,
+                    default_msg="Attempt limit reached. Upgrade to Pro Mode (₹99 · 99 Days) for 2 attempts per paper.",
+                ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
         ), 403
@@ -1326,7 +1366,10 @@ def submit_api(paper_id: int):
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
         return jsonify(
             {
-                "error": "Pro Mode (₹99) is required for Hard papers.",
+                "error": _pro_access_denied_message(
+                    g.current_user,
+                    default_msg="Pro Mode (₹99 · 99 Days) is required for Hard papers.",
+                ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
         ), 403
@@ -1746,9 +1789,18 @@ def _get_razorpay_keys() -> tuple[str, str]:
 
 @app.get("/pro")
 def pro_pricing_page():
-    """Render the Free vs Pro Mode (₹99) pricing comparison page."""
+    """Render the Free vs Pro Mode (₹99 · 99 Days) pricing comparison page."""
     locked_paper = request.args.get("locked_paper")
-    return render_template("pro.html", locked_paper=locked_paper)
+    pro_expires_display = (
+        _format_joined_date(g.current_user.get("pro_expires_at") or "")
+        if g.current_user
+        else "—"
+    )
+    return render_template(
+        "pro.html",
+        locked_paper=locked_paper,
+        pro_expires_display=pro_expires_display,
+    )
 
 
 def _format_joined_date(raw_iso: str) -> str:
@@ -1775,6 +1827,7 @@ def profile_page():
         stats=stats,
         payments=payments,
         joined_display=_format_joined_date(g.current_user.get("created_at", "")),
+        pro_expires_display=_format_joined_date(g.current_user.get("pro_expires_at") or ""),
         error=None,
         success=None,
     )
@@ -1793,8 +1846,9 @@ def update_profile():
 
     error = None
     success = None
-    if new_password is not None and not _is_strong_password(new_password):
-        error = "New password must be at least 8 characters and include letters and numbers."
+    pw_error = _validate_password_strength(new_password) if new_password is not None else None
+    if pw_error:
+        error = pw_error
     else:
         try:
             updated = db.update_user(
@@ -1818,6 +1872,7 @@ def update_profile():
         stats=stats,
         payments=payments,
         joined_display=_format_joined_date(g.current_user.get("created_at", "")),
+        pro_expires_display=_format_joined_date(g.current_user.get("pro_expires_at") or ""),
         error=error,
         success=success,
     )
@@ -1997,16 +2052,20 @@ def razorpay_verify_payment():
         razorpay_payment_id=payment_id,
     )
     pro_unlocked = False
+    pro_expires_at = None
     if user_id is not None:
         upgraded = db.upgrade_user_to_pro(user_id)
         if upgraded is not None:
             g.current_user = upgraded
             pro_unlocked = True
+            pro_expires_at = upgraded.get("pro_expires_at")
     return jsonify(
         {
             "status": "success",
             "message": "Successful Payment!",
             "pro_unlocked": pro_unlocked,
+            "pro_expires_at": pro_expires_at,
+            "pro_valid_days": db.PRO_PLAN_DAYS,
             "payment": payment,
         }
     )

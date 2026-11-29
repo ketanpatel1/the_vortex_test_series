@@ -88,15 +88,27 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
               <span class="pricing-tier pricing-tier-pro">PRO MODE ACTIVE</span>
-              <p class="admin-subtext" style="margin-top:4px;">All Hard papers &amp; 2 attempts per paper are unlocked.</p>
+              {% if current_user.role == 'admin' %}
+              <p class="admin-subtext" style="margin-top:4px;">Full admin access to all papers &amp; attempts.</p>
+              {% else %}
+              <p class="admin-subtext" style="margin-top:4px;"><strong>{{ current_user.pro_days_remaining }} day{{ '' if current_user.pro_days_remaining == 1 else 's' }} left</strong> · Valid until {{ pro_expires_display }}.</p>
+              {% endif %}
             </div>
             <a href="{{ url_for('pro_pricing_page') }}" class="button button-outline admin-btn-sm">View Plan</a>
+          </div>
+          {% elif current_user.pro_expired %}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <strong style="color:#b45309;">Pro Mode Expired (₹99 · {{ pro_plan_days }} Days)</strong>
+              <p class="admin-subtext" style="margin-top:2px;">Your {{ pro_plan_days }}-day plan ended on {{ pro_expires_display }}. Renew to unlock Pro tests again.</p>
+            </div>
+            <a href="{{ url_for('payment_page') }}" class="button button-primary">Renew Pro Mode →</a>
           </div>
           {% else %}
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
               <strong>Get Pro Mode · ₹99</strong>
-              <p class="admin-subtext" style="margin-top:2px;">Unlock Hard papers (21–40) &amp; 2 attempts per paper.</p>
+              <p class="admin-subtext" style="margin-top:2px;">Unlock Hard papers (21–40) &amp; 2 attempts per paper for {{ pro_plan_days }} days.</p>
             </div>
             <a href="{{ url_for('pro_pricing_page') }}" class="button button-primary">Get Pro Mode →</a>
           </div>

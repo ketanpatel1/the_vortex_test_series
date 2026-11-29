@@ -1,8 +1,23 @@
+{% set _vx_labels = {
+  'cce': 'GSSSB CCE Test Series',
+  'gpsc': 'GPSC Test Series',
+  'civil': 'GSSSB Civil Engineering Test Series',
+  'gpsc_civil': 'GPSC Civil Engineering Test Series'
+} %}
+{% set _vx_series = series_key|default('') %}
+{% set _vx_label = _vx_labels.get(_vx_series, 'Overall Performance') %}
 <!-- Floating Right-Bottom Vortex Circle & Live Performance Modal -->
-<div class="vortex-fab-wrap" id="vortexFabWrap" data-user-id="{{ current_user.id if current_user else 0 }}">
+<div
+  class="vortex-fab-wrap"
+  id="vortexFabWrap"
+  data-user-id="{{ current_user.id if current_user else 0 }}"
+  data-series="{{ _vx_series }}"
+  data-series-label="{{ _vx_label }}"
+  data-paper-ids='{{ (papers | map(attribute="id") | list | tojson) if _vx_series else "" }}'
+>
   <span class="vortex-live-tooltip" id="vortexLiveTooltip" hidden>Activating Vortex…</span>
-  <button type="button" class="vortex-fab" id="vortexFabBtn" title="Open The Vortex Stats"
-    aria-label="Open The Vortex performance stats">
+  <button type="button" class="vortex-fab" id="vortexFabBtn" title="Open {{ _vx_label }} Stats"
+    aria-label="Open {{ _vx_label }} performance stats">
     <svg class="vortex-progress-ring" viewBox="0 0 76 76" aria-hidden="true">
       <circle class="vortex-ring-bg" cx="38" cy="38" r="34"></circle>
       <circle class="vortex-ring-fill" cx="38" cy="38" r="34"></circle>
@@ -20,8 +35,8 @@
   <div class="report-modal-card vortex-modal-card">
     <div class="vortex-modal-hero">
       <div>
-        <span class="eyebrow">THE VORTEX · LIVE INSIGHTS</span>
-        <h3 id="vortexModalTitle">Your Performance Summary</h3>
+        <span class="eyebrow" id="vortexEyebrow">{{ (_vx_label ~ ' · LIVE INSIGHTS')|upper if _vx_series else 'THE VORTEX · LIVE INSIGHTS' }}</span>
+        <h3 id="vortexModalTitle">{{ (_vx_label ~ ' Summary') if _vx_series else 'Overall Performance Summary' }}</h3>
         <p class="vortex-modal-sub" id="vortexUserSub">Loading your live stats…</p>
       </div>
       <button type="button" class="report-close-btn" id="vortexModalClose" aria-label="Close">×</button>
@@ -29,12 +44,12 @@
 
     <div class="vortex-stats-grid">
       <div class="vortex-stat-box vortex-stat-accent">
-        <span class="vortex-stat-label">Overall Accuracy</span>
+        <span class="vortex-stat-label" id="vxAccuracyLabel">{{ 'Series Accuracy' if _vx_series else 'Overall Accuracy' }}</span>
         <strong class="vortex-stat-val" id="vxAccuracy">0%</strong>
         <small class="vortex-stat-hint" id="vxAccuracyHint">0 / 0 answers correct</small>
       </div>
       <div class="vortex-stat-box">
-        <span class="vortex-stat-label">Overall Average %</span>
+        <span class="vortex-stat-label" id="vxAvgLabel">{{ 'Series Average %' if _vx_series else 'Overall Average %' }}</span>
         <strong class="vortex-stat-val" id="vxAvgPct">0%</strong>
         <small class="vortex-stat-hint" id="vxBestHint">Best score: 0%</small>
       </div>
@@ -66,6 +81,7 @@
 
 <script>
   (function () {
+    const wrap = document.getElementById('vortexFabWrap');
     const fabBtn = document.getElementById('vortexFabBtn');
     const tooltip = document.getElementById('vortexLiveTooltip');
     const modal = document.getElementById('vortexStatsModal');
@@ -73,78 +89,110 @@
     const closeBtn = document.getElementById('vortexModalClose');
     if (!fabBtn || !modal) return;
 
+    const activeSeries = ((wrap && wrap.dataset.series) || '').trim();
+    const defaultSeriesLabel = ((wrap && wrap.dataset.seriesLabel) || 'Overall Performance').trim();
+    let allowedPaperIds = null;
+    if (wrap && wrap.dataset.paperIds) {
+      try {
+        const parsedIds = JSON.parse(wrap.dataset.paperIds);
+        if (Array.isArray(parsedIds)) {
+          allowedPaperIds = new Set(parsedIds.map(Number));
+        }
+      } catch (_) { }
+    }
+
     let animating = false;
     const ANIMATION_MS = 1000;
 
     function countLocalAttended() {
-      const wrap = document.getElementById('vortexFabWrap');
       const uid = Number((wrap && wrap.dataset.userId) || 0);
       const prefix = `the-vortex-u${uid}-paper-`;
-    let count = 0;
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || !k.startsWith(prefix)) continue;
-        const parsed = JSON.parse(localStorage.getItem(k) || 'null');
-        if (parsed && (parsed.started || parsed.result)) count++;
-      }
-    } catch (_) { }
-    return count;
-  }
-
-      function populateStats(data) {
-    const attended = Math.max(Number(data.tests_attended || 0), countLocalAttended());
-    const totalAvail = Number(data.total_available_tests || 0);
-    document.getElementById('vxAccuracy').textContent = `${data.overall_accuracy ?? 0}%`;
-    document.getElementById('vxAccuracyHint').textContent = `${data.total_correct || 0} / ${data.total_attempted_questions || 0} answers correct`;
-    document.getElementById('vxAvgPct').textContent = `${data.overall_avg_percentage ?? 0}%`;
-    document.getElementById('vxBestHint').textContent = `Best score: ${data.best_percentage ?? 0}%`;
-    document.getElementById('vxAttended').textContent = `${attended} / ${totalAvail}`;
-    document.getElementById('vxSubmittedHint').textContent = `${data.tests_submitted || 0} submitted`;
-    document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Unlimited (Free)';
-    document.getElementById('vxDaysHint').textContent = data.logged_in
-      ? `Active for ${data.days_active || 1} day(s) · ${totalAvail} mocks free`
-      : `${totalAvail} free mock papers available`;
-    document.getElementById('vxCorrect').textContent = String(data.total_correct || 0);
-    document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
-    document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);
-    document.getElementById('vortexUserSub').textContent = data.logged_in
-      ? `${data.full_name || data.email || 'Student'}`
-      : 'Guest Session · Practice Mode';
-    document.getElementById('vxGuestFooter').hidden = Boolean(data.logged_in);
-  }
-
-  fabBtn.addEventListener('click', () => {
-    if (animating) return;
-    animating = true;
-    fabBtn.classList.add('is-activating');
-    if (tooltip) {
-      tooltip.hidden = false;
-      tooltip.textContent = 'Vortex Live…';
+      let count = 0;
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith(prefix)) continue;
+          const pid = Number(k.slice(prefix.length));
+          if (allowedPaperIds && !allowedPaperIds.has(pid)) continue;
+          const parsed = JSON.parse(localStorage.getItem(k) || 'null');
+          if (parsed && (parsed.started || parsed.result)) count++;
+        }
+      } catch (_) { }
+      return count;
     }
 
-    const statsPromise = fetch('/api/vortex-stats')
-      .then((r) => (r.ok ? r.json() : {}))
-      .catch(() => ({}));
+    function populateStats(data) {
+      const attended = Math.max(Number(data.tests_attended || 0), countLocalAttended());
+      const totalAvail = Number(data.total_available_tests || 0);
+      const isScoped = Boolean((data.series && data.series !== 'all') || activeSeries);
+      const scopeLabel = data.series_label || defaultSeriesLabel;
 
-    setTimeout(async () => {
-      const stats = await statsPromise;
-      populateStats(stats);
-      fabBtn.classList.remove('is-activating');
-      if (tooltip) tooltip.hidden = true;
-      animating = false;
-      modal.hidden = false;
-    }, ANIMATION_MS);
-  });
+      document.getElementById('vortexEyebrow').textContent = isScoped
+        ? `${scopeLabel.toUpperCase()} · LIVE INSIGHTS`
+        : 'THE VORTEX · LIVE INSIGHTS';
+      document.getElementById('vortexModalTitle').textContent = isScoped
+        ? `${scopeLabel} Summary`
+        : 'Overall Performance Summary';
+      document.getElementById('vxAccuracyLabel').textContent = isScoped ? 'Series Accuracy' : 'Overall Accuracy';
+      document.getElementById('vxAvgLabel').textContent = isScoped ? 'Series Average %' : 'Overall Average %';
 
-  function closeModal() {
-    modal.hidden = true;
-  }
+      document.getElementById('vxAccuracy').textContent = `${data.overall_accuracy ?? 0}%`;
+      document.getElementById('vxAccuracyHint').textContent = `${data.total_correct || 0} / ${data.total_attempted_questions || 0} answers correct`;
+      document.getElementById('vxAvgPct').textContent = `${data.overall_avg_percentage ?? 0}%`;
+      document.getElementById('vxBestHint').textContent = `Best score: ${data.best_percentage ?? 0}%`;
+      document.getElementById('vxAttended').textContent = `${attended} / ${totalAvail}`;
+      document.getElementById('vxSubmittedHint').textContent = `${data.tests_submitted || 0} submitted`;
+      document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Unlimited (Free)';
+      document.getElementById('vxDaysHint').textContent = data.logged_in
+        ? (isScoped
+          ? `Active for ${data.days_active || 1} day(s) · ${totalAvail} tests in this series`
+          : `Active for ${data.days_active || 1} day(s) · ${totalAvail} mocks across all series`)
+        : (isScoped
+          ? `${totalAvail} tests in ${scopeLabel}`
+          : `${totalAvail} mock papers across all series`);
+      document.getElementById('vxCorrect').textContent = String(data.total_correct || 0);
+      document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
+      document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);
+      document.getElementById('vortexUserSub').textContent = data.logged_in
+        ? `${data.full_name || data.email || 'Student'}`
+        : 'Guest Session · Practice Mode';
+      document.getElementById('vxGuestFooter').hidden = Boolean(data.logged_in);
+    }
 
-  closeBtn.addEventListener('click', closeModal);
-  backdrop.addEventListener('click', closeModal);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modal.hidden) closeModal();
-  });
-    }) ();
+    fabBtn.addEventListener('click', () => {
+      if (animating) return;
+      animating = true;
+      fabBtn.classList.add('is-activating');
+      if (tooltip) {
+        tooltip.hidden = false;
+        tooltip.textContent = 'Vortex Live…';
+      }
+
+      const statsUrl = activeSeries
+        ? `/api/vortex-stats?series=${encodeURIComponent(activeSeries)}`
+        : '/api/vortex-stats';
+      const statsPromise = fetch(statsUrl)
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+
+      setTimeout(async () => {
+        const stats = await statsPromise;
+        populateStats(stats);
+        fabBtn.classList.remove('is-activating');
+        if (tooltip) tooltip.hidden = true;
+        animating = false;
+        modal.hidden = false;
+      }, ANIMATION_MS);
+    });
+
+    function closeModal() {
+      modal.hidden = true;
+    }
+
+    closeBtn.addEventListener('click', closeModal);
+    backdrop.addEventListener('click', closeModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.hidden) closeModal();
+    });
+  })();
 </script>

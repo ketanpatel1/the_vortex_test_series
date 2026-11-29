@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import re
 import secrets
@@ -23,6 +24,7 @@ DEFAULT_TIMEOUT_MS = 5000
 
 VALID_ROLES = ("user", "admin")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PRO_PLAN_DAYS = 99
 
 _client: MongoClient | None = None
 _db_name_override: str | None = None
@@ -231,20 +233,77 @@ def init_db() -> None:
         raise DatabaseError("Failed to initialize MongoDB database") from exc
 
 
+def _parse_utc_iso(raw_ts: str | None) -> datetime | None:
+    if not raw_ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw_ts))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _evaluate_pro_status(
+    doc: dict[str, Any], now: datetime | None = None
+) -> tuple[bool, str | None, bool, int]:
+    """Return (is_active_pro, expires_at_iso, is_expired, days_remaining) for 99-day validity."""
+    current = now or datetime.now(timezone.utc)
+    raw_is_pro = bool(doc.get("is_pro", False))
+    upgraded_dt = _parse_utc_iso(doc.get("pro_upgraded_at"))
+    expires_dt = _parse_utc_iso(doc.get("pro_expires_at"))
+    if expires_dt is None and upgraded_dt is not None and (raw_is_pro or doc.get("pro_upgraded_at")):
+        expires_dt = upgraded_dt + timedelta(days=PRO_PLAN_DAYS)
+
+    expires_iso = expires_dt.isoformat() if expires_dt is not None else None
+    if not raw_is_pro:
+        expired = bool(expires_dt is not None and current >= expires_dt)
+        return False, expires_iso, expired, 0
+
+    if expires_dt is None:
+        return True, None, False, PRO_PLAN_DAYS
+
+    remaining_secs = (expires_dt - current).total_seconds()
+    if remaining_secs <= 0:
+        return False, expires_iso, True, 0
+
+    days_left = max(1, math.ceil(remaining_secs / 86400))
+    return True, expires_iso, False, days_left
+
+
+def _sync_expired_pro(database: Database, doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Persist is_pro=False in MongoDB if a user's 99-day Pro plan has elapsed."""
+    if doc is None:
+        return None
+    is_active, expires_iso, _, _ = _evaluate_pro_status(doc)
+    if doc.get("is_pro") and not is_active:
+        updates: dict[str, Any] = {"is_pro": False}
+        if expires_iso is not None and not doc.get("pro_expires_at"):
+            updates["pro_expires_at"] = expires_iso
+        database["users"].update_one({"id": int(doc["id"])}, {"$set": updates})
+        doc = {**doc, **updates}
+    return _doc_to_user(doc)
+
+
 def _doc_to_user(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
     role = doc.get("role", "user")
     if role not in VALID_ROLES:
         role = "user"
+    is_active, expires_iso, is_expired, days_remaining = _evaluate_pro_status(doc)
     return {
         "id": int(doc["id"]),
         "full_name": doc["full_name"],
         "email": doc["email"],
         "phone": doc.get("phone", ""),
         "role": role,
-        "is_pro": bool(doc.get("is_pro", False)),
+        "is_pro": is_active,
         "pro_upgraded_at": doc.get("pro_upgraded_at"),
+        "pro_expires_at": expires_iso,
+        "pro_expired": is_expired,
+        "pro_days_remaining": days_remaining,
         "is_verified": bool(doc.get("is_verified", True)),
         "verified_at": doc.get("verified_at"),
         "created_at": doc["created_at"],
@@ -356,7 +415,9 @@ def create_user(
 
     database = get_db()
     user_id = _next_seq(database, "users")
-    now = _utc_now()
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    pro_expires = (now_dt + timedelta(days=PRO_PLAN_DAYS)).isoformat() if is_pro else None
     doc: dict[str, Any] = {
         "id": user_id,
         "full_name": clean_name,
@@ -366,6 +427,7 @@ def create_user(
         "role": role,
         "is_pro": bool(is_pro),
         "pro_upgraded_at": now if is_pro else None,
+        "pro_expires_at": pro_expires,
         "is_verified": bool(is_verified),
         "verified_at": now if is_verified else None,
         "created_at": now,
@@ -400,14 +462,14 @@ def authenticate_user(identifier: str, password: str) -> dict[str, Any] | None:
 
     if doc is None or not check_password_hash(doc["password_hash"], password):
         return None
-    return _doc_to_user(doc)
+    return _sync_expired_pro(database, doc)
 
 
 def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     """Fetch a single user by their integer ID."""
     database = get_db()
     doc = database["users"].find_one({"id": int(user_id)})
-    return _doc_to_user(doc)
+    return _sync_expired_pro(database, doc)
 
 
 def get_user_by_email(email: str) -> dict[str, Any] | None:
@@ -417,7 +479,7 @@ def get_user_by_email(email: str) -> dict[str, Any] | None:
         return None
     database = get_db()
     doc = database["users"].find_one({"email": clean_email})
-    return _doc_to_user(doc)
+    return _sync_expired_pro(database, doc)
 
 
 def get_user_by_identifier(identifier: str) -> dict[str, Any] | None:
@@ -434,7 +496,7 @@ def get_user_by_identifier(identifier: str) -> dict[str, Any] | None:
         if not phone_norm:
             return None
         doc = users.find_one({"phone_normalized": phone_norm})
-    return _doc_to_user(doc)
+    return _sync_expired_pro(database, doc)
 
 
 def set_user_role(user_id: int, role: str) -> dict[str, Any] | None:
@@ -454,7 +516,7 @@ def list_users() -> list[dict[str, Any]]:
     """Return all users ordered with admins first, then by ascending ID."""
     database = get_db()
     docs = list(database["users"].find({}))
-    users = [_doc_to_user(d) for d in docs]
+    users = [_sync_expired_pro(database, d) for d in docs]
     clean_users = [u for u in users if u is not None]
     clean_users.sort(key=lambda u: (0 if u["role"] == "admin" else 1, u["id"]))
     return clean_users
@@ -515,11 +577,15 @@ def update_user(
     if new_password:
         updates["password_hash"] = generate_password_hash(new_password)
     if is_pro is not None:
+        currently_active, _, _, _ = _evaluate_pro_status(existing)
         updates["is_pro"] = bool(is_pro)
-        if is_pro and not existing.get("is_pro"):
-            updates["pro_upgraded_at"] = _utc_now()
+        if is_pro and not currently_active:
+            now_dt = datetime.now(timezone.utc)
+            updates["pro_upgraded_at"] = now_dt.isoformat()
+            updates["pro_expires_at"] = (now_dt + timedelta(days=PRO_PLAN_DAYS)).isoformat()
         elif not is_pro:
             updates["pro_upgraded_at"] = None
+            updates["pro_expires_at"] = None
 
     update_op: dict[str, Any] = {"$set": updates}
     if phone_norm:
@@ -681,11 +747,20 @@ def reset_attempt_for_reattempt(
 
 
 def upgrade_user_to_pro(user_id: int) -> dict[str, Any] | None:
-    """Mark a user account as Pro Mode in MongoDB."""
+    """Activate or renew Pro Mode for 99 days from the payment timestamp."""
     database = get_db()
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    expires_iso = (now_dt + timedelta(days=PRO_PLAN_DAYS)).isoformat()
     updated = database["users"].find_one_and_update(
         {"id": int(user_id)},
-        {"$set": {"is_pro": True, "pro_upgraded_at": _utc_now()}},
+        {
+            "$set": {
+                "is_pro": True,
+                "pro_upgraded_at": now_iso,
+                "pro_expires_at": expires_iso,
+            }
+        },
         return_document=ReturnDocument.AFTER,
     )
     return _doc_to_user(updated)
@@ -704,27 +779,36 @@ def get_user_attempted_paper_ids(user_id: int) -> list[int]:
     return [int(doc["paper_id"]) for doc in cursor]
 
 
-def get_user_vortex_stats(user_id: int) -> dict[str, Any]:
-    """Compute overall accuracy, average percentage, and tests attended for a user."""
+def get_user_vortex_stats(
+    user_id: int,
+    paper_ids: list[int] | set[int] | None = None,
+) -> dict[str, Any]:
+    """Compute accuracy, average percentage, and tests attended for a user (optionally scoped to paper_ids)."""
     database = get_db()
     uid = int(user_id)
     user_doc = database["users"].find_one({"id": uid}, {"created_at": 1, "_id": 0})
-    docs = list(
-        database["attempts"].find(
-            {"user_id": uid},
-            {
-                "paper_id": 1,
-                "started": 1,
-                "submitted": 1,
-                "score": 1,
-                "max_score": 1,
-                "correct_count": 1,
-                "wrong_count": 1,
-                "unanswered_count": 1,
-                "_id": 0,
-            },
+    docs: list[dict[str, Any]] = []
+    scoped_ids = [int(pid) for pid in paper_ids] if paper_ids is not None else None
+    if scoped_ids is None or scoped_ids:
+        query: dict[str, Any] = {"user_id": uid}
+        if scoped_ids is not None:
+            query["paper_id"] = {"$in": scoped_ids}
+        docs = list(
+            database["attempts"].find(
+                query,
+                {
+                    "paper_id": 1,
+                    "started": 1,
+                    "submitted": 1,
+                    "score": 1,
+                    "max_score": 1,
+                    "correct_count": 1,
+                    "wrong_count": 1,
+                    "unanswered_count": 1,
+                    "_id": 0,
+                },
+            )
         )
-    )
 
     submitted_docs = [d for d in docs if d.get("submitted")]
     attended_count = len(

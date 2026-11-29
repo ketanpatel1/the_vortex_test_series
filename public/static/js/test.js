@@ -621,27 +621,6 @@
     document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
     });
-    const printBtn = el('printResponseBtn');
-    if (printBtn) {
-      printBtn.addEventListener('click', () => {
-        if (isMobileViewport()) closePalette(resultLayout, 'reviewPaletteBackdrop');
-        const filterEl = el('reviewFilter');
-        const prevFilter = filterEl ? filterEl.value : 'all';
-        if (filterEl && prevFilter !== 'all') {
-          filterEl.value = 'all';
-          renderReview();
-        }
-        window.print();
-        if (filterEl && prevFilter !== 'all') {
-          const restore = () => {
-            filterEl.value = prevFilter;
-            renderReview();
-            window.removeEventListener('afterprint', restore);
-          };
-          window.addEventListener('afterprint', restore);
-        }
-      });
-    }
 
     el('reportCloseBtn').addEventListener('click', closeReportModal);
     el('reportCancelBtn').addEventListener('click', closeReportModal);

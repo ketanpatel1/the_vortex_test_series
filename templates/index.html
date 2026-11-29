@@ -23,7 +23,7 @@
   <main class="home-wrap">
     <section class="hero">
       <div class="hero-copy">
-        <h1 class="hero-quote" id="heroQuote">Every mistake you make in a test series is one less mistake you will make on exam day.</h1>
+        <h1 class="hero-quote" id="heroQuote">"Every mistake you make in a test series is one less mistake you will make on exam day."</h1>
       </div>
     </section>
 
@@ -68,6 +68,9 @@
                   <filter id="watchDrop" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
                     <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0a6c3a" flood-opacity="0.22"/>
                   </filter>
+                  <clipPath id="cceSheetClip">
+                    <rect x="40" y="22" width="110" height="132" rx="17"/>
+                  </clipPath>
                 </defs>
 
                 <!-- Soft mint aura & floating dot -->
@@ -83,21 +86,14 @@
                   <!-- Top clip -->
                   <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipGreen)"/>
 
-                  <!-- Checkboxes & checklist lines -->
-                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#16b364"/>
-                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
-
-                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#16b364"/>
-                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
-
-                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#16b364"/>
-                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                  <!-- Math formulas written on sheet -->
+                  <g clip-path="url(#cceSheetClip)" fill="#0b162c" font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-style="italic" font-weight="600">
+                    <text x="53" y="57" font-size="13.5">a² + b² = c²</text>
+                    <text x="51" y="76" font-size="12.5">(a + b)² =</text>
+                    <text x="61" y="93" font-size="12">a² + 2ab + b²</text>
+                    <text x="52" y="114" font-size="13">A = πr²</text>
+                    <text x="52" y="135" font-size="13">y = mx + c</text>
+                  </g>
                 </g>
 
                 <!-- Green Stopwatch -->
@@ -111,14 +107,24 @@
                   <!-- Clock face -->
                   <circle cx="157" cy="124" r="25" fill="#f7fbf9"/>
                   <circle cx="157" cy="124" r="25" stroke="#d9eee2" stroke-width="1.5"/>
-                  <!-- Tick marks -->
-                  <line x1="157" y1="103" x2="157" y2="106" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="157" y1="142" x2="157" y2="145" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="136" y1="124" x2="139" y2="124" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="175" y1="124" x2="178" y2="124" stroke="#9ab8a8" stroke-width="2" stroke-linecap="round"/>
+                  <!-- Dial tick marks -->
+                  <g stroke="#9ab8a8" stroke-linecap="round">
+                    <line x1="157" y1="102" x2="157" y2="106" stroke-width="2"/>
+                    <line x1="157" y1="142" x2="157" y2="146" stroke-width="2"/>
+                    <line x1="135" y1="124" x2="139" y2="124" stroke-width="2"/>
+                    <line x1="175" y1="124" x2="179" y2="124" stroke-width="2"/>
+                    <line x1="168" y1="105" x2="166.5" y2="107.6" stroke-width="1.4"/>
+                    <line x1="176" y1="113" x2="173.4" y2="114.5" stroke-width="1.4"/>
+                    <line x1="176" y1="135" x2="173.4" y2="133.5" stroke-width="1.4"/>
+                    <line x1="168" y1="143" x2="166.5" y2="140.4" stroke-width="1.4"/>
+                    <line x1="146" y1="143" x2="147.5" y2="140.4" stroke-width="1.4"/>
+                    <line x1="138" y1="135" x2="140.6" y2="133.5" stroke-width="1.4"/>
+                    <line x1="138" y1="113" x2="140.6" y2="114.5" stroke-width="1.4"/>
+                    <line x1="146" y1="105" x2="147.5" y2="107.6" stroke-width="1.4"/>
+                  </g>
                   <!-- Hands -->
-                  <path d="M157 110V124L168 120" stroke="#0d281e" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="157" cy="124" r="2.8" fill="#0d9455"/>
+                  <path d="M157 109V124L169 119" stroke="#0d281e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="157" cy="124" r="3" fill="#0d9455"/>
                 </g>
               </svg>
             </div>
@@ -480,11 +486,12 @@
       const quoteEl = document.getElementById('heroQuote');
       if (quoteEl && heroQuotes.length > 1) {
         let quoteIdx = 0;
+        quoteEl.textContent = `"${heroQuotes[quoteIdx]}"`;
         setInterval(() => {
           quoteEl.classList.add('is-switching');
           setTimeout(() => {
             quoteIdx = (quoteIdx + 1) % heroQuotes.length;
-            quoteEl.textContent = heroQuotes[quoteIdx];
+            quoteEl.textContent = `"${heroQuotes[quoteIdx]}"`;
             quoteEl.classList.remove('is-switching');
             quoteEl.classList.add('is-entering');
             void quoteEl.offsetWidth;

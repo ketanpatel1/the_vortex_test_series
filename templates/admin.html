@@ -152,7 +152,7 @@
                 <th>Role</th>
                 <th>Plan</th>
                 <th>Account Created</th>
-                <th>Pro Joined</th>
+                <th>Pro Plan / Expiry</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -311,7 +311,7 @@
         <label class="pro-toggle-wrap" style="margin:8px 0 4px;">
           <input id="uIsPro" type="checkbox" class="pro-toggle-input">
           <span class="pro-toggle-slider"></span>
-          <span class="pro-toggle-label">Pro Mode Active (₹99)</span>
+          <span class="pro-toggle-label">Pro Mode Active (₹99 · {{ pro_plan_days }} Days)</span>
         </label>
 
         <label class="report-field-label" for="uPassword" id="uPasswordLabel">Password</label>

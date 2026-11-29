@@ -557,7 +557,14 @@
       const planTag = document.createElement('span');
       if (u.is_pro) {
         planTag.className = 'role-tag role-admin';
-        planTag.textContent = 'PRO ₹99';
+        planTag.textContent = typeof u.pro_days_remaining === 'number'
+          ? `PRO ₹99 (${u.pro_days_remaining}d)`
+          : 'PRO ₹99';
+      } else if (u.pro_expired) {
+        planTag.className = 'role-tag';
+        planTag.style.background = '#fef3c7';
+        planTag.style.color = '#b45309';
+        planTag.textContent = 'EXPIRED';
       } else if (u.role === 'admin') {
         planTag.className = 'role-tag role-user';
         planTag.textContent = 'ADMIN';
@@ -573,7 +580,15 @@
       createdTd.textContent = formatDateTime(u.created_at);
 
       const proJoinedTd = document.createElement('td');
-      proJoinedTd.textContent = u.is_pro ? formatDateTime(u.pro_upgraded_at) : '—';
+      if (u.is_pro) {
+        proJoinedTd.textContent = u.pro_expires_at
+          ? `${formatDateTime(u.pro_upgraded_at)} → Exp: ${formatDateTime(u.pro_expires_at)}`
+          : formatDateTime(u.pro_upgraded_at);
+      } else if (u.pro_expired && u.pro_expires_at) {
+        proJoinedTd.textContent = `Expired: ${formatDateTime(u.pro_expires_at)}`;
+      } else {
+        proJoinedTd.textContent = '—';
+      }
 
       const actionsTd = document.createElement('td');
       actionsTd.className = 'admin-table-actions';
