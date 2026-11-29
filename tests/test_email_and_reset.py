@@ -123,8 +123,14 @@ def test_register_sends_welcome_email():
             follow_redirects=False,
         )
         assert post_res.status_code == 302
-        assert "verify_pending=1" in post_res.headers["Location"]
+        assert "/verify-pending" in post_res.headers["Location"]
         mock_send.assert_called_once()
+
+    pending_page = client.get(post_res.headers["Location"])
+    assert pending_page.status_code == 200
+    pending_html = pending_page.get_data(as_text=True)
+    assert "Please check your email" in pending_html
+    assert "welcome@example.com" in pending_html
 
     assert len(captured_tokens) == 1
     token = captured_tokens[0]

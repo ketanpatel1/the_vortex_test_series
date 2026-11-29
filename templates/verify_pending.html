@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>Verify Your Email · The Vortex</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .pending-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin: 16px 0 20px;
+      font-size: 14px;
+      color: #1e3a8a;
+      line-height: 1.55;
+    }
+    .pending-email {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 4px 10px;
+      background: #ffffff;
+      border: 1px solid #93c5fd;
+      border-radius: 6px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body class="auth-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_aria = 'The Vortex' %}
+      {% include '_header_brand.html' %}
+      <span class="header-note">Email Verification Required</span>
+    </div>
+  </header>
+
+  <main class="auth-wrap">
+    <section class="auth-card">
+      <div class="auth-head">
+        <span class="eyebrow">REGISTRATION SUCCESSFUL</span>
+        <h1>Please check your email</h1>
+        <p>Your account has been created, but you must verify your email address before signing in.</p>
+      </div>
+
+      {% if resent %}
+      <div class="auth-info" role="status" style="background:#f0fdf4; border-color:#86efac; color:#166534;">
+        A new verification email has been sent. Please check your inbox and spam folder.
+      </div>
+      {% endif %}
+
+      <div class="pending-box">
+        We have sent a welcome &amp; verification link to:
+        {% if email %}
+        <div><span class="pending-email">{{ email }}</span></div>
+        {% endif %}
+        <div style="margin-top: 10px;">
+          Please open your email and click <strong>Verify My Account</strong> to activate your account.
+        </div>
+      </div>
+
+      {% if email %}
+      <form method="post" action="{{ url_for('resend_verification') }}" class="auth-form" style="margin-bottom: 12px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="email" value="{{ email }}">
+        <input type="hidden" name="from_pending" value="1">
+        <button type="submit" class="auth-submit-btn">Resend Verification Email</button>
+      </form>
+      {% endif %}
+
+      <div class="auth-footer auth-footer-stack">
+        <div>
+          <span>Already verified?</span>
+          <a href="{{ url_for('login_page') }}">Sign In →</a>
+        </div>
+        <a href="/" class="auth-home-link">← Back to homepage</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -808,14 +808,7 @@ def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
     verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
     verify_url = url_for("verify_email_page", token=verify_token, _external=True)
     _send_welcome_email(user, verify_url=verify_url)
-    return redirect(
-        url_for(
-            "login_page",
-            verify_pending="1",
-            email=user["email"],
-            next=next_url if next_url else None,
-        )
-    )
+    return redirect(url_for("verify_pending_page", email=user["email"]))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -915,6 +908,13 @@ def logout():
     return redirect(url_for("home"))
 
 
+@app.get("/verify-pending")
+def verify_pending_page():
+    email = (request.args.get("email") or "").strip()
+    resent = request.args.get("resent") == "1"
+    return render_template("verify_pending.html", email=email, resent=resent)
+
+
 @app.get("/verify-email/<token>")
 def verify_email_page(token: str):
     user = db.verify_email_token(token)
@@ -928,12 +928,15 @@ def resend_verification():
     if not _verify_csrf():
         return redirect(url_for("login_page"))
     email = db.normalize_email(request.form.get("email") or "")
+    from_pending = request.form.get("from_pending") == "1"
     if email:
         user = db.get_user_by_email(email)
         if user is not None and not user.get("is_verified", True):
             verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
             verify_url = url_for("verify_email_page", token=verify_token, _external=True)
             _send_welcome_email(user, verify_url=verify_url)
+    if from_pending:
+        return redirect(url_for("verify_pending_page", email=email, resent="1"))
     return redirect(url_for("login_page", resent="1"))
 
 
