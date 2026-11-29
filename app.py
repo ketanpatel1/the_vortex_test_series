@@ -132,14 +132,15 @@ def _lerp_color(c1: tuple[int, int, int], c2: tuple[int, int, int], t: float) ->
 
 
 def _shift_colors(avg_marks: float) -> tuple[str, str]:
-    """Return (bg_hex, text_hex) smoothly transitioning from light green to medium orange."""
+    """Return (bg_hex, text_hex) smoothly transitioning from very light green to medium orange."""
     stops = [
         (64.13, (251, 146, 60)),
         (67.50, (253, 186, 116)),
         (70.50, (253, 224, 130)),
         (73.50, (217, 249, 157)),
-        (77.50, (187, 247, 208)),
-        (81.17, (134, 239, 172)),
+        (74.66, (208, 248, 172)),
+        (77.63, (226, 251, 204)),
+        (81.17, (235, 252, 220)),
     ]
     for i in range(len(stops) - 1):
         m0, c0 = stops[i]
@@ -147,7 +148,7 @@ def _shift_colors(avg_marks: float) -> tuple[str, str]:
         if avg_marks <= m1:
             t = (avg_marks - m0) / (m1 - m0) if m1 != m0 else 0.0
             return _lerp_color(c0, c1, t), "#14243b"
-    return "#86efac", "#14243b"
+    return "#ebfcdc", "#14243b"
 
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")

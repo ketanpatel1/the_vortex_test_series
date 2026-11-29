@@ -1,5 +1,7 @@
 <a class="brand" href="{{ brand_href|default('/') }}" aria-label="{{ brand_aria|default('The Vortex home') }}">
-  <span class="brand-mark">TV</span>
+  <span class="brand-mark">
+    <img class="brand-logo" src="{{ url_for('static', filename='vortex-logo.jpg') }}?v=2" alt="The Vortex logo">
+  </span>
   <span class="brand-text">
     <strong>THE VORTEX</strong>
     <span class="brand-subline">

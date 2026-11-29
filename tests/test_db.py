@@ -290,7 +290,31 @@ def test_header_displays_app_version():
     for path in ("/", "/cce-test-series", "/login", "/register"):
         resp = client.get(path)
         assert resp.status_code == 200
-        assert expected in resp.get_data(as_text=True)
+        html = resp.get_data(as_text=True)
+        assert expected in html
+        assert "vortex-logo.jpg" in html
+        assert '<span class="brand-mark">TV</span>' not in html
+        assert "vortex-spiral-svg" not in html
+    home_html = client.get("/").get_data(as_text=True)
+    assert "vortex-fab-logo" in home_html
+    logo_resp = client.get("/static/vortex-logo.jpg")
+    assert logo_resp.status_code == 200
+    assert len(logo_resp.data) > 0
+
+    c1, _ = vortex_app._shift_colors(81.17)
+    c2, _ = vortex_app._shift_colors(77.63)
+    c3, _ = vortex_app._shift_colors(74.66)
+    c40, _ = vortex_app._shift_colors(64.13)
+    assert c1 == "#ebfcdc"
+    assert c2 == "#e2fbcc"
+    assert c3 == "#d0f8ac"
+    assert c40 == "#fb923c"
+    assert (
+        sum(int(c1[i:i + 2], 16) for i in (1, 3, 5))
+        > sum(int(c2[i:i + 2], 16) for i in (1, 3, 5))
+        > sum(int(c3[i:i + 2], 16) for i in (1, 3, 5))
+    )
+
     health_data = client.get("/health").get_json()
     assert health_data["version"] == vortex_app.APP_VERSION
     assert health_data["database"] == "mongodb"

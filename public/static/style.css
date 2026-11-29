@@ -9,7 +9,7 @@ a{color:inherit;text-decoration:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .site-header{background:var(--navy);color:#fff}
 .header-inner{max-width:1180px;margin:auto;padding:15px 24px;display:flex;justify-content:space-between;align-items:center;gap:18px}
-.brand{display:flex;align-items:center;gap:11px;letter-spacing:.04em}.brand-mark{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:#fff;color:var(--navy);font-weight:800;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif}.brand strong{display:block;font:800 17px system-ui,-apple-system,'Segoe UI',Arial,sans-serif}.brand-subline{display:flex;align-items:baseline;gap:6px}.brand small{display:inline-block;font-size:9px;letter-spacing:.18em;opacity:.75}.brand .brand-version{letter-spacing:.08em;white-space:nowrap}.header-note{font-size:12px;color:#d6def5}
+.brand{display:flex;align-items:center;gap:11px;letter-spacing:.04em}.brand-mark{display:flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:#072a4a;border:1.5px solid rgba(147,197,253,.35);box-shadow:0 2px 10px rgba(2,6,23,.32)}.brand-logo{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%;transform:scale(1.08)}.brand strong{display:block;font:800 17px system-ui,-apple-system,'Segoe UI',Arial,sans-serif}.brand-subline{display:flex;align-items:baseline;gap:6px}.brand small{display:inline-block;font-size:9px;letter-spacing:.18em;opacity:.75}.brand .brand-version{letter-spacing:.08em;white-space:nowrap}.header-note{font-size:12px;color:#d6def5}
 .home-wrap{max-width:1180px;margin:auto;padding:34px 24px 70px}
 .series-wrap{max-width:1280px}
 .hero{padding:38px 42px;border-radius:22px;background:linear-gradient(115deg,#172554 0%,#1e3a8a 65%,#2858b8 100%);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:24px;overflow:hidden;position:relative}
@@ -55,7 +55,7 @@ a{color:inherit;text-decoration:none}
 .diff-tag{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;flex:none}
 .diff-easy{color:#15803d}
 .diff-hard{color:#ea580c}
-.diff-bar{flex:1;min-width:140px;height:10px;border-radius:999px;background:linear-gradient(90deg,#86efac 0%,#d9f99d 35%,#fde082 65%,#fb923c 100%)}
+.diff-bar{flex:1;min-width:140px;height:10px;border-radius:999px;background:linear-gradient(90deg,#ebfcdc 0%,#e2fbcc 8%,#d0f8ac 16%,#d9f99d 38%,#fde082 66%,#fdba74 84%,#fb923c 100%);box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)}
 
 .papers-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .paper-box{background:var(--box-bg);color:var(--box-ink);border:1px solid rgba(15,23,42,.09);border-radius:14px;min-height:108px;padding:20px 18px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;text-align:center;box-shadow:0 6px 16px rgba(15,23,42,.08),inset 0 1px 0 rgba(255,255,255,.45);transition:transform .16s ease,box-shadow .16s ease,filter .16s ease}
@@ -600,32 +600,24 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 /* Floating Right-Bottom Live Vortex Circle & Stats Modal */
 .vortex-fab-wrap{position:fixed;right:24px;bottom:24px;z-index:55;display:flex;align-items:center;gap:10px}
 .vortex-live-tooltip{background:#0f172a;color:#e0f2fe;padding:7px 13px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.03em;box-shadow:0 8px 22px rgba(15,23,42,.28);border:1px solid rgba(96,165,250,.4);animation:vortexTooltipPulse 1s ease-in-out infinite alternate}
-.vortex-fab{position:relative;width:64px;height:64px;border-radius:50%;border:0;padding:0;cursor:pointer;display:grid;place-items:center;background:radial-gradient(circle at 35% 35%,#1e40af 0%,#0f172a 68%,#020617 100%);box-shadow:0 10px 28px rgba(23,37,84,.38),0 0 0 3px rgba(59,130,246,.22);transition:transform .22s ease,box-shadow .22s ease}
+.vortex-fab{position:relative;width:64px;height:64px;border-radius:50%;border:0;padding:0;cursor:pointer;display:grid;place-items:center;background:#072a4a;box-shadow:0 10px 28px rgba(23,37,84,.38),0 0 0 3px rgba(59,130,246,.22);transition:transform .22s ease,box-shadow .22s ease}
 .vortex-fab:hover{transform:scale(1.07);box-shadow:0 14px 34px rgba(37,99,235,.45),0 0 0 5px rgba(96,165,250,.32)}
-.vortex-aura{position:absolute;inset:-6px;border-radius:50%;background:radial-gradient(circle,rgba(56,189,248,.35) 0%,rgba(139,92,246,0) 70%);pointer-events:none;opacity:.65;animation:vortexAuraIdle 2.8s ease-in-out infinite}
-.vortex-spiral-svg{width:46px;height:46px;position:relative;z-index:2;animation:vortexSpinIdle 2.5s ease-out 1}
+.vortex-aura{position:absolute;inset:-6px;border-radius:50%;background:radial-gradient(circle,rgba(56,189,248,.35) 0%,rgba(139,92,246,0) 70%);pointer-events:none;opacity:.55}
+.vortex-fab-logo-clip{width:100%;height:100%;border-radius:50%;overflow:hidden;position:relative;z-index:2;display:block;background:#072a4a}
+.vortex-fab-logo{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%;transform:scale(1.08)}
 .vortex-progress-ring{position:absolute;inset:-6px;width:76px;height:76px;transform:rotate(-90deg);pointer-events:none;opacity:0;z-index:3}
 .vortex-ring-bg{fill:none;stroke:rgba(147,197,253,.25);stroke-width:3}
 .vortex-ring-fill{fill:none;stroke:#38bdf8;stroke-width:3.5;stroke-linecap:round;stroke-dasharray:213.63;stroke-dashoffset:213.63}
 
 .vortex-fab.is-activating{transform:scale(1.16);box-shadow:0 0 36px rgba(56,189,248,.75),0 0 70px rgba(139,92,246,.45),0 0 0 6px rgba(56,189,248,.35)}
-.vortex-fab.is-activating .vortex-spiral-svg{animation:vortexSpinLive 1s cubic-bezier(.4,0,.2,1) 1 forwards}
-.vortex-fab.is-activating .vortex-aura{animation:vortexPulseWave .5s ease-in-out infinite alternate;opacity:1}
+.vortex-fab.is-activating .vortex-fab-logo-clip{animation:vortexSpinLive 1s cubic-bezier(.4,0,.2,1) 1 forwards}
+.vortex-fab.is-activating .vortex-aura{animation:vortexPulseWave 1s ease-out 1 forwards;opacity:1}
 .vortex-fab.is-activating .vortex-progress-ring{opacity:1}
-.vortex-fab.is-activating .vortex-ring-fill{animation:vortexRingSweep 1s linear forwards}
+.vortex-fab.is-activating .vortex-ring-fill{animation:vortexRingSweep 1s linear 1 forwards}
 
-@keyframes vortexSpinIdle{
-  from{transform:rotate(0deg)}
-  to{transform:rotate(360deg)}
-}
 @keyframes vortexSpinLive{
-  0%{transform:rotate(0deg) scale(1)}
-  50%{transform:rotate(180deg) scale(1.16)}
-  100%{transform:rotate(360deg) scale(1)}
-}
-@keyframes vortexAuraIdle{
-  0%,100%{transform:scale(1);opacity:.5}
-  50%{transform:scale(1.15);opacity:.85}
+  0%{transform:rotate(0deg)}
+  100%{transform:rotate(360deg)}
 }
 @keyframes vortexPulseWave{
   from{transform:scale(1.05);opacity:.75}
@@ -660,7 +652,6 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 @media(max-width:760px){
   .vortex-fab-wrap{right:16px;bottom:16px}
   .vortex-fab{width:58px;height:58px}
-  .vortex-spiral-svg{width:42px;height:42px}
   .vortex-progress-ring{inset:-6px;width:70px;height:70px}
   .vortex-stats-grid{grid-template-columns:1fr 1fr;gap:9px}
   .vortex-stat-val{font-size:20px}
