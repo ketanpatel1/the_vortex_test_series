@@ -889,6 +889,20 @@ def test_pro_plan_99_days_expiry_and_renewal(monkeypatch):
     assert client.get("/api/paper/40").status_code == 200
     assert "99 days left" in client.get("/profile").get_data(as_text=True)
 
+    active_vortex = client.get("/api/vortex-stats").get_json()
+    assert active_vortex["plan_label"] == "Pro Plan Validity"
+    assert active_vortex["free_mock_days"] == "99 Days Left"
+    assert active_vortex["pro_days_remaining"] == 99
+
+    # Simulate partial days remaining (e.g., 15 days left)
+    db.get_db()["users"].update_one(
+        {"id": user["id"]},
+        {"$set": {"pro_expires_at": (datetime.now(timezone.utc) + timedelta(days=14, hours=12)).isoformat()}},
+    )
+    mid_vortex = client.get("/api/vortex-stats").get_json()
+    assert mid_vortex["free_mock_days"] == "15 Days Left"
+    assert mid_vortex["pro_days_remaining"] == 15
+
     # Simulate 100 days elapsed (beyond 99-day validity)
     past_start = datetime.now(timezone.utc) - timedelta(days=100)
     past_exp = past_start + timedelta(days=99)
@@ -910,6 +924,12 @@ def test_pro_plan_99_days_expiry_and_renewal(monkeypatch):
     assert expired_user["pro_expired"] is True
     assert expired_user["pro_days_remaining"] == 0
     assert db.get_db()["users"].find_one({"id": user["id"]})["is_pro"] is False
+
+    expired_vortex = client.get("/api/vortex-stats").get_json()
+    assert expired_vortex["plan_label"] == "Pro Plan Status"
+    assert expired_vortex["free_mock_days"] == "Expired (0 Days)"
+    assert expired_vortex["pro_expired"] is True
+    assert expired_vortex["pro_days_remaining"] == 0
 
     blocked_api = client.get("/api/paper/40")
     assert blocked_api.status_code == 403

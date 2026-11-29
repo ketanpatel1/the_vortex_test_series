@@ -59,9 +59,9 @@
         <small class="vortex-stat-hint" id="vxSubmittedHint">0 submitted</small>
       </div>
       <div class="vortex-stat-box vortex-stat-green">
-        <span class="vortex-stat-label">Free Mock Days</span>
-        <strong class="vortex-stat-val" id="vxFreeDays">Unlimited</strong>
-        <small class="vortex-stat-hint" id="vxDaysHint">All mock papers unlocked</small>
+        <span class="vortex-stat-label" id="vxPlanLabel">Plan Validity</span>
+        <strong class="vortex-stat-val" id="vxFreeDays">Free Plan</strong>
+        <small class="vortex-stat-hint" id="vxDaysHint">Upgrade to Pro ₹99 for {{ pro_plan_days }} days</small>
       </div>
     </div>
 
@@ -142,14 +142,13 @@
       document.getElementById('vxBestHint').textContent = `Best score: ${data.best_percentage ?? 0}%`;
       document.getElementById('vxAttended').textContent = `${attended} / ${totalAvail}`;
       document.getElementById('vxSubmittedHint').textContent = `${data.tests_submitted || 0} submitted`;
-      document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Unlimited (Free)';
-      document.getElementById('vxDaysHint').textContent = data.logged_in
-        ? (isScoped
-          ? `Active for ${data.days_active || 1} day(s) · ${totalAvail} tests in this series`
-          : `Active for ${data.days_active || 1} day(s) · ${totalAvail} mocks across all series`)
-        : (isScoped
+      document.getElementById('vxPlanLabel').textContent = data.plan_label || 'Plan Validity';
+      document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Free Plan';
+      document.getElementById('vxDaysHint').textContent = data.plan_hint || (
+        isScoped
           ? `${totalAvail} tests in ${scopeLabel}`
-          : `${totalAvail} mock papers across all series`);
+          : `${totalAvail} mock papers across all series`
+      );
       document.getElementById('vxCorrect').textContent = String(data.total_correct || 0);
       document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
       document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);

@@ -1188,6 +1188,67 @@ _SERIES_VORTEX_META = {
 }
 
 
+def _vortex_plan_summary(user: dict | None) -> dict[str, Any]:
+    """Return plan validity label, remaining days text, and hint for the Vortex widget."""
+    if user is None:
+        return {
+            "plan_label": "Plan Validity",
+            "free_mock_days": "Free Plan",
+            "plan_hint": f"Upgrade to Pro ₹99 for {db.PRO_PLAN_DAYS} days",
+            "is_pro": False,
+            "pro_expired": False,
+            "pro_days_remaining": 0,
+        }
+    if user.get("role") == "admin":
+        return {
+            "plan_label": "Admin Access",
+            "free_mock_days": "Unlimited",
+            "plan_hint": "Full access across all papers",
+            "is_pro": True,
+            "pro_expired": False,
+            "pro_days_remaining": None,
+        }
+    expires_display = _format_joined_date(user.get("pro_expires_at") or "")
+    if user.get("is_pro"):
+        days_left = int(user.get("pro_days_remaining") or 0)
+        days_text = "1 Day Left" if days_left == 1 else f"{days_left} Days Left"
+        hint = (
+            f"Valid until {expires_display}"
+            if expires_display != "—"
+            else f"{db.PRO_PLAN_DAYS}-day Pro Mode active"
+        )
+        return {
+            "plan_label": "Pro Plan Validity",
+            "free_mock_days": days_text,
+            "plan_hint": hint,
+            "is_pro": True,
+            "pro_expired": False,
+            "pro_days_remaining": days_left,
+        }
+    if user.get("pro_expired"):
+        hint = (
+            f"Expired {expires_display} · Renew ₹99"
+            if expires_display != "—"
+            else "Plan expired · Renew Pro ₹99"
+        )
+        return {
+            "plan_label": "Pro Plan Status",
+            "free_mock_days": "Expired (0 Days)",
+            "plan_hint": hint,
+            "is_pro": False,
+            "pro_expired": True,
+            "pro_days_remaining": 0,
+        }
+    return {
+        "plan_label": "Plan Validity",
+        "free_mock_days": "Free Plan",
+        "plan_hint": f"Pro ₹99 unlocks all tests for {db.PRO_PLAN_DAYS} days",
+        "is_pro": False,
+        "pro_expired": False,
+        "pro_days_remaining": 0,
+    }
+
+
 @app.get("/api/vortex-stats")
 def vortex_stats_api():
     """Return overall or series-specific user performance stats for the Vortex widget."""
@@ -1208,6 +1269,7 @@ def vortex_stats_api():
             + len(load_gpsc_civil_data().get("papers", []))
         )
 
+    plan_info = _vortex_plan_summary(g.current_user)
     if g.current_user is None:
         return jsonify({
             "logged_in": False,
@@ -1222,8 +1284,8 @@ def vortex_stats_api():
             "total_correct": 0,
             "total_wrong": 0,
             "total_attempted_questions": 0,
-            "free_mock_days": "Unlimited (Free)",
             "days_active": 0,
+            **plan_info,
         })
 
     stats = db.get_user_vortex_stats(g.current_user["id"], paper_ids=scoped_paper_ids)
@@ -1234,7 +1296,7 @@ def vortex_stats_api():
         "full_name": g.current_user["full_name"],
         "email": g.current_user["email"],
         "total_available_tests": total_available,
-        "free_mock_days": "Unlimited (Free)",
+        **plan_info,
         **stats,
     })
 
