@@ -293,6 +293,7 @@ def test_header_displays_app_version():
         html = resp.get_data(as_text=True)
         assert expected in html
         assert "vortex-logo.jpg" in html
+        assert "brand-vortex" in html
         assert '<span class="brand-mark">TV</span>' not in html
         assert "vortex-spiral-svg" not in html
     home_html = client.get("/").get_data(as_text=True)

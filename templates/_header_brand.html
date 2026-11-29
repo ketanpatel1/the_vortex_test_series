@@ -3,10 +3,17 @@
     <img class="brand-logo" src="{{ url_for('static', filename='vortex-logo.jpg') }}?v=2" alt="The Vortex logo">
   </span>
   <span class="brand-text">
-    <strong>THE VORTEX</strong>
+    <span class="brand-topline">
+      <span class="brand-wing brand-wing-l" aria-hidden="true"></span>
+      <span class="brand-the">THE</span>
+      <span class="brand-wing brand-wing-r" aria-hidden="true"></span>
+    </span>
+    <strong class="brand-vortex">VORTEX</strong>
     <span class="brand-subline">
-      <small>{{ brand_subtitle|default('TEST SERIES') }}</small>
+      <span class="brand-wing brand-wing-l" aria-hidden="true"></span>
+      <small class="brand-sub-text">{{ brand_subtitle|default('TEST SERIES') }}</small>
       <small class="brand-version" aria-label="Version {{ app_version }}">{{ app_version }}</small>
+      <span class="brand-wing brand-wing-r" aria-hidden="true"></span>
     </span>
   </span>
 </a>
