@@ -8,6 +8,7 @@ import os
 import secrets
 import tempfile
 import time
+from datetime import datetime, timezone
 from decimal import Decimal
 from functools import wraps
 from pathlib import Path
@@ -30,6 +31,7 @@ from flask import (
 import razorpay
 
 import db
+import email_service
 
 logger = logging.getLogger(__name__)
 
@@ -576,6 +578,90 @@ def _finalize_pending_submission(user_id: int) -> int | None:
     return paper_id
 
 
+def _send_welcome_email(user: dict) -> None:
+    """Send a simple HTML welcome email after user registration."""
+    email_addr = (user.get("email") or "").strip()
+    if not email_addr:
+        return
+    portal_url = url_for("home", _external=True)
+    current_year = datetime.now(timezone.utc).year
+    html_body = render_template(
+        "emails/welcome.html",
+        full_name=user.get("full_name", "Student"),
+        email=email_addr,
+        phone=user.get("phone", ""),
+        portal_url=portal_url,
+        current_year=current_year,
+    )
+    text_body = (
+        f"Welcome to The Vortex Test Series, {user.get('full_name', 'Student')}!\n\n"
+        f"Account Email: {email_addr}\n"
+        f"Portal: {portal_url}\n"
+    )
+    email_service.send_html_email(
+        to_email=email_addr,
+        subject="Welcome to The Vortex Test Series!",
+        html_body=html_body,
+        text_body=text_body,
+    )
+
+
+def _send_password_reset_email(user: dict, reset_url: str) -> None:
+    """Send a secure password reset link email to the user."""
+    email_addr = (user.get("email") or "").strip()
+    if not email_addr:
+        return
+    current_year = datetime.now(timezone.utc).year
+    html_body = render_template(
+        "emails/password_reset_link.html",
+        full_name=user.get("full_name", "Student"),
+        email=email_addr,
+        reset_url=reset_url,
+        current_year=current_year,
+    )
+    text_body = (
+        f"Hello {user.get('full_name', 'Student')},\n\n"
+        f"Reset your password for {email_addr} using this secure link (valid for 30 minutes):\n"
+        f"{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email.\n"
+    )
+    sent = email_service.send_html_email(
+        to_email=email_addr,
+        subject="Reset Your Password · The Vortex Test Series",
+        html_body=html_body,
+        text_body=text_body,
+    )
+    if not sent:
+        logger.info("Password reset URL for %s: %s", email_addr, reset_url)
+
+
+def _send_password_reset_success_email(user: dict) -> None:
+    """Send a confirmation email after the user's password is reset."""
+    email_addr = (user.get("email") or "").strip()
+    if not email_addr:
+        return
+    login_url = url_for("login_page", _external=True)
+    current_year = datetime.now(timezone.utc).year
+    html_body = render_template(
+        "emails/password_reset_success.html",
+        full_name=user.get("full_name", "Student"),
+        email=email_addr,
+        login_url=login_url,
+        current_year=current_year,
+    )
+    text_body = (
+        f"Hello {user.get('full_name', 'Student')},\n\n"
+        f"Your password for {email_addr} has been successfully reset.\n"
+        f"Sign in here: {login_url}\n"
+    )
+    email_service.send_html_email(
+        to_email=email_addr,
+        subject="Password Changed Successfully · The Vortex Test Series",
+        html_body=html_body,
+        text_body=text_body,
+    )
+
+
 def _render_login_view(
     *,
     error: str | None = None,
@@ -713,6 +799,7 @@ def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
         ), 409
 
     _establish_user_session(user)
+    _send_welcome_email(user)
     return redirect(_safe_next_url(next_url))
 
 
@@ -762,7 +849,12 @@ def login_page():
         _establish_user_session(user)
         return redirect(_safe_next_url(next_url))
 
+    info_message = None
+    if request.args.get("reset") == "1":
+        info_message = "Your password has been successfully reset. Please sign in with your new password."
+
     return _render_login_view(
+        info_message=info_message,
         next_url=next_url,
         from_submit=from_submit,
     )
@@ -782,6 +874,93 @@ def register_page():
 def logout():
     session.clear()
     return redirect(url_for("home"))
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password_page():
+    if g.current_user is not None:
+        return redirect(url_for("home"))
+
+    if request.method == "GET":
+        return render_template("forgot_password.html", identifier="")
+
+    identifier = (request.form.get("identifier") or "").strip()
+    if not _verify_csrf():
+        return render_template(
+            "forgot_password.html",
+            error="Session expired or invalid form token. Please reload and try again.",
+            identifier=identifier,
+        ), 400
+
+    if not identifier:
+        return render_template(
+            "forgot_password.html",
+            error="Please enter your registered email address or mobile number.",
+            identifier=identifier,
+        ), 400
+
+    user = db.get_user_by_identifier(identifier)
+    if user is not None and user.get("email"):
+        raw_token = db.create_password_reset_token(user["id"], ttl_minutes=30)
+        reset_url = url_for("reset_password_page", token=raw_token, _external=True)
+        _send_password_reset_email(user, reset_url)
+
+    return render_template(
+        "forgot_password.html",
+        success_message=(
+            "If an account exists with that email or mobile number, "
+            "we have sent a secure password reset link to your registered email address."
+        ),
+        identifier="",
+    )
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+def reset_password_page(token: str):
+    user = db.get_valid_password_reset_user(token)
+    if user is None:
+        return render_template("reset_password.html", invalid=True), 400
+
+    if request.method == "GET":
+        return render_template("reset_password.html", invalid=False, user=user, token=token)
+
+    if not _verify_csrf():
+        return render_template(
+            "reset_password.html",
+            invalid=False,
+            user=user,
+            token=token,
+            error="Session expired or invalid form token. Please reload and try again.",
+        ), 400
+
+    password = request.form.get("password") or ""
+    confirm_password = request.form.get("confirm_password") or ""
+
+    pw_error = _validate_password_strength(password)
+    if pw_error:
+        return render_template(
+            "reset_password.html",
+            invalid=False,
+            user=user,
+            token=token,
+            error=pw_error,
+        ), 400
+
+    if password != confirm_password:
+        return render_template(
+            "reset_password.html",
+            invalid=False,
+            user=user,
+            token=token,
+            error="Passwords do not match. Please enter the same password in both boxes.",
+        ), 400
+
+    updated_user = db.consume_password_reset_token(token, password)
+    if updated_user is None:
+        return render_template("reset_password.html", invalid=True), 400
+
+    _send_password_reset_success_email(updated_user)
+    return redirect(url_for("login_page", reset="1"))
 
 
 # ---------------------------------------------------------------------------

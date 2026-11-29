@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -211,6 +212,10 @@ def _ensure_indexes(database: Database) -> None:
     images = database["images"]
     images.create_index([("filename", ASCENDING)], unique=True)
 
+    resets = database["password_resets"]
+    resets.create_index([("token_hash", ASCENDING)], unique=True)
+    resets.create_index([("user_id", ASCENDING)])
+
 
 def init_db() -> None:
     """Initialize MongoDB collections and indexes."""
@@ -403,6 +408,23 @@ def get_user_by_email(email: str) -> dict[str, Any] | None:
         return None
     database = get_db()
     doc = database["users"].find_one({"email": clean_email})
+    return _doc_to_user(doc)
+
+
+def get_user_by_identifier(identifier: str) -> dict[str, Any] | None:
+    """Fetch a single user by email address or mobile number."""
+    raw = (identifier or "").strip()
+    if not raw:
+        return None
+    database = get_db()
+    users = database["users"]
+    if "@" in raw:
+        doc = users.find_one({"email": raw.lower()})
+    else:
+        phone_norm = canonical_phone(raw)
+        if not phone_norm:
+            return None
+        doc = users.find_one({"phone_normalized": phone_norm})
     return _doc_to_user(doc)
 
 
@@ -1024,3 +1046,80 @@ def set_paper_pro_status(paper_id: int, is_pro: bool) -> bool:
         {"$set": {"is_pro": bool(is_pro)}},
     )
     return res.matched_count > 0
+
+
+def _hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_password_reset_token(user_id: int, ttl_minutes: int = 30) -> str:
+    """Create a single-use, time-limited password reset token and store its SHA-256 hash."""
+    database = get_db()
+    uid = int(user_id)
+    now = datetime.now(timezone.utc)
+    expires_at = (now + timedelta(minutes=ttl_minutes)).isoformat()
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = _hash_reset_token(raw_token)
+
+    resets = database["password_resets"]
+    resets.update_many({"user_id": uid, "used": False}, {"$set": {"used": True}})
+    resets.insert_one(
+        {
+            "user_id": uid,
+            "token_hash": token_hash,
+            "used": False,
+            "created_at": now.isoformat(),
+            "expires_at": expires_at,
+        }
+    )
+    return raw_token
+
+
+def get_valid_password_reset_user(raw_token: str) -> dict[str, Any] | None:
+    """Return the user associated with a valid, unexpired, unused reset token."""
+    clean_token = (raw_token or "").strip()
+    if not clean_token:
+        return None
+    database = get_db()
+    doc = database["password_resets"].find_one(
+        {"token_hash": _hash_reset_token(clean_token), "used": False}
+    )
+    if doc is None:
+        return None
+    try:
+        expires_at = datetime.fromisoformat(str(doc["expires_at"]))
+    except (KeyError, ValueError):
+        return None
+    if datetime.now(timezone.utc) > expires_at:
+        return None
+    return get_user_by_id(int(doc["user_id"]))
+
+
+def consume_password_reset_token(raw_token: str, new_password: str) -> dict[str, Any] | None:
+    """Consume a valid reset token once, update the user's password, and return the user."""
+    clean_token = (raw_token or "").strip()
+    if not clean_token:
+        return None
+    database = get_db()
+    token_hash = _hash_reset_token(clean_token)
+    doc = database["password_resets"].find_one_and_update(
+        {"token_hash": token_hash, "used": False},
+        {"$set": {"used": True, "used_at": _utc_now()}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if doc is None:
+        return None
+    try:
+        expires_at = datetime.fromisoformat(str(doc["expires_at"]))
+    except (KeyError, ValueError):
+        return None
+    if datetime.now(timezone.utc) > expires_at:
+        return None
+
+    uid = int(doc["user_id"])
+    updated = database["users"].find_one_and_update(
+        {"id": uid},
+        {"$set": {"password_hash": generate_password_hash(new_password)}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_user(updated)
