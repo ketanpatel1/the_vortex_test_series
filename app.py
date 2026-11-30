@@ -1190,6 +1190,13 @@ def test_page(paper_id: int):
         return redirect(url_for("pro_pricing_page", locked_paper=paper_id, expired=expired_flag))
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
+    attempt = db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+    has_submitted_attempt = bool(
+        attempt and attempt.get("submitted") and attempt.get("result")
+    )
+    has_started_attempt = bool(
+        attempt and attempt.get("started") and not has_submitted_attempt
+    )
     info = _paper_shift_info(paper)
     return render_template(
         "test.html",
@@ -1200,6 +1207,8 @@ def test_page(paper_id: int):
         series_label=info["series_label"],
         marks_correct=MARKS_PER_CORRECT,
         marks_wrong=MARKS_PER_WRONG,
+        has_submitted_attempt=has_submitted_attempt,
+        has_started_attempt=has_started_attempt,
     )
 
 

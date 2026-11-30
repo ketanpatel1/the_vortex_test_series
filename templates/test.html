@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ display_title }} · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
 </head>
-<body class="test-page">
+<body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
     <div class="test-header-inner">
       <a href="{{ series_url or '/cce-test-series' }}" class="back-link" id="headerBackLink">← <span>All papers</span></a>
@@ -15,7 +15,7 @@
         <strong>{{ display_title }}</strong>
         <small>{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Minutes</small>
       </div>
-      <div class="timer-box" id="timerBox">
+      <div class="timer-box" id="timerBox"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
         <span class="timer-label">TIME LEFT</span>
         <strong id="timer">{{ '%02d:%02d:00'|format(paper.duration_minutes // 60, paper.duration_minutes % 60) }}</strong>
       </div>
@@ -60,7 +60,16 @@
       {% endif %}
 {% endmacro %}
 
-  <main class="instructions-layout" id="instructionsLayout">
+  <main class="instructions-layout" id="testBootCard"{% if not has_started_attempt %} hidden{% endif %}>
+    <section class="instructions-card">
+      <p class="empty-search" id="testBootMessage">Loading your question &amp; answer sheet…</p>
+      <div class="result-actions" id="testBootActions" hidden>
+        <a class="button button-outline" href="{{ series_url or '/cce-test-series' }}">← Back to all papers</a>
+      </div>
+    </section>
+  </main>
+
+  <main class="instructions-layout" id="instructionsLayout"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
     <section class="instructions-card">
       <div class="instructions-head">
         <span class="eyebrow">{{ series_label or 'TEST SERIES' }} · PAPER {{ display_num }} · EXAM DETAILS / પરીક્ષાની વિગતો</span>
@@ -170,7 +179,27 @@
     </aside>
   </main>
 
-  <main class="result-layout" id="resultLayout" hidden>
+  <main class="result-layout" id="resultLayout"{% if not has_submitted_attempt %} hidden{% endif %}>
+    <script>
+      (function () {
+        if ({{ 'true' if (has_submitted_attempt or has_started_attempt) else 'false' }}) return;
+        try {
+          var key = 'the-vortex-u{{ current_user.id if current_user else 0 }}-paper-{{ paper.id }}';
+          var raw = localStorage.getItem(key);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && (parsed.result || parsed.started)) {
+              var inst = document.getElementById('instructionsLayout');
+              var boot = document.getElementById('testBootCard');
+              var tbox = document.getElementById('timerBox');
+              if (inst) inst.hidden = true;
+              if (tbox) tbox.hidden = true;
+              if (boot) boot.hidden = false;
+            }
+          }
+        } catch (_) {}
+      })();
+    </script>
     <section class="print-candidate-header" id="printCandidateHeader">
       <div class="print-brand-row">
         <strong>THE VORTEX · RESPONSE SHEET</strong>
@@ -203,7 +232,7 @@
             <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option><option value="marked">Marked for review</option></select></label>
           </div>
         </div>
-        <div id="reviewList" class="review-list"></div>
+        <div id="reviewList" class="review-list">{% if has_submitted_attempt %}<p class="empty-search">Loading your question &amp; answer sheet…</p>{% endif %}</div>
       </section>
 
       <button type="button" class="palette-open-tab" id="reviewPaletteOpenBtn" title="Show question palette" aria-label="Show question palette">&lt;</button>
@@ -263,6 +292,6 @@
     window.VORTEX_PAPER_ID = {{ paper.id }};
     window.VORTEX_PAPER_TITLE = {{ display_title|tojson }};
   </script>
-  <script src="{{ url_for('static', filename='js/test.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=2"></script>
 </body>
 </html>

@@ -9,6 +9,9 @@
   const durationFallback = 120;
 
   const el = (id) => document.getElementById(id);
+  const bootCard = el('testBootCard');
+  const bootMsg = el('testBootMessage');
+  const bootActions = el('testBootActions');
   const instructionsLayout = el('instructionsLayout');
   const testLayout = el('testLayout');
   const resultLayout = el('resultLayout');
@@ -266,7 +269,7 @@
   function setUpSectionFilter() {
     const select = el('sectionFilter');
     const reviewSelect = el('reviewSectionFilter');
-    paper.sections.forEach(section => {
+    (paper.sections || []).forEach(section => {
       const option = document.createElement('option');
       option.value = section;
       option.textContent = section;
@@ -328,6 +331,7 @@
     el('reviewPaletteBackdrop').hidden = true;
     document.body.classList.remove('instructions-mode');
     document.body.classList.add('result-mode');
+    if (bootCard) bootCard.hidden = true;
     instructionsLayout.hidden = true;
     testLayout.hidden = true;
     resultLayout.hidden = false;
@@ -370,11 +374,12 @@
     if (!reviewPalette || !resultData || !questions.length) return;
     reviewPalette.replaceChildren();
     const sectionFilter = el('reviewSectionFilter').value;
-    const resultByNumber = new Map(resultData.review.map(item => [item.number, item]));
+    const reviewItems = Array.isArray(resultData.review) ? resultData.review : [];
+    const resultByNumber = new Map(reviewItems.map(item => [Number(item.number), item]));
     const list = questions.filter(q => sectionFilter === 'all' || q.section === sectionFilter);
 
     list.forEach((q) => {
-      const answer = resultByNumber.get(q.number);
+      const answer = resultByNumber.get(Number(q.number));
       const status = !answer || answer.selected === null ? 'unanswered' : (answer.is_correct ? 'correct' : 'incorrect');
       const button = document.createElement('button');
       button.type = 'button';
@@ -392,12 +397,13 @@
   function renderReview() {
     if (!resultData || !questions.length) return;
     const filter = el('reviewFilter').value;
-    const resultByNumber = new Map(resultData.review.map(item => [item.number, item]));
+    const reviewItems = Array.isArray(resultData.review) ? resultData.review : [];
+    const resultByNumber = new Map(reviewItems.map(item => [Number(item.number), item]));
     const list = el('reviewList');
     list.replaceChildren();
 
     questions.forEach((q) => {
-      const answer = resultByNumber.get(q.number);
+      const answer = resultByNumber.get(Number(q.number));
       if (!answer) return;
       const status = answer.selected === null ? 'unanswered' : (answer.is_correct ? 'correct' : 'incorrect');
       const questionMarked = isMarked(q.number);
@@ -535,8 +541,15 @@
       el('submitBtn').disabled = false;
       if (!silent) {
         showToast(error.message || 'Submission failed. Please try again.');
-        updateTimer();
-        timerInterval = setInterval(updateTimer, 1000);
+        if (bootCard && !bootCard.hidden) {
+          if (bootMsg) bootMsg.textContent = error.message || 'Could not load your answer sheet. Please try again.';
+          if (bootActions) bootActions.hidden = false;
+          return;
+        }
+        if (!testLayout.hidden && deadline > 0) {
+          updateTimer();
+          timerInterval = setInterval(updateTimer, 1000);
+        }
       }
     }
   }
@@ -553,6 +566,7 @@
     resultLayout.classList.remove('palette-open');
     el('reviewPaletteBackdrop').hidden = true;
     document.body.classList.remove('instructions-mode');
+    if (bootCard) bootCard.hidden = true;
     instructionsLayout.hidden = true;
     resultLayout.hidden = true;
     testLayout.hidden = false;
@@ -683,6 +697,12 @@
 
       const saved = readSavedState();
       const serverAttempt = paper.attempt || null;
+      const serverResetForReattempt = Boolean(
+        isLoggedIn && serverAttempt && !serverAttempt.submitted && !serverAttempt.started
+      );
+      if (serverResetForReattempt) {
+        try { localStorage.removeItem(storageKey); } catch (_) {}
+      }
 
       if (isLoggedIn && serverAttempt && serverAttempt.submitted && serverAttempt.result) {
         answers = serverAttempt.answers || {};
@@ -690,13 +710,14 @@
         started = true;
         resultData = serverAttempt.result;
         try { localStorage.removeItem(guestStorageKey); } catch (_) {}
-      } else if (saved) {
+      } else if (saved && !serverResetForReattempt) {
         answers = saved.answers || {};
         marked = saved.marked || [];
         currentIndex = Math.max(0, Math.min(questions.length - 1, Number(saved.currentIndex || 0)));
         deadline = Number(saved.deadline || 0);
         started = Boolean(saved.started || (serverAttempt && serverAttempt.started));
-        resultData = isLoggedIn ? (saved.result || null) : null;
+        const validSavedResult = saved.result && Array.isArray(saved.result.review) ? saved.result : null;
+        resultData = isLoggedIn ? validSavedResult : null;
       } else if (serverAttempt && serverAttempt.started) {
         started = true;
       } else if (isLoggedIn && userId > 0) {
@@ -719,7 +740,7 @@
 
       const urlParams = new URLSearchParams(window.location.search);
       const urlSection = urlParams.get('section');
-      if (urlSection && paper.sections.includes(urlSection)) {
+      if (urlSection && Array.isArray(paper.sections) && paper.sections.includes(urlSection)) {
         el('sectionFilter').value = urlSection;
         el('reviewSectionFilter').value = urlSection;
       }
@@ -741,12 +762,22 @@
       }
 
       // Fresh visit: show Instructions screen first; timer stays paused until Continue is clicked.
+      document.body.classList.remove('result-mode');
       document.body.classList.add('instructions-mode');
+      if (bootCard) bootCard.hidden = true;
       timerBox.hidden = true;
       instructionsLayout.hidden = false;
       testLayout.hidden = true;
       resultLayout.hidden = true;
     } catch (error) {
+      document.body.classList.remove('result-mode', 'instructions-mode');
+      instructionsLayout.hidden = true;
+      testLayout.hidden = true;
+      resultLayout.hidden = true;
+      if (timerBox) timerBox.hidden = true;
+      if (bootCard) bootCard.hidden = false;
+      if (bootMsg) bootMsg.textContent = error.message || 'Something went wrong while loading this paper.';
+      if (bootActions) bootActions.hidden = false;
       questionText.textContent = error.message || 'Something went wrong while loading the test.';
     }
   }

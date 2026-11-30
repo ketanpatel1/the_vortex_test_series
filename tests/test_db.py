@@ -1207,3 +1207,78 @@ def test_homepage_english_gujarati_language_toggle():
     assert "પ્રો ₹99" in home_html
     assert "આગળ વધો" in home_html
     assert "HERO_QUOTES_GU" in home_html
+
+
+def test_completed_paper_skips_instructions_page_on_reopen():
+    def _q_payload(num: int):
+        return {
+            "number": num,
+            "section": "English",
+            "text": f"Question {num}",
+            "options": [
+                {"id": 1, "text": "Opt A", "images": []},
+                {"id": 2, "text": "Opt B", "images": []},
+            ],
+            "correct_option": 1,
+        }
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "title": "Paper 1",
+                    "date": "28/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "is_pro": False,
+                    "sections": ["English"],
+                    "questions": [_q_payload(1)],
+                },
+                {
+                    "id": 2,
+                    "title": "Paper 2",
+                    "date": "28/09/2026",
+                    "time": "11:00 AM - 1:00 PM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "is_pro": False,
+                    "sections": ["English"],
+                    "questions": [_q_payload(1)],
+                },
+            ]
+        },
+    )
+    vortex_app._DATA_CACHE = None
+
+    db.create_user("Sheet Viewer", "sheet@example.com", "Password123", phone="9876500801")
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "sheet@example.com", "password": "Password123"},
+    )
+
+    # Fresh paper opens Instructions visible and Result hidden
+    fresh_html = client.get("/test/1").get_data(as_text=True)
+    assert '<body class="test-page">' in fresh_html
+    assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
+    assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
+
+    # Submit Paper 1 -> reopening /test/1 opens directly in Result/Answer Sheet mode (no Instructions flash)
+    sub_res = client.post("/api/submit/1", json={"answers": {"1": 1}, "marked": []})
+    assert sub_res.status_code == 200
+
+    completed_html = client.get("/test/1").get_data(as_text=True)
+    assert '<body class="test-page result-mode">' in completed_html
+    assert '<main class="instructions-layout" id="instructionsLayout" hidden>' in completed_html
+    assert '<main class="result-layout" id="resultLayout">' in completed_html
+    assert "Loading your question &amp; answer sheet" in completed_html
+
+    # Paper 2 started-only -> hides Instructions and shows boot loader for auto-submit
+    assert client.post("/api/attempt/start/2").status_code == 200
+    started_html = client.get("/test/2").get_data(as_text=True)
+    assert '<main class="instructions-layout" id="instructionsLayout" hidden>' in started_html
+    assert '<main class="instructions-layout" id="testBootCard">' in started_html
