@@ -10,6 +10,7 @@
   let usersCache = [];
   let reportsCache = [];
   let attemptsCache = [];
+  let updatesCache = [];
   let currentPaperId = null;
   let activeCategory = 'all';
   let editingQuestionNumber = null;
@@ -26,12 +27,14 @@
 
   const TAB_TO_QUERY = {
     questionsTab: 'questions',
+    updatesTab: 'updates',
     usersTab: 'users',
     reportsTab: 'reports',
     attemptsTab: 'attempts',
   };
   const QUERY_TO_TAB = {
     questions: 'questionsTab',
+    updates: 'updatesTab',
     users: 'usersTab',
     reports: 'reportsTab',
     attempts: 'attemptsTab',
@@ -161,6 +164,7 @@
     });
     syncAdminUrl();
     if (skipLoad) return;
+    if (tabId === 'updatesTab') loadUpdates();
     if (tabId === 'usersTab') loadUsers();
     if (tabId === 'reportsTab') loadReports();
     if (tabId === 'attemptsTab') loadAttempts();
@@ -169,6 +173,184 @@
   document.querySelectorAll('.admin-header-row .admin-tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => activateTab(tabBtn.dataset.tab));
   });
+
+  // -------------------------------------------------------------------------
+  // Homepage Updates
+  // -------------------------------------------------------------------------
+
+  function renderUpdates() {
+    const listBox = el('adminUpdatesList');
+    if (!listBox) return;
+    listBox.textContent = '';
+
+    if (!updatesCache.length) {
+      const empty = document.createElement('div');
+      empty.className = 'updates-empty';
+      const p = document.createElement('p');
+      p.textContent = 'No updates posted yet. Publish an update above whenever you add a paper.';
+      empty.appendChild(p);
+      listBox.appendChild(empty);
+      return;
+    }
+
+    updatesCache.forEach((u) => {
+      const card = document.createElement('div');
+      card.className = 'admin-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+
+      const meta = document.createElement('div');
+      meta.className = 'update-meta';
+
+      const badge = document.createElement('span');
+      badge.className = u.series ? `update-badge update-badge--${u.series}` : 'update-badge';
+      badge.textContent = u.series_label || 'General Update';
+      meta.appendChild(badge);
+
+      const dateSpan = document.createElement('span');
+      dateSpan.className = 'update-date';
+      dateSpan.textContent = u.date_display || formatDateTime(u.created_at);
+      meta.appendChild(dateSpan);
+
+      if (u.created_by) {
+        const bySpan = document.createElement('span');
+        bySpan.textContent = `by ${u.created_by}`;
+        meta.appendChild(bySpan);
+      }
+
+      if (typeof u.expires_in_hours === 'number' && u.expires_in_hours > 0) {
+        const ttlSpan = document.createElement('span');
+        ttlSpan.textContent = `· Auto-removes in ${u.expires_in_hours}h`;
+        meta.appendChild(ttlSpan);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      if (u.series_url) {
+        const openLink = document.createElement('a');
+        openLink.className = 'button ghost admin-btn-sm';
+        openLink.href = u.series_url;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener';
+        openLink.textContent = 'Open Series →';
+        actions.appendChild(openLink);
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'admin-btn-sm admin-update-del-btn';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Delete update "${u.title}"?`)) return;
+        try {
+          await apiJson(`/api/admin/updates/${u.id}`, { method: 'DELETE' });
+          updatesCache = updatesCache.filter(item => item.id !== u.id);
+          renderUpdates();
+          showToast('Update deleted.');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      actions.appendChild(delBtn);
+
+      head.appendChild(meta);
+      head.appendChild(actions);
+      card.appendChild(head);
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'update-title';
+      titleEl.style.marginTop = '8px';
+      titleEl.textContent = u.title || '';
+      card.appendChild(titleEl);
+
+      if (u.message) {
+        const msgEl = document.createElement('p');
+        msgEl.className = 'update-msg';
+        msgEl.textContent = u.message;
+        card.appendChild(msgEl);
+      }
+
+      listBox.appendChild(card);
+    });
+  }
+
+  async function loadUpdates() {
+    try {
+      const data = await apiJson('/api/admin/updates');
+      updatesCache = data.updates || [];
+      renderUpdates();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  const adminUpdateForm = el('adminUpdateForm');
+  if (adminUpdateForm) {
+    adminUpdateForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const titleEl = el('updTitleInput');
+      const seriesEl = el('updSeriesSelect');
+      const msgEl = el('updMessageInput');
+      const publishBtn = el('publishUpdateBtn');
+
+      const title = (titleEl?.value || '').trim();
+      const series = (seriesEl?.value || '').trim();
+      const message = (msgEl?.value || '').trim();
+
+      if (title.length < 2) {
+        showToast('Please enter an update title (min 2 characters).');
+        if (titleEl) titleEl.focus();
+        return;
+      }
+
+      if (publishBtn) publishBtn.disabled = true;
+      try {
+        const data = await apiJson('/api/admin/updates', {
+          method: 'POST',
+          body: JSON.stringify({ title, series, message }),
+        });
+        if (titleEl) titleEl.value = '';
+        if (msgEl) msgEl.value = '';
+        if (data.update) {
+          updatesCache = [data.update, ...updatesCache];
+          renderUpdates();
+        } else {
+          await loadUpdates();
+        }
+        showToast('Update published to homepage.');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (publishBtn) publishBtn.disabled = false;
+      }
+    });
+  }
+
+  const refreshUpdatesBtn = el('refreshUpdatesBtn');
+  if (refreshUpdatesBtn) {
+    refreshUpdatesBtn.addEventListener('click', () => loadUpdates());
+  }
+
+  const quickPostUpdateBtn = el('quickPostUpdateBtn');
+  if (quickPostUpdateBtn) {
+    quickPostUpdateBtn.addEventListener('click', () => {
+      const seriesSelect = el('updSeriesSelect');
+      if (seriesSelect) {
+        const currentPaper = currentPaperId
+          ? papersCache.find(item => item.id === Number(currentPaperId))
+          : null;
+        if (currentPaper && currentPaper.series) {
+          seriesSelect.value = currentPaper.series;
+        } else if (activeCategory && activeCategory !== 'all') {
+          seriesSelect.value = activeCategory;
+        }
+      }
+      activateTab('updatesTab');
+      if (el('updTitleInput')) el('updTitleInput').focus();
+    });
+  }
 
   // -------------------------------------------------------------------------
   // Papers & Questions

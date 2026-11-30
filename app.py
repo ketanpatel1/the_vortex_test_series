@@ -1039,6 +1039,25 @@ def reset_password_page(token: str):
 # Portal & Exam routes
 # ---------------------------------------------------------------------------
 
+_SERIES_UPDATE_LINKS = {
+    "cce": ("GSSSB CCE", "/cce-test-series"),
+    "gpsc": ("GPSC", "/gpsc-test-series"),
+    "civil": ("GSSSB Civil", "/civil-engineering-test"),
+    "gpsc_civil": ("GPSC Civil", "/gpsc-civil-engineering-test"),
+}
+
+
+def _enrich_update(upd: dict) -> dict:
+    series_key = (upd.get("series") or "").strip().lower()
+    label, url = _SERIES_UPDATE_LINKS.get(series_key, ("General Update", ""))
+    return {
+        **upd,
+        "series_label": label,
+        "series_url": url,
+        "date_display": _format_joined_date(upd.get("created_at", "")),
+    }
+
+
 @app.get("/")
 def home():
     data = load_data()
@@ -1050,6 +1069,7 @@ def home():
     civil_papers = _build_paper_summaries(civil_data)
     gpsc_civil_papers = _build_paper_summaries(gpsc_civil_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
+    updates = [_enrich_update(u) for u in db.list_updates(limit=10)]
     return render_template(
         "index.html",
         papers=papers,
@@ -1066,6 +1086,7 @@ def home():
         marks_correct=MARKS_PER_CORRECT,
         marks_wrong=MARKS_PER_WRONG,
         attempted_ids=attempted_ids,
+        updates=updates,
     )
 
 
@@ -1836,6 +1857,46 @@ def admin_list_attempts():
 def admin_delete_attempt(attempt_id: int):
     if not db.delete_attempt(attempt_id):
         return jsonify({"error": "Attempt not found"}), 404
+    return jsonify({"status": "deleted"})
+
+
+@app.get("/api/updates")
+def list_portal_updates_api():
+    """Return latest portal and paper updates shown on the homepage."""
+    return jsonify({"updates": [_enrich_update(u) for u in db.list_updates(limit=10)]})
+
+
+@app.get("/api/admin/updates")
+@admin_required
+def admin_list_updates():
+    return jsonify({"updates": [_enrich_update(u) for u in db.list_updates(limit=50)]})
+
+
+@app.post("/api/admin/updates")
+@admin_required
+def admin_create_update():
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title") or "").strip()
+    message = str(payload.get("message") or "").strip()
+    series = str(payload.get("series") or "").strip().lower()
+    if len(title) < 2:
+        return jsonify({"error": "Update title must be at least 2 characters."}), 400
+    if series and series not in _SERIES_UPDATE_LINKS:
+        return jsonify({"error": "Invalid test series selection."}), 400
+    upd = db.create_update(
+        title=title,
+        message=message,
+        series=series,
+        created_by=g.current_user["full_name"],
+    )
+    return jsonify({"update": _enrich_update(upd)}), 201
+
+
+@app.delete("/api/admin/updates/<int:update_id>")
+@admin_required
+def admin_delete_update(update_id: int):
+    if not db.delete_update(update_id):
+        return jsonify({"error": "Update not found"}), 404
     return jsonify({"status": "deleted"})
 
 

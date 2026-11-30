@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=6">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -422,6 +422,81 @@
         </article>
       </div>
     </section>
+
+    <section class="updates-section" id="portalUpdatesBox" aria-labelledby="updatesHeading">
+      <div class="updates-card">
+        <div class="updates-head">
+          <div class="updates-title-group">
+            <span class="updates-icon-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" width="20" height="20">
+                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <h2 id="updatesHeading">Latest Updates</h2>
+            <span class="updates-live-pill">
+              <span class="updates-live-dot" aria-hidden="true"></span>
+              <span id="updatesLiveCount">{{ updates|length ~ ' New' if updates else 'Live' }}</span>
+            </span>
+            {% if updates|length > 1 %}
+            <span class="updates-step-pill" id="updatesStepPill">1 / {{ updates|length }}</span>
+            {% endif %}
+          </div>
+          {% if current_user and current_user.role == 'admin' %}
+          <a class="button button-primary admin-btn-sm updates-post-btn" href="{{ url_for('admin_page', tab='updates') }}">+ Post Update</a>
+          {% endif %}
+        </div>
+
+        {% if updates %}
+        <ul class="updates-list updates-list--ticker" id="updatesTickerList">
+          {% for u in updates %}
+          <li class="update-item{% if loop.first %} is-active{% endif %}{% if u.series %} update-item--{{ u.series }}{% endif %}" data-expires-at="{{ u.expires_at or '' }}">
+            <div class="update-item-top">
+              <span class="update-badge{% if u.series %} update-badge--{{ u.series }}{% endif %}">{{ u.series_label }}</span>
+              <span class="update-date">{{ u.date_display }}</span>
+            </div>
+            <div class="update-item-body">
+              <strong class="update-title">{{ u.title }}</strong>
+              {% if u.message %}
+              <p class="update-msg">{{ u.message }}</p>
+              {% endif %}
+            </div>
+            {% if u.series_url %}
+            <a class="update-open-link" href="{{ u.series_url }}">Open Series <span aria-hidden="true">→</span></a>
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        <template id="updatesEmptyTemplate">
+          <div class="updates-empty">
+            <span class="updates-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" width="22" height="22">
+                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor" stroke-width="1.8"/>
+                <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </span>
+            <div class="updates-empty-copy">
+              <strong>All caught up!</strong>
+              <p>No updates posted right now. Announcements from admin will appear here.</p>
+            </div>
+          </div>
+        </template>
+        {% else %}
+        <div class="updates-empty">
+          <span class="updates-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" width="22" height="22">
+              <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor" stroke-width="1.8"/>
+              <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <div class="updates-empty-copy">
+            <strong>All caught up!</strong>
+            <p>No updates posted right now. Announcements from admin will appear here.</p>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
   </main>
 
   <script>
@@ -481,7 +556,8 @@
         "Treat every mock test like the final exam, so the final exam feels like just another mock test.",
         "Don't fear a low score in a test series; fear walking into the real exam without knowing your weak spots.",
         "A test series doesn't just measure your knowledge—it builds the speed, accuracy, and temperament to perform under pressure.",
-        "Studying builds the foundation, but consistent testing turns that preparation into a rank."
+        "Studying builds the foundation, but consistent testing turns that preparation into a rank.",
+        "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up."
       ];
       const quoteEl = document.getElementById('heroQuote');
       if (quoteEl && heroQuotes.length > 1) {
@@ -498,6 +574,99 @@
             quoteEl.classList.remove('is-entering');
           }, 360);
         }, 7000);
+      }
+
+      const updatesCard = document.querySelector('#portalUpdatesBox .updates-card');
+      const updatesList = document.getElementById('updatesTickerList');
+      if (updatesCard && updatesList) {
+        let updateItems = Array.from(updatesList.querySelectorAll('.update-item'));
+        const stepPill = document.getElementById('updatesStepPill');
+        const liveCountEl = document.getElementById('updatesLiveCount');
+        const emptyTpl = document.getElementById('updatesEmptyTemplate');
+        let activeIdx = 0;
+        let tickerPaused = false;
+        let tickerTimer = null;
+        let expiryTimer = null;
+        let isAnimating = false;
+
+        function renderEmptyState() {
+          if (tickerTimer) { clearInterval(tickerTimer); tickerTimer = null; }
+          if (expiryTimer) { clearInterval(expiryTimer); expiryTimer = null; }
+          if (stepPill) stepPill.hidden = true;
+          if (liveCountEl) liveCountEl.textContent = 'Live';
+          updatesList.remove();
+          if (emptyTpl && emptyTpl.content) {
+            updatesCard.appendChild(emptyTpl.content.cloneNode(true));
+          }
+        }
+
+        function pruneExpired() {
+          const nowMs = Date.now();
+          let activeRemoved = false;
+          const activeEl = updateItems[activeIdx];
+          updateItems = updateItems.filter((item) => {
+            const expMs = Date.parse(item.dataset.expiresAt || '');
+            if (Number.isFinite(expMs) && nowMs >= expMs) {
+              if (item === activeEl) activeRemoved = true;
+              item.remove();
+              return false;
+            }
+            return true;
+          });
+          if (!updateItems.length) {
+            renderEmptyState();
+            return false;
+          }
+          if (activeIdx >= updateItems.length || activeRemoved) {
+            activeIdx = 0;
+            updateItems.forEach((item, idx) => {
+              item.classList.remove('is-switching', 'is-entering');
+              item.classList.toggle('is-active', idx === 0);
+            });
+          }
+          if (liveCountEl) liveCountEl.textContent = `${updateItems.length} New`;
+          if (stepPill) {
+            stepPill.hidden = updateItems.length <= 1;
+            stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
+          }
+          if (updateItems.length <= 1 && tickerTimer) {
+            clearInterval(tickerTimer);
+            tickerTimer = null;
+          }
+          return true;
+        }
+
+        if (pruneExpired()) {
+          expiryTimer = setInterval(pruneExpired, 30000);
+          if (updateItems.length > 1) {
+            updatesCard.addEventListener('mouseenter', () => { tickerPaused = true; });
+            updatesCard.addEventListener('mouseleave', () => { tickerPaused = false; });
+            updatesCard.addEventListener('focusin', () => { tickerPaused = true; });
+            updatesCard.addEventListener('focusout', () => { tickerPaused = false; });
+
+            tickerTimer = setInterval(() => {
+              if (tickerPaused || isAnimating || updateItems.length <= 1) return;
+              if (!pruneExpired() || updateItems.length <= 1) return;
+              const currentItem = updateItems[activeIdx];
+              isAnimating = true;
+              currentItem.classList.add('is-switching');
+              setTimeout(() => {
+                currentItem.classList.remove('is-active', 'is-switching');
+                if (!pruneExpired()) {
+                  isAnimating = false;
+                  return;
+                }
+                activeIdx = (activeIdx + 1) % updateItems.length;
+                const nextItem = updateItems[activeIdx];
+                nextItem.classList.add('is-active', 'is-entering');
+                void nextItem.offsetWidth;
+                nextItem.classList.remove('is-entering');
+                if (stepPill) stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
+                isAnimating = false;
+              }, 360);
+            }, 5000);
+          }
+        }
       }
     })();
   </script>

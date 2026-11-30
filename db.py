@@ -25,6 +25,7 @@ DEFAULT_TIMEOUT_MS = 5000
 VALID_ROLES = ("user", "admin")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PRO_PLAN_DAYS = 99
+UPDATE_TTL_HOURS = 24
 
 _client: MongoClient | None = None
 _db_name_override: str | None = None
@@ -221,6 +222,9 @@ def _ensure_indexes(database: Database) -> None:
     verifications = database["email_verifications"]
     verifications.create_index([("token_hash", ASCENDING)], unique=True)
     verifications.create_index([("user_id", ASCENDING)])
+
+    updates = database["updates"]
+    updates.create_index([("id", ASCENDING)], unique=True)
 
 
 def init_db() -> None:
@@ -1269,3 +1273,94 @@ def verify_email_token(raw_token: str) -> dict[str, Any] | None:
         return_document=ReturnDocument.AFTER,
     )
     return _doc_to_user(updated)
+
+
+def _update_expiry_dt(doc: dict[str, Any]) -> datetime | None:
+    expires_dt = _parse_utc_iso(doc.get("expires_at"))
+    if expires_dt is None:
+        created_dt = _parse_utc_iso(doc.get("created_at"))
+        if created_dt is not None:
+            expires_dt = created_dt + timedelta(hours=UPDATE_TTL_HOURS)
+    return expires_dt
+
+
+def _doc_to_update(doc: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    current = now or datetime.now(timezone.utc)
+    expires_dt = _update_expiry_dt(doc)
+    remaining_hours = 0
+    if expires_dt is not None:
+        remaining_secs = (expires_dt - current).total_seconds()
+        if remaining_secs > 0:
+            remaining_hours = max(1, math.ceil(remaining_secs / 3600))
+    return {
+        "id": int(doc["id"]),
+        "title": doc["title"],
+        "message": doc.get("message", ""),
+        "series": doc.get("series", ""),
+        "created_by": doc.get("created_by", "Admin"),
+        "created_at": doc["created_at"],
+        "expires_at": expires_dt.isoformat() if expires_dt is not None else None,
+        "expires_in_hours": remaining_hours,
+    }
+
+
+def create_update(
+    title: str,
+    message: str = "",
+    series: str = "",
+    created_by: str = "Admin",
+) -> dict[str, Any]:
+    """Create a portal/paper update announcement in MongoDB (auto-expires after 24 hours)."""
+    clean_title = title.strip()
+    if len(clean_title) < 2:
+        raise ValidationError("Update title must be at least 2 characters")
+    clean_msg = message.strip()[:500]
+    clean_series = series.strip().lower()
+    clean_author = created_by.strip() or "Admin"
+
+    database = get_db()
+    update_id = _next_seq(database, "updates")
+    now_dt = datetime.now(timezone.utc)
+    expires_dt = now_dt + timedelta(hours=UPDATE_TTL_HOURS)
+    doc = {
+        "id": update_id,
+        "title": clean_title[:140],
+        "message": clean_msg,
+        "series": clean_series,
+        "created_by": clean_author,
+        "created_at": now_dt.isoformat(),
+        "expires_at": expires_dt.isoformat(),
+    }
+    database["updates"].insert_one(doc)
+    return _doc_to_update(doc, now=now_dt)  # type: ignore[return-value]
+
+
+def list_updates(limit: int = 20) -> list[dict[str, Any]]:
+    """Purge expired (>24h) updates and return active updates ordered newest first."""
+    database = get_db()
+    current = datetime.now(timezone.utc)
+    docs = list(database["updates"].find({}))
+    expired_ids: list[int] = []
+    active: list[dict[str, Any]] = []
+    for d in docs:
+        exp_dt = _update_expiry_dt(d)
+        if exp_dt is not None and current >= exp_dt:
+            if "id" in d:
+                expired_ids.append(int(d["id"]))
+            continue
+        upd = _doc_to_update(d, now=current)
+        if upd is not None:
+            active.append(upd)
+    if expired_ids:
+        database["updates"].delete_many({"id": {"$in": expired_ids}})
+    active.sort(key=lambda u: u["id"], reverse=True)
+    return active[: max(1, int(limit))]
+
+
+def delete_update(update_id: int) -> bool:
+    """Delete a portal/paper update by its integer ID."""
+    database = get_db()
+    res = database["updates"].delete_one({"id": int(update_id)})
+    return res.deleted_count > 0

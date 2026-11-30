@@ -974,3 +974,137 @@ def test_pro_plan_99_days_expiry_and_renewal(monkeypatch):
     assert renewed_user["pro_expired"] is False
     assert renewed_user["pro_days_remaining"] == 99
     assert client.get("/api/paper/40").status_code == 200
+
+
+def test_homepage_updates_box_and_admin_crud():
+    anon = vortex_app.app.test_client()
+    home_empty = anon.get("/").get_data(as_text=True)
+    assert 'id="portalUpdatesBox"' in home_empty
+    assert "Latest Updates" in home_empty
+    assert "New Papers" not in home_empty
+    assert "updates-empty" in home_empty
+    assert anon.get("/api/updates").get_json()["updates"] == []
+
+    # Anonymous access to admin updates API is rejected (401)
+    assert anon.get("/api/admin/updates").status_code == 401
+    assert anon.post("/api/admin/updates", json={"title": "Test", "series": "cce"}).status_code == 401
+    assert anon.delete("/api/admin/updates/1").status_code == 401
+
+    # Non-admin user is rejected (403)
+    db.create_user("Normal Student", "upduser@example.com", "Password123", phone="9876500555")
+    user_client = vortex_app.app.test_client()
+    ucsf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post(
+        "/login",
+        data={"csrf_token": ucsf, "identifier": "upduser@example.com", "password": "Password123"},
+    )
+    assert user_client.get("/api/admin/updates").status_code == 403
+    assert user_client.post("/api/admin/updates", json={"title": "Blocked", "series": "cce"}).status_code == 403
+    assert user_client.delete("/api/admin/updates/1").status_code == 403
+
+    # Admin login
+    db.create_user("Updates Admin", "updadmin@example.com", "Password123", phone="9876500666", role="admin")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "updadmin@example.com", "password": "Password123"},
+    )
+
+    admin_html = admin_client.get("/admin").get_data(as_text=True)
+    assert 'id="updatesTab"' in admin_html
+    assert 'id="adminUpdateForm"' in admin_html
+    assert 'id="quickPostUpdateBtn"' in admin_html
+
+    # Validation checks
+    bad_title = admin_client.post("/api/admin/updates", json={"title": "A", "series": "cce"})
+    assert bad_title.status_code == 400
+    bad_series = admin_client.post("/api/admin/updates", json={"title": "Valid Title", "series": "unknown"})
+    assert bad_series.status_code == 400
+
+    # Create series-specific update and general update
+    r1 = admin_client.post(
+        "/api/admin/updates",
+        json={"title": "CCE Paper 41 Added", "message": "Fresh full-length mock live now.", "series": "cce"},
+    )
+    assert r1.status_code == 201
+    u1 = r1.get_json()["update"]
+    assert u1["series"] == "cce"
+    assert u1["series_label"] == "GSSSB CCE"
+    assert u1["series_url"] == "/cce-test-series"
+    assert u1["expires_at"] is not None
+    assert u1["expires_in_hours"] == 24
+
+    r2 = admin_client.post(
+        "/api/admin/updates",
+        json={"title": "Weekly Schedule Notice", "message": "All series active.", "series": ""},
+    )
+    assert r2.status_code == 201
+    u2 = r2.get_json()["update"]
+    assert u2["series_label"] == "General Update"
+    assert u2["series_url"] == ""
+
+    # Public API & homepage render newest-first inside #portalUpdatesBox with ticker markup
+    pub_updates = anon.get("/api/updates").get_json()["updates"]
+    assert [u["id"] for u in pub_updates[:2]] == [u2["id"], u1["id"]]
+
+    home_html = anon.get("/").get_data(as_text=True)
+    assert 'id="updatesTickerList"' in home_html
+    assert 'id="updatesStepPill"' in home_html
+    assert "1 / 2" in home_html
+    assert "data-expires-at=" in home_html
+    assert "CCE Paper 41 Added" in home_html
+    assert "Weekly Schedule Notice" in home_html
+    assert "/cce-test-series" in home_html
+    assert "Open Series" in home_html
+
+    admin_list = admin_client.get("/api/admin/updates").get_json()["updates"]
+    assert len(admin_list) >= 2
+
+    # Missing delete returns 404; valid deletes remove updates from homepage
+    assert admin_client.delete("/api/admin/updates/999999").status_code == 404
+    assert admin_client.delete(f"/api/admin/updates/{u1['id']}").status_code == 200
+    assert admin_client.delete(f"/api/admin/updates/{u2['id']}").status_code == 200
+    assert anon.get("/api/updates").get_json()["updates"] == []
+    home_cleared = anon.get("/").get_data(as_text=True)
+    assert "CCE Paper 41 Added" not in home_cleared
+    assert "updates-empty" in home_cleared
+
+
+def test_updates_auto_expire_after_24_hours():
+    from datetime import datetime, timedelta, timezone
+
+    fresh = db.create_update("Fresh Update", "Valid for 24h", "cce")
+    old = db.create_update("Expired Update", "Older than 24h", "gpsc")
+    legacy = db.create_update("Legacy Old Update", "Missing expires_at", "civil")
+
+    now = datetime.now(timezone.utc)
+    # Expire `old` via expires_at, and `legacy` via created_at > 24h ago with missing expires_at
+    db.get_db()["updates"].update_one(
+        {"id": old["id"]},
+        {"$set": {"expires_at": (now - timedelta(minutes=2)).isoformat()}},
+    )
+    db.get_db()["updates"].update_one(
+        {"id": legacy["id"]},
+        {"$set": {"created_at": (now - timedelta(hours=25)).isoformat()}, "$unset": {"expires_at": ""}},
+    )
+
+    client = vortex_app.app.test_client()
+    pub_updates = client.get("/api/updates").get_json()["updates"]
+    assert [u["id"] for u in pub_updates] == [fresh["id"]]
+
+    # Expired updates are permanently purged from MongoDB collection
+    assert db.get_db()["updates"].find_one({"id": old["id"]}) is None
+    assert db.get_db()["updates"].find_one({"id": legacy["id"]}) is None
+    assert db.get_db()["updates"].find_one({"id": fresh["id"]}) is not None
+
+    # Homepage only shows active update (no multi-item counter pill when 1 item remains)
+    home_html = client.get("/").get_data(as_text=True)
+    assert "Fresh Update" in home_html
+    assert "Expired Update" not in home_html
+    assert "Legacy Old Update" not in home_html
+    assert 'id="updatesStepPill"' not in home_html
+
+    # Clean up remaining active update -> homepage returns empty state
+    db.delete_update(fresh["id"])
+    assert client.get("/api/updates").get_json()["updates"] == []

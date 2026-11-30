@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=6">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -27,6 +27,7 @@
       </div>
       <div class="admin-tabs" role="tablist">
         <button type="button" class="admin-tab is-active" data-tab="questionsTab">Papers &amp; Questions</button>
+        <button type="button" class="admin-tab" data-tab="updatesTab">Homepage Updates</button>
         <button type="button" class="admin-tab" data-tab="usersTab">Users &amp; Roles</button>
         <button type="button" class="admin-tab" data-tab="reportsTab">Reports</button>
         <button type="button" class="admin-tab" data-tab="attemptsTab">Exam Attempts</button>
@@ -42,11 +43,14 @@
             <h2>All Papers</h2>
             <p class="admin-subtext">Click any paper to view/edit its questions, or toggle Pro ₹99 access.</p>
           </div>
-          <div class="admin-tabs" id="adminCategoryTabs">
-            <button type="button" class="admin-tab is-active" data-series="all">All</button>
-            {% for cat in categories %}
-            <button type="button" class="admin-tab" data-series="{{ cat }}">{{ cat|replace('_', ' ')|upper }}</button>
-            {% endfor %}
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline admin-btn-sm" id="quickPostUpdateBtn">+ Post Paper Update</button>
+            <div class="admin-tabs" id="adminCategoryTabs">
+              <button type="button" class="admin-tab is-active" data-series="all">All</button>
+              {% for cat in categories %}
+              <button type="button" class="admin-tab" data-series="{{ cat }}">{{ cat|replace('_', ' ')|upper }}</button>
+              {% endfor %}
+            </div>
           </div>
         </div>
 
@@ -122,7 +126,46 @@
       </div>
     </section>
 
-    <!-- Tab 2: Users & Roles -->
+    <!-- Tab 2: Homepage Updates -->
+    <section id="updatesTab" class="admin-panel" hidden>
+      <div class="admin-card">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Homepage Updates Box</h2>
+            <p class="admin-subtext">Post paper announcements or updates for students. Updates rotate on the homepage and automatically remove after 24 hours.</p>
+          </div>
+          <button type="button" class="button button-outline" id="refreshUpdatesBtn">Refresh</button>
+        </div>
+
+        <form id="adminUpdateForm" class="admin-update-form">
+          <div class="admin-options-grid">
+            <div>
+              <label class="report-field-label" for="updTitleInput">Update Title</label>
+              <input id="updTitleInput" class="auth-input" type="text" placeholder="e.g., New Paper Added: GSSSB CCE Paper 41" maxlength="140" required>
+            </div>
+            <div>
+              <label class="report-field-label" for="updSeriesSelect">Test Series</label>
+              <select id="updSeriesSelect" class="section-filter">
+                <option value="">General Update</option>
+                <option value="cce">GSSSB CCE Test Series</option>
+                <option value="gpsc">GPSC Test Series</option>
+                <option value="civil">GSSSB Civil Engineering</option>
+                <option value="gpsc_civil">GPSC Civil Engineering</option>
+              </select>
+            </div>
+          </div>
+          <label class="report-field-label" for="updMessageInput">Details / Note (optional)</label>
+          <textarea id="updMessageInput" class="report-textarea" rows="2" maxlength="500" placeholder="Add short details (question count, Free/Pro info, shift notes)…"></textarea>
+          <div class="report-modal-actions" style="justify-content:flex-start;margin-top:10px;">
+            <button type="submit" class="button button-primary" id="publishUpdateBtn">Publish Update →</button>
+          </div>
+        </form>
+
+        <div id="adminUpdatesList" class="admin-list" style="margin-top:18px;"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Users & Roles -->
     <section id="usersTab" class="admin-panel" hidden>
       <div class="admin-card">
         <div class="admin-toolbar">
