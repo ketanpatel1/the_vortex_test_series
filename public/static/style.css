@@ -31,7 +31,7 @@ body.home-page{min-height:100vh;display:flex;flex-direction:column;overflow-x:cl
 .folder-main-row{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px}
 .folder-copy{min-width:0}
 .folder-badge{display:inline-block;padding:6px 16px;border-radius:999px;background:linear-gradient(135deg,#def8e6 0%,#c5f1d3 100%);color:#115e37;font-size:12px;font-weight:800;letter-spacing:.04em}
-.folder-title{margin:14px 0 0;font:900 clamp(18px,1.4vw,24px)/1.12 system-ui,-apple-system,'Segoe UI',Arial,sans-serif;letter-spacing:-.02em;color:#0b162c;overflow-wrap:break-word}
+.folder-title{margin:14px 0 0;font:900 clamp(18px,1.4vw,24px)/1.12 system-ui,-apple-system,'Segoe UI',Arial,sans-serif;letter-spacing:-.02em;color:#0b162c;overflow-wrap:break-word;white-space:pre-line}
 .folder-art{width:clamp(96px,7.8vw,132px);flex:none;margin-right:-4px}
 .folder-art svg{display:block;width:100%;height:auto}
 .folder-progress-block{position:relative;z-index:1;margin-top:auto;padding-top:18px}
@@ -390,6 +390,14 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 .role-user{background:#dbeafe;color:#1e40af}
 .header-pill-btn{display:inline-flex;align-items:center;padding:7px 13px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:12px;font-weight:700;transition:background .15s}
 .header-pill-btn:hover{background:rgba(255,255,255,.26)}
+.header-lang-toggle{display:inline-flex;align-items:center;padding:3px;border-radius:999px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.24);gap:2px}
+.header-lang-btn{border:0;background:transparent;color:#dbeafe;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.15;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s;white-space:nowrap}
+.header-lang-btn:hover{color:#fff}
+.header-lang-btn.is-active{background:#fff;color:var(--navy);box-shadow:0 2px 8px rgba(15,23,42,.22)}
+@media(max-width:540px){
+  .header-lang-toggle{padding:2px}
+  .header-lang-btn{padding:4px 8px;font-size:11px}
+}
 .header-admin-btn{background:#22c55e;color:#052e16}
 .header-admin-btn:hover{background:#4ade80}
 .header-pay-btn{background:#fbbf24;color:#0f172a;text-decoration:none}

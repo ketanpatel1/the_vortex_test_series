@@ -27,15 +27,15 @@
     <div class="user-menu-divider"></div>
 
     <a class="user-menu-item" href="{{ url_for('profile_page') }}" role="menuitem">
-      <span>My Profile</span>
+      <span data-i18n="menu_profile">My Profile</span>
     </a>
     {% if current_user.role == 'admin' %}
     <a class="user-menu-item user-menu-item-admin" href="{{ url_for('admin_page') }}" role="menuitem">
-      <span>Admin Panel</span>
+      <span data-i18n="menu_admin">Admin Panel</span>
     </a>
     {% endif %}
     <a class="user-menu-item user-menu-item-danger" href="{{ url_for('logout') }}" role="menuitem">
-      <span>Logout</span>
+      <span data-i18n="menu_logout">Logout</span>
     </a>
   </div>
 </div>
@@ -73,6 +73,6 @@
   <span class="user-avatar" aria-hidden="true">
     <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2.25c-4.14 0-7.5 2.46-7.5 5.5 0 .69.56 1.25 1.25 1.25h12.5c.69 0 1.25-.56 1.25-1.25 0-3.04-3.36-5.5-7.5-5.5Z"/></svg>
   </span>
-  <strong>Login</strong>
+  <strong data-i18n="menu_login">Login</strong>
 </a>
 {% endif %}

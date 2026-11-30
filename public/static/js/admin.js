@@ -11,6 +11,8 @@
   let reportsCache = [];
   let attemptsCache = [];
   let updatesCache = [];
+  let quotesCache = [];
+  let editingQuoteId = null;
   let currentPaperId = null;
   let activeCategory = 'all';
   let editingQuestionNumber = null;
@@ -164,7 +166,10 @@
     });
     syncAdminUrl();
     if (skipLoad) return;
-    if (tabId === 'updatesTab') loadUpdates();
+    if (tabId === 'updatesTab') {
+      loadUpdates();
+      loadQuotes();
+    }
     if (tabId === 'usersTab') loadUsers();
     if (tabId === 'reportsTab') loadReports();
     if (tabId === 'attemptsTab') loadAttempts();
@@ -349,6 +354,173 @@
       }
       activateTab('updatesTab');
       if (el('updTitleInput')) el('updTitleInput').focus();
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Homepage Quotes
+  // -------------------------------------------------------------------------
+
+  function openQuoteModal(quote = null) {
+    editingQuoteId = quote ? quote.id : null;
+    if (el('quoteModalTitle')) el('quoteModalTitle').textContent = quote ? 'Edit Quote' : 'Add Quote';
+    if (el('quoteSaveBtn')) el('quoteSaveBtn').textContent = quote ? 'Save Changes' : 'Add Quote';
+    if (el('quoteTextInput')) el('quoteTextInput').value = quote ? (quote.text || '') : '';
+    if (el('quoteModal')) el('quoteModal').hidden = false;
+    if (el('quoteTextInput')) el('quoteTextInput').focus();
+  }
+
+  function closeQuoteModal() {
+    if (el('quoteModal')) el('quoteModal').hidden = true;
+    editingQuoteId = null;
+  }
+
+  function renderQuotes() {
+    const listBox = el('adminQuotesList');
+    if (!listBox) return;
+    listBox.textContent = '';
+
+    if (!quotesCache.length) {
+      const empty = document.createElement('div');
+      empty.className = 'updates-empty';
+      const p = document.createElement('p');
+      p.textContent = 'No homepage quotes saved. Click "+ Add Quote" to add one.';
+      empty.appendChild(p);
+      listBox.appendChild(empty);
+      return;
+    }
+
+    quotesCache.forEach((q, idx) => {
+      const card = document.createElement('div');
+      card.className = 'admin-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+
+      const body = document.createElement('div');
+      body.style.flex = '1';
+      body.style.minWidth = '220px';
+
+      const meta = document.createElement('div');
+      meta.className = 'update-meta';
+      meta.style.marginBottom = '6px';
+
+      const badge = document.createElement('span');
+      badge.className = 'update-badge';
+      badge.textContent = `Quote ${idx + 1}`;
+      meta.appendChild(badge);
+      body.appendChild(meta);
+
+      const textEl = document.createElement('div');
+      textEl.className = 'update-title';
+      textEl.style.fontWeight = '600';
+      textEl.textContent = `"${q.text || ''}"`;
+      body.appendChild(textEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'button button-outline admin-btn-sm';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => openQuoteModal(q));
+      actions.appendChild(editBtn);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'admin-btn-sm admin-update-del-btn';
+      removeBtn.textContent = 'Remove';
+      removeBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Remove Quote ${idx + 1} from the homepage?`)) return;
+        try {
+          await apiJson(`/api/admin/quotes/${q.id}`, { method: 'DELETE' });
+          quotesCache = quotesCache.filter(item => item.id !== q.id);
+          renderQuotes();
+          showToast('Quote removed.');
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      actions.appendChild(removeBtn);
+
+      head.appendChild(body);
+      head.appendChild(actions);
+      card.appendChild(head);
+      listBox.appendChild(card);
+    });
+  }
+
+  async function loadQuotes() {
+    try {
+      const data = await apiJson('/api/admin/quotes');
+      quotesCache = data.quotes || [];
+      renderQuotes();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  const addQuoteBtn = el('addQuoteBtn');
+  if (addQuoteBtn) {
+    addQuoteBtn.addEventListener('click', () => openQuoteModal(null));
+  }
+
+  const refreshQuotesBtn = el('refreshQuotesBtn');
+  if (refreshQuotesBtn) {
+    refreshQuotesBtn.addEventListener('click', () => loadQuotes());
+  }
+
+  ['quoteModalClose', 'quoteModalBackdrop', 'quoteModalCancel'].forEach((id) => {
+    const node = el(id);
+    if (node) node.addEventListener('click', closeQuoteModal);
+  });
+
+  const quoteForm = el('quoteForm');
+  if (quoteForm) {
+    quoteForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inputEl = el('quoteTextInput');
+      const saveBtn = el('quoteSaveBtn');
+      const text = (inputEl?.value || '').trim();
+      if (text.length < 3) {
+        showToast('Quote must be at least 3 characters.');
+        if (inputEl) inputEl.focus();
+        return;
+      }
+
+      if (saveBtn) saveBtn.disabled = true;
+      try {
+        if (editingQuoteId) {
+          const data = await apiJson(`/api/admin/quotes/${editingQuoteId}`, {
+            method: 'PUT',
+            body: JSON.stringify({ text }),
+          });
+          if (data.quote) {
+            quotesCache = quotesCache.map(item => (item.id === editingQuoteId ? data.quote : item));
+          } else {
+            await loadQuotes();
+          }
+          showToast('Quote updated.');
+        } else {
+          const data = await apiJson('/api/admin/quotes', {
+            method: 'POST',
+            body: JSON.stringify({ text }),
+          });
+          if (data.quote) {
+            quotesCache = [...quotesCache, data.quote];
+          } else {
+            await loadQuotes();
+          }
+          showToast('Quote added to homepage.');
+        }
+        renderQuotes();
+        closeQuoteModal();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
     });
   }
 

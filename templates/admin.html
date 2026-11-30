@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=6">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -162,6 +162,20 @@
         </form>
 
         <div id="adminUpdatesList" class="admin-list" style="margin-top:18px;"></div>
+      </div>
+
+      <div class="admin-card" style="margin-top:20px;">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Homepage Quotes</h2>
+            <p class="admin-subtext">Add, edit, or remove motivational quotes rotating on the homepage hero banner.</p>
+          </div>
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline" id="refreshQuotesBtn">Refresh</button>
+            <button type="button" class="button button-primary" id="addQuoteBtn">+ Add Quote</button>
+          </div>
+        </div>
+        <div id="adminQuotesList" class="admin-list" style="margin-top:12px;"></div>
       </div>
     </section>
 
@@ -363,6 +377,25 @@
         <div class="report-modal-actions">
           <button type="button" class="button button-soft" id="userModalCancel">Cancel</button>
           <button type="submit" class="button button-primary">Save User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Quote Add / Edit Modal -->
+  <div class="report-modal" id="quoteModal" hidden role="dialog" aria-modal="true">
+    <div class="report-modal-backdrop" id="quoteModalBackdrop"></div>
+    <div class="report-modal-card">
+      <div class="report-modal-head">
+        <h3 id="quoteModalTitle">Add Quote</h3>
+        <button type="button" class="report-close-btn" id="quoteModalClose">×</button>
+      </div>
+      <form id="quoteForm" class="admin-modal-form">
+        <label class="report-field-label" for="quoteTextInput">Quote Text</label>
+        <textarea id="quoteTextInput" class="report-textarea" rows="3" maxlength="320" placeholder="Enter motivational quote..." required></textarea>
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="quoteModalCancel">Cancel</button>
+          <button type="submit" class="button button-primary" id="quoteSaveBtn">Save Quote</button>
         </div>
       </form>
     </div>

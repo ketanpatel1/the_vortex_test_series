@@ -1070,6 +1070,7 @@ def home():
     gpsc_civil_papers = _build_paper_summaries(gpsc_civil_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     updates = [_enrich_update(u) for u in db.list_updates(limit=10)]
+    hero_quotes = [q["text"] for q in db.list_quotes()]
     return render_template(
         "index.html",
         papers=papers,
@@ -1087,6 +1088,7 @@ def home():
         marks_wrong=MARKS_PER_WRONG,
         attempted_ids=attempted_ids,
         updates=updates,
+        hero_quotes=hero_quotes,
     )
 
 
@@ -1897,6 +1899,52 @@ def admin_create_update():
 def admin_delete_update(update_id: int):
     if not db.delete_update(update_id):
         return jsonify({"error": "Update not found"}), 404
+    return jsonify({"status": "deleted"})
+
+
+@app.get("/api/quotes")
+def list_homepage_quotes_api():
+    """Return active motivational quotes displayed on the homepage."""
+    return jsonify({"quotes": db.list_quotes()})
+
+
+@app.get("/api/admin/quotes")
+@admin_required
+def admin_list_quotes():
+    return jsonify({"quotes": db.list_quotes()})
+
+
+@app.post("/api/admin/quotes")
+@admin_required
+def admin_create_quote():
+    payload = request.get_json(silent=True) or {}
+    text = str(payload.get("text") or "")
+    try:
+        quote = db.create_quote(text=text, created_by=g.current_user["full_name"])
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"quote": quote}), 201
+
+
+@app.put("/api/admin/quotes/<int:quote_id>")
+@admin_required
+def admin_update_quote(quote_id: int):
+    payload = request.get_json(silent=True) or {}
+    text = str(payload.get("text") or "")
+    try:
+        updated = db.update_quote(quote_id=quote_id, text=text)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if updated is None:
+        return jsonify({"error": "Quote not found"}), 404
+    return jsonify({"quote": updated})
+
+
+@app.delete("/api/admin/quotes/<int:quote_id>")
+@admin_required
+def admin_delete_quote(quote_id: int):
+    if not db.delete_quote(quote_id):
+        return jsonify({"error": "Quote not found"}), 404
     return jsonify({"status": "deleted"})
 
 

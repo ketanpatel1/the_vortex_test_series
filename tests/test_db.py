@@ -1108,3 +1108,102 @@ def test_updates_auto_expire_after_24_hours():
     # Clean up remaining active update -> homepage returns empty state
     db.delete_update(fresh["id"])
     assert client.get("/api/updates").get_json()["updates"] == []
+
+
+def test_homepage_quotes_crud_and_admin_permissions():
+    anon = vortex_app.app.test_client()
+    pub_quotes = anon.get("/api/quotes").get_json()["quotes"]
+    assert len(pub_quotes) == len(db.DEFAULT_HERO_QUOTES)
+    assert "storm is" in pub_quotes[-1]["text"]
+
+    # Unauthorized requests blocked (401 anonymous, 403 non-admin)
+    assert anon.get("/api/admin/quotes").status_code == 401
+    assert anon.post("/api/admin/quotes", json={"text": "Nope"}).status_code == 401
+    assert anon.put("/api/admin/quotes/1", json={"text": "Nope"}).status_code == 401
+    assert anon.delete("/api/admin/quotes/1").status_code == 401
+
+    db.create_user("Quote User", "quser@example.com", "Password123", phone="9876500701")
+    user_client = vortex_app.app.test_client()
+    ucsf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post(
+        "/login",
+        data={"csrf_token": ucsf, "identifier": "quser@example.com", "password": "Password123"},
+    )
+    assert user_client.get("/api/admin/quotes").status_code == 403
+    assert user_client.post("/api/admin/quotes", json={"text": "Blocked quote"}).status_code == 403
+    assert user_client.put("/api/admin/quotes/1", json={"text": "Blocked edit"}).status_code == 403
+    assert user_client.delete("/api/admin/quotes/1").status_code == 403
+
+    # Admin manages quotes from Admin panel
+    db.create_user("Quote Admin", "qadmin@example.com", "Password123", phone="9876500702", role="admin")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "qadmin@example.com", "password": "Password123"},
+    )
+
+    admin_html = admin_client.get("/admin").get_data(as_text=True)
+    assert 'id="adminQuotesList"' in admin_html
+    assert 'id="addQuoteBtn"' in admin_html
+    assert 'id="quoteModal"' in admin_html
+
+    # Validation & missing resource handling
+    assert admin_client.post("/api/admin/quotes", json={"text": "Hi"}).status_code == 400
+    assert admin_client.put("/api/admin/quotes/999999", json={"text": "Missing quote"}).status_code == 404
+    assert admin_client.delete("/api/admin/quotes/999999").status_code == 404
+
+    # Add new quote (outer quotes stripped cleanly)
+    add_res = admin_client.post("/api/admin/quotes", json={"text": ' "Consistency beats intensity every time." '})
+    assert add_res.status_code == 201
+    added = add_res.get_json()["quote"]
+    assert added["text"] == "Consistency beats intensity every time."
+
+    # Edit first quote
+    first_id = pub_quotes[0]["id"]
+    edit_res = admin_client.put(f"/api/admin/quotes/{first_id}", json={"text": "Updated Champion Quote."})
+    assert edit_res.status_code == 200
+    assert edit_res.get_json()["quote"]["text"] == "Updated Champion Quote."
+
+    # Remove second quote
+    second_id = pub_quotes[1]["id"]
+    second_text = pub_quotes[1]["text"]
+    assert admin_client.delete(f"/api/admin/quotes/{second_id}").status_code == 200
+
+    # Homepage reflects edited, added, and removed quotes dynamically
+    import json as _json
+    import re as _re
+
+    home_html = anon.get("/").get_data(as_text=True)
+    match = _re.search(r"const heroQuotes = (\[.*?\]);", home_html)
+    assert match is not None
+    rendered_quotes = _json.loads(match.group(1))
+    assert "Updated Champion Quote." in rendered_quotes
+    assert "Consistency beats intensity every time." in rendered_quotes
+    assert second_text not in rendered_quotes
+
+    # Deleting all quotes keeps list empty instead of re-seeding defaults
+    for q in admin_client.get("/api/admin/quotes").get_json()["quotes"]:
+        assert admin_client.delete(f"/api/admin/quotes/{q['id']}").status_code == 200
+    assert anon.get("/api/quotes").get_json()["quotes"] == []
+
+
+def test_homepage_english_gujarati_language_toggle():
+    anon = vortex_app.app.test_client()
+    home_html = anon.get("/").get_data(as_text=True)
+
+    # Language switcher sits directly to the left of the Pro ₹99 button
+    assert 'id="homeLangToggle"' in home_html
+    assert 'id="homeProBtn"' in home_html
+    assert home_html.index('id="homeLangToggle"') < home_html.index('id="homeProBtn"')
+    assert 'data-lang="en"' in home_html
+    assert 'data-lang="gu"' in home_html
+    assert "English" in home_html
+    assert "ગુજરાતી" in home_html
+
+    # Gujarati dictionary and hero quote translations are embedded for instant switching
+    assert "ઉપલબ્ધ ટેસ્ટ સિરીઝ" in home_html
+    assert "તાજા અપડેટ્સ" in home_html
+    assert "પ્રો ₹99" in home_html
+    assert "આગળ વધો" in home_html
+    assert "HERO_QUOTES_GU" in home_html

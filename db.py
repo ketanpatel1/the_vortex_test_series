@@ -26,6 +26,14 @@ VALID_ROLES = ("user", "admin")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PRO_PLAN_DAYS = 99
 UPDATE_TTL_HOURS = 24
+DEFAULT_HERO_QUOTES: tuple[str, ...] = (
+    "Every mistake you make in a test series is one less mistake you will make on exam day.",
+    "Treat every mock test like the final exam, so the final exam feels like just another mock test.",
+    "Don't fear a low score in a test series; fear walking into the real exam without knowing your weak spots.",
+    "A test series doesn't just measure your knowledge—it builds the speed, accuracy, and temperament to perform under pressure.",
+    "Studying builds the foundation, but consistent testing turns that preparation into a rank.",
+    "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up.",
+)
 
 _client: MongoClient | None = None
 _db_name_override: str | None = None
@@ -225,6 +233,9 @@ def _ensure_indexes(database: Database) -> None:
 
     updates = database["updates"]
     updates.create_index([("id", ASCENDING)], unique=True)
+
+    quotes = database["quotes"]
+    quotes.create_index([("id", ASCENDING)], unique=True)
 
 
 def init_db() -> None:
@@ -1363,4 +1374,103 @@ def delete_update(update_id: int) -> bool:
     """Delete a portal/paper update by its integer ID."""
     database = get_db()
     res = database["updates"].delete_one({"id": int(update_id)})
+    return res.deleted_count > 0
+
+
+def _normalize_quote_text(raw_text: str) -> str:
+    clean = (raw_text or "").strip()
+    if len(clean) >= 2 and (
+        (clean.startswith('"') and clean.endswith('"'))
+        or (clean.startswith("\u201c") and clean.endswith("\u201d"))
+    ):
+        clean = clean[1:-1].strip()
+    if len(clean) < 3:
+        raise ValidationError("Quote must be at least 3 characters")
+    return clean[:320]
+
+
+def _doc_to_quote(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    return {
+        "id": int(doc["id"]),
+        "text": doc["text"],
+        "created_by": doc.get("created_by", "Admin"),
+        "created_at": doc["created_at"],
+        "updated_at": doc.get("updated_at") or doc["created_at"],
+    }
+
+
+def _ensure_default_quotes(database: Database) -> None:
+    """Seed the initial hero quotes once when the quotes collection has never been populated."""
+    marker = database["counters"].find_one({"_id": "quotes_seeded"})
+    if marker is not None:
+        return
+    quotes_col = database["quotes"]
+    if quotes_col.count_documents({}, limit=1) == 0:
+        now_iso = _utc_now()
+        for q_text in DEFAULT_HERO_QUOTES:
+            qid = _next_seq(database, "quotes")
+            quotes_col.insert_one(
+                {
+                    "id": qid,
+                    "text": q_text,
+                    "created_by": "System",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
+            )
+    database["counters"].update_one(
+        {"_id": "quotes_seeded"},
+        {"$set": {"seeded": True}},
+        upsert=True,
+    )
+
+
+def list_quotes() -> list[dict[str, Any]]:
+    """Return homepage hero quotes ordered cleanly by ID ascending."""
+    database = get_db()
+    _ensure_default_quotes(database)
+    docs = list(database["quotes"].find({}).sort("id", ASCENDING))
+    clean = [_doc_to_quote(d) for d in docs]
+    return [q for q in clean if q is not None]
+
+
+def create_quote(text: str, created_by: str = "Admin") -> dict[str, Any]:
+    """Add a new motivational quote for the homepage hero banner."""
+    clean_text = _normalize_quote_text(text)
+    clean_author = created_by.strip() or "Admin"
+    database = get_db()
+    _ensure_default_quotes(database)
+    qid = _next_seq(database, "quotes")
+    now_iso = _utc_now()
+    doc = {
+        "id": qid,
+        "text": clean_text,
+        "created_by": clean_author,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    database["quotes"].insert_one(doc)
+    return _doc_to_quote(doc)  # type: ignore[return-value]
+
+
+def update_quote(quote_id: int, text: str) -> dict[str, Any] | None:
+    """Update an existing homepage quote's text by ID."""
+    clean_text = _normalize_quote_text(text)
+    database = get_db()
+    _ensure_default_quotes(database)
+    updated = database["quotes"].find_one_and_update(
+        {"id": int(quote_id)},
+        {"$set": {"text": clean_text, "updated_at": _utc_now()}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_quote(updated)
+
+
+def delete_quote(quote_id: int) -> bool:
+    """Delete a homepage quote by its integer ID."""
+    database = get_db()
+    _ensure_default_quotes(database)
+    res = database["quotes"].delete_one({"id": int(quote_id)})
     return res.deleted_count > 0

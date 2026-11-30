@@ -103,6 +103,73 @@
 
     let animating = false;
     const ANIMATION_MS = 1000;
+    let lastStats = null;
+
+    function getUiLang() {
+      try {
+        if (localStorage.getItem('the-vortex-home-lang') === 'gu') return 'gu';
+      } catch (_) {}
+      return 'en';
+    }
+
+    function translatePlanLabel(rawLabel) {
+      if (getUiLang() !== 'gu') return rawLabel || 'Plan Validity';
+      const map = {
+        'Free Access': 'ફ્રી એક્સેસ',
+        'Admin Access': 'એડમિન એક્સેસ',
+        'Pro Plan Validity': 'પ્રો પ્લાન માન્યતા',
+        'Pro Plan Status': 'પ્રો પ્લાન સ્થિતિ',
+        'Plan Validity': 'પ્લાન માન્યતા',
+      };
+      return map[rawLabel] || rawLabel || 'પ્લાન માન્યતા';
+    }
+
+    function translateFreeDays(rawVal) {
+      if (getUiLang() !== 'gu') return rawVal || 'Free Plan';
+      if (!rawVal || rawVal === 'Free Plan') return 'ફ્રી પ્લાન';
+      if (rawVal === 'Admin Unlimited') return 'એડમિન અનલિમિટેડ';
+      if (rawVal.startsWith('Expired')) return rawVal.replace('Expired', 'સમાપ્ત').replace('Days', 'દિવસ').replace('Day', 'દિવસ');
+      if (rawVal.includes('Days Left')) return rawVal.replace('Days Left', 'દિવસ બાકી');
+      if (rawVal.includes('Day Left')) return rawVal.replace('Day Left', 'દિવસ બાકી');
+      return rawVal;
+    }
+
+    function syncStaticWidgetLang() {
+      const isGu = getUiLang() === 'gu';
+      const isScopedStatic = Boolean(activeSeries);
+      if (!lastStats) {
+        document.getElementById('vortexEyebrow').textContent = isGu
+          ? (isScopedStatic ? `${defaultSeriesLabel} · લાઇવ માહિતી` : 'ધ વોર્ટેક્સ · લાઇવ માહિતી')
+          : (isScopedStatic ? `${defaultSeriesLabel.toUpperCase()} · LIVE INSIGHTS` : 'THE VORTEX · LIVE INSIGHTS');
+        document.getElementById('vortexModalTitle').textContent = isGu
+          ? (isScopedStatic ? `${defaultSeriesLabel} સારાંશ` : 'સંપૂર્ણ પ્રદર્શન સારાંશ')
+          : (isScopedStatic ? `${defaultSeriesLabel} Summary` : 'Overall Performance Summary');
+        document.getElementById('vxAccuracyLabel').textContent = isGu
+          ? (isScopedStatic ? 'સિરીઝ ચોકસાઈ' : 'કુલ ચોકસાઈ')
+          : (isScopedStatic ? 'Series Accuracy' : 'Overall Accuracy');
+        document.getElementById('vxAvgLabel').textContent = isGu
+          ? (isScopedStatic ? 'સિરીઝ સરેરાશ %' : 'કુલ સરેરાશ %')
+          : (isScopedStatic ? 'Series Average %' : 'Overall Average %');
+      }
+      const attendedLbl = document.querySelectorAll('.vortex-stat-label')[2];
+      if (attendedLbl) attendedLbl.textContent = isGu ? 'આપેલા ટેસ્ટ' : 'Tests Attended';
+      const detailSpans = document.querySelectorAll('#vxDetailStrip > span');
+      if (detailSpans.length >= 3) {
+        detailSpans[0].lastChild.textContent = isGu ? ' સાચા' : ' Correct';
+        detailSpans[1].lastChild.textContent = isGu ? ' ખોટા' : ' Wrong';
+        detailSpans[2].lastChild.textContent = isGu ? ' પ્રયાસ કરેલ પ્રશ્નો' : ' Attempted Qs';
+      }
+      const footerP = document.querySelector('#vxGuestFooter p');
+      const footerA = document.querySelector('#vxGuestFooter a');
+      if (footerP) {
+        footerP.textContent = isGu
+          ? 'તમારી ચોકસાઈ અને સ્કોર સાચવવા માટે સાઇન ઇન કરો અથવા ટેસ્ટ સબમિટ કરો.'
+          : 'Sign in or submit a test to sync your accuracy & scores across devices.';
+      }
+      if (footerA) {
+        footerA.textContent = isGu ? 'લૉગિન / વેરિફાય →' : 'Login / Verify →';
+      }
+    }
 
     function countLocalAttended() {
       const uid = Number((wrap && wrap.dataset.userId) || 0);
@@ -122,41 +189,62 @@
     }
 
     function populateStats(data) {
+      lastStats = data;
+      const isGu = getUiLang() === 'gu';
       const attended = Math.max(Number(data.tests_attended || 0), countLocalAttended());
       const totalAvail = Number(data.total_available_tests || 0);
       const isScoped = Boolean((data.series && data.series !== 'all') || activeSeries);
       const scopeLabel = data.series_label || defaultSeriesLabel;
 
-      document.getElementById('vortexEyebrow').textContent = isScoped
-        ? `${scopeLabel.toUpperCase()} · LIVE INSIGHTS`
-        : 'THE VORTEX · LIVE INSIGHTS';
-      document.getElementById('vortexModalTitle').textContent = isScoped
-        ? `${scopeLabel} Summary`
-        : 'Overall Performance Summary';
-      document.getElementById('vxAccuracyLabel').textContent = isScoped ? 'Series Accuracy' : 'Overall Accuracy';
-      document.getElementById('vxAvgLabel').textContent = isScoped ? 'Series Average %' : 'Overall Average %';
+      document.getElementById('vortexEyebrow').textContent = isGu
+        ? (isScoped ? `${scopeLabel} · લાઇવ માહિતી` : 'ધ વોર્ટેક્સ · લાઇવ માહિતી')
+        : (isScoped ? `${scopeLabel.toUpperCase()} · LIVE INSIGHTS` : 'THE VORTEX · LIVE INSIGHTS');
+      document.getElementById('vortexModalTitle').textContent = isGu
+        ? (isScoped ? `${scopeLabel} સારાંશ` : 'સંપૂર્ણ પ્રદર્શન સારાંશ')
+        : (isScoped ? `${scopeLabel} Summary` : 'Overall Performance Summary');
+      document.getElementById('vxAccuracyLabel').textContent = isGu
+        ? (isScoped ? 'સિરીઝ ચોકસાઈ' : 'કુલ ચોકસાઈ')
+        : (isScoped ? 'Series Accuracy' : 'Overall Accuracy');
+      document.getElementById('vxAvgLabel').textContent = isGu
+        ? (isScoped ? 'સિરીઝ સરેરાશ %' : 'કુલ સરેરાશ %')
+        : (isScoped ? 'Series Average %' : 'Overall Average %');
 
       document.getElementById('vxAccuracy').textContent = `${data.overall_accuracy ?? 0}%`;
-      document.getElementById('vxAccuracyHint').textContent = `${data.total_correct || 0} / ${data.total_attempted_questions || 0} answers correct`;
+      document.getElementById('vxAccuracyHint').textContent = isGu
+        ? `${data.total_correct || 0} / ${data.total_attempted_questions || 0} સાચા જવાબ`
+        : `${data.total_correct || 0} / ${data.total_attempted_questions || 0} answers correct`;
       document.getElementById('vxAvgPct').textContent = `${data.overall_avg_percentage ?? 0}%`;
-      document.getElementById('vxBestHint').textContent = `Best score: ${data.best_percentage ?? 0}%`;
+      document.getElementById('vxBestHint').textContent = isGu
+        ? `શ્રેષ્ઠ સ્કોર: ${data.best_percentage ?? 0}%`
+        : `Best score: ${data.best_percentage ?? 0}%`;
       document.getElementById('vxAttended').textContent = `${attended} / ${totalAvail}`;
-      document.getElementById('vxSubmittedHint').textContent = `${data.tests_submitted || 0} submitted`;
-      document.getElementById('vxPlanLabel').textContent = data.plan_label || 'Plan Validity';
-      document.getElementById('vxFreeDays').textContent = data.free_mock_days || 'Free Plan';
-      document.getElementById('vxDaysHint').textContent = data.plan_hint || (
-        isScoped
-          ? `${totalAvail} tests in ${scopeLabel}`
-          : `${totalAvail} mock papers across all series`
-      );
+      document.getElementById('vxSubmittedHint').textContent = isGu
+        ? `${data.tests_submitted || 0} સબમિટ`
+        : `${data.tests_submitted || 0} submitted`;
+      document.getElementById('vxPlanLabel').textContent = translatePlanLabel(data.plan_label);
+      document.getElementById('vxFreeDays').textContent = translateFreeDays(data.free_mock_days);
+      document.getElementById('vxDaysHint').textContent = isGu
+        ? (isScoped ? `${scopeLabel} માં ${totalAvail} ટેસ્ટ` : `બધી સિરીઝમાં કુલ ${totalAvail} મોક પેપર`)
+        : (data.plan_hint || (
+          isScoped
+            ? `${totalAvail} tests in ${scopeLabel}`
+            : `${totalAvail} mock papers across all series`
+        ));
       document.getElementById('vxCorrect').textContent = String(data.total_correct || 0);
       document.getElementById('vxWrong').textContent = String(data.total_wrong || 0);
       document.getElementById('vxTotalSolved').textContent = String(data.total_attempted_questions || 0);
       document.getElementById('vortexUserSub').textContent = data.logged_in
         ? `${data.full_name || data.email || 'Student'}`
-        : 'Guest Session · Practice Mode';
+        : (isGu ? 'ગેસ્ટ સેશન · પ્રેક્ટિસ મોડ' : 'Guest Session · Practice Mode');
       document.getElementById('vxGuestFooter').hidden = Boolean(data.logged_in);
+      syncStaticWidgetLang();
     }
+
+    window.addEventListener('vortex:langchange', () => {
+      syncStaticWidgetLang();
+      if (lastStats) populateStats(lastStats);
+    });
+    syncStaticWidgetLang();
 
     fabBtn.addEventListener('click', () => {
       if (animating) return;
@@ -164,7 +252,7 @@
       fabBtn.classList.add('is-activating');
       if (tooltip) {
         tooltip.hidden = false;
-        tooltip.textContent = 'Vortex Live…';
+        tooltip.textContent = getUiLang() === 'gu' ? 'વોર્ટેક્સ લાઇવ…' : 'Vortex Live…';
       }
 
       const statsUrl = activeSeries
