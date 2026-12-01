@@ -22,6 +22,9 @@ body.home-page{min-height:100vh;display:flex;flex-direction:column;overflow-x:cl
 
 /* Folder card matching GSSSB CCE Test Series */
 .folders-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.folders-grid--cols-1{grid-template-columns:minmax(0,480px);justify-content:start}
+.folders-grid--cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.folders-grid--cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .series-folder-card{position:relative;overflow:hidden;background:#ffffff;border:1px solid #e7f0eb;border-radius:24px;padding:24px 22px 22px;box-shadow:0 18px 44px rgba(15,23,42,.08),0 2px 8px rgba(15,23,42,.04);transition:transform .2s ease,box-shadow .2s ease;display:flex;flex-direction:column}
 .series-folder-card:hover{transform:translateY(-3px);box-shadow:0 24px 52px rgba(14,116,66,.12),0 4px 12px rgba(15,23,42,.05)}
 .folder-bg-decor{position:absolute;inset:0;pointer-events:none;overflow:hidden}
@@ -251,6 +254,7 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 
 @media(max-width:1339px){
   .folders-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .folders-grid.folders-grid--cols-1{grid-template-columns:minmax(0,480px)}
 }
 @media(max-width:1100px){
   .papers-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -645,7 +649,15 @@ body.instructions-mode .back-link,body.instructions-mode .test-title-block small
 .admin-update-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .admin-update-del-btn{border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-weight:700;cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .admin-update-del-btn:hover{background:#fee2e2;border-color:#fca5a5}
+.admin-boxes-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.admin-box-card{transition:opacity .15s ease,background .15s ease,border-color .15s ease}
+.admin-box-card.is-box-hidden{background:#f8fafc;border-style:dashed;opacity:.82}
+.box-status-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.03em}
+.box-status-pill--visible{background:#dcfce7;color:#166534}
+.box-status-pill--hidden{background:#fee2e2;color:#b91c1c}
 @media(max-width:760px){
+  .folders-grid--cols-1,.folders-grid--cols-2,.folders-grid--cols-3{grid-template-columns:1fr}
+  .admin-boxes-grid{grid-template-columns:1fr}
   .updates-card{padding:20px 16px;border-radius:18px}
   .updates-head{align-items:center}
   .updates-head h2{font-size:18px}

@@ -34,6 +34,15 @@ DEFAULT_HERO_QUOTES: tuple[str, ...] = (
     "Studying builds the foundation, but consistent testing turns that preparation into a rank.",
     "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up.",
 )
+HOMEPAGE_BOX_DEFS: tuple[dict[str, str], ...] = (
+    {"key": "cce", "label": "GSSSB — CCE Test Series", "category": "Test Series Card"},
+    {"key": "gpsc", "label": "GPSC — GPSC Test Series", "category": "Test Series Card"},
+    {"key": "civil", "label": "GSSSB — Civil Engineering Test", "category": "Test Series Card"},
+    {"key": "gpsc_civil", "label": "GPSC — Civil Engineering Test", "category": "Test Series Card"},
+    {"key": "hero_box", "label": "Hero Motivational Quotes Banner", "category": "Homepage Section"},
+    {"key": "updates_box", "label": "Latest Updates Box", "category": "Homepage Section"},
+)
+HOMEPAGE_BOX_KEYS: tuple[str, ...] = tuple(item["key"] for item in HOMEPAGE_BOX_DEFS)
 
 _client: MongoClient | None = None
 _db_name_override: str | None = None
@@ -1474,3 +1483,51 @@ def delete_quote(quote_id: int) -> bool:
     _ensure_default_quotes(database)
     res = database["quotes"].delete_one({"id": int(quote_id)})
     return res.deleted_count > 0
+
+
+def get_homepage_visibility() -> dict[str, bool]:
+    """Return homepage section and series card visibility flags (default all True)."""
+    database = get_db()
+    doc = database["settings"].find_one({"_id": "homepage_visibility"}) or {}
+    return {key: bool(doc.get(key, True)) for key in HOMEPAGE_BOX_KEYS}
+
+
+def get_homepage_boxes_config() -> list[dict[str, Any]]:
+    """Return ordered metadata and visibility status for all homepage boxes."""
+    vis = get_homepage_visibility()
+    return [
+        {
+            "key": item["key"],
+            "label": item["label"],
+            "category": item["category"],
+            "visible": vis[item["key"]],
+        }
+        for item in HOMEPAGE_BOX_DEFS
+    ]
+
+
+def set_homepage_visibility(updates: dict[str, Any]) -> dict[str, bool]:
+    """Persist visibility flags for one or more homepage boxes in MongoDB."""
+    if not isinstance(updates, dict) or not updates:
+        raise ValidationError("Visibility update payload must not be empty")
+    clean: dict[str, Any] = {}
+    for raw_key, raw_val in updates.items():
+        key = str(raw_key or "").strip()
+        if key not in HOMEPAGE_BOX_KEYS:
+            raise ValidationError(f"Unknown homepage box: {key}")
+        if not isinstance(raw_val, bool):
+            if isinstance(raw_val, (int, float)) and raw_val in (0, 1):
+                raw_val = bool(raw_val)
+            elif isinstance(raw_val, str) and raw_val.strip().lower() in ("true", "false", "1", "0"):
+                raw_val = raw_val.strip().lower() in ("true", "1")
+            else:
+                raise ValidationError(f"Visibility for '{key}' must be a boolean")
+        clean[key] = raw_val
+    clean["updated_at"] = _utc_now()
+    database = get_db()
+    database["settings"].update_one(
+        {"_id": "homepage_visibility"},
+        {"$set": clean},
+        upsert=True,
+    )
+    return get_homepage_visibility()

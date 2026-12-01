@@ -128,9 +128,9 @@
   }
 
   function renderPalette() {
-    palette.replaceChildren();
     const filter = el('sectionFilter').value;
     const list = questions.filter(q => filter === 'all' || q.section === filter);
+    const frag = document.createDocumentFragment();
 
     list.forEach((q) => {
       const button = document.createElement('button');
@@ -142,8 +142,9 @@
       if (questions[currentIndex].number === q.number) button.classList.add('current');
       button.setAttribute('aria-label', `Go to question ${q.number}`);
       button.addEventListener('click', () => goToQuestion(q.number));
-      palette.appendChild(button);
+      frag.appendChild(button);
     });
+    palette.replaceChildren(frag);
 
     const count = Object.keys(answers).filter(key => answers[key]).length;
     const total = questions.length;
@@ -372,11 +373,11 @@
   function renderReviewPalette() {
     const reviewPalette = el('reviewPalette');
     if (!reviewPalette || !resultData || !questions.length) return;
-    reviewPalette.replaceChildren();
     const sectionFilter = el('reviewSectionFilter').value;
     const reviewItems = Array.isArray(resultData.review) ? resultData.review : [];
     const resultByNumber = new Map(reviewItems.map(item => [Number(item.number), item]));
     const list = questions.filter(q => sectionFilter === 'all' || q.section === sectionFilter);
+    const frag = document.createDocumentFragment();
 
     list.forEach((q) => {
       const answer = resultByNumber.get(Number(q.number));
@@ -390,8 +391,9 @@
       if (isMarked(q.number)) button.classList.add('review-marked');
       button.setAttribute('aria-label', `Jump to review question ${q.number}`);
       button.addEventListener('click', () => scrollToReviewQuestion(q.number));
-      reviewPalette.appendChild(button);
+      frag.appendChild(button);
     });
+    reviewPalette.replaceChildren(frag);
   }
 
   function renderReview() {
@@ -400,7 +402,7 @@
     const reviewItems = Array.isArray(resultData.review) ? resultData.review : [];
     const resultByNumber = new Map(reviewItems.map(item => [Number(item.number), item]));
     const list = el('reviewList');
-    list.replaceChildren();
+    const frag = document.createDocumentFragment();
 
     questions.forEach((q) => {
       const answer = resultByNumber.get(Number(q.number));
@@ -460,7 +462,7 @@
 
       const optionBox = document.createElement('div');
       optionBox.className = 'review-options';
-      q.options.forEach((option) => {
+      (q.options || []).forEach((option) => {
         const row = document.createElement('div');
         row.className = 'review-option';
         if (option.id === answer.correct_option) row.classList.add('is-correct');
@@ -477,15 +479,16 @@
       answerLine.className = 'review-result-answer';
       answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${answer.correct_option}`;
       card.appendChild(answerLine);
-      list.appendChild(card);
+      frag.appendChild(card);
     });
 
-    if (!list.children.length) {
+    if (!frag.children.length) {
       const empty = document.createElement('p');
       empty.className = 'empty-search';
       empty.textContent = 'No questions match this filter.';
-      list.appendChild(empty);
+      frag.appendChild(empty);
     }
+    list.replaceChildren(frag);
   }
 
   async function redirectToLoginForResult() {
@@ -683,10 +686,14 @@
 
   async function init() {
     try {
-      const response = await fetch(`/api/paper/${paperId}`);
-      if (!response.ok) throw new Error('Could not load this paper.');
-      paper = await response.json();
-      questions = paper.questions;
+      if (window.VORTEX_INITIAL_PAPER && Number(window.VORTEX_INITIAL_PAPER.id) === paperId) {
+        paper = window.VORTEX_INITIAL_PAPER;
+      } else {
+        const response = await fetch(`/api/paper/${paperId}`);
+        if (!response.ok) throw new Error('Could not load this paper.');
+        paper = await response.json();
+      }
+      questions = paper.questions || [];
       if (!questions.length) throw new Error('This paper has no questions.');
       isBilingual = Boolean(paper.bilingual || questions.some(q => q.text_en && q.text_gu));
       try {

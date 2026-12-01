@@ -12,6 +12,7 @@
   let attemptsCache = [];
   let updatesCache = [];
   let quotesCache = [];
+  let boxesCache = [];
   let editingQuoteId = null;
   let currentPaperId = null;
   let activeCategory = 'all';
@@ -167,6 +168,7 @@
     syncAdminUrl();
     if (skipLoad) return;
     if (tabId === 'updatesTab') {
+      loadHomepageBoxes();
       loadUpdates();
       loadQuotes();
     }
@@ -520,6 +522,126 @@
         showToast(err.message);
       } finally {
         if (saveBtn) saveBtn.disabled = false;
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Homepage Boxes Visibility
+  // -------------------------------------------------------------------------
+
+  function renderHomepageBoxes() {
+    const boxList = el('adminBoxesList');
+    if (!boxList) return;
+    boxList.textContent = '';
+
+    if (!boxesCache.length) {
+      const empty = document.createElement('div');
+      empty.className = 'updates-empty';
+      const p = document.createElement('p');
+      p.textContent = 'No homepage box configuration loaded.';
+      empty.appendChild(p);
+      boxList.appendChild(empty);
+      return;
+    }
+
+    boxesCache.forEach((box) => {
+      const card = document.createElement('div');
+      card.className = box.visible ? 'admin-item-card admin-box-card' : 'admin-item-card admin-box-card is-box-hidden';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+
+      const info = document.createElement('div');
+      info.style.flex = '1';
+      info.style.minWidth = '180px';
+
+      const meta = document.createElement('div');
+      meta.className = 'update-meta';
+      meta.style.marginBottom = '6px';
+
+      const catBadge = document.createElement('span');
+      catBadge.className = 'update-badge';
+      catBadge.textContent = box.category || 'Box';
+      meta.appendChild(catBadge);
+
+      const statusBadge = document.createElement('span');
+      statusBadge.className = box.visible ? 'box-status-pill box-status-pill--visible' : 'box-status-pill box-status-pill--hidden';
+      statusBadge.textContent = box.visible ? 'Visible' : 'Hidden';
+      meta.appendChild(statusBadge);
+      info.appendChild(meta);
+
+      const title = document.createElement('div');
+      title.className = 'update-title';
+      title.textContent = box.label || box.key;
+      info.appendChild(title);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = box.visible ? 'button button-outline admin-btn-sm' : 'button button-primary admin-btn-sm';
+      toggleBtn.textContent = box.visible ? 'Hide' : 'Unhide';
+      toggleBtn.addEventListener('click', async () => {
+        const nextVisible = !box.visible;
+        toggleBtn.disabled = true;
+        try {
+          const data = await apiJson('/api/admin/homepage-boxes', {
+            method: 'PUT',
+            body: JSON.stringify({ key: box.key, visible: nextVisible }),
+          });
+          boxesCache = data.boxes || boxesCache.map(item => (item.key === box.key ? { ...item, visible: nextVisible } : item));
+          renderHomepageBoxes();
+          showToast(nextVisible ? `${box.label} is now visible on homepage.` : `${box.label} hidden from homepage.`);
+        } catch (err) {
+          toggleBtn.disabled = false;
+          showToast(err.message);
+        }
+      });
+      actions.appendChild(toggleBtn);
+
+      head.appendChild(info);
+      head.appendChild(actions);
+      card.appendChild(head);
+      boxList.appendChild(card);
+    });
+  }
+
+  async function loadHomepageBoxes() {
+    try {
+      const data = await apiJson('/api/admin/homepage-boxes');
+      boxesCache = data.boxes || [];
+      renderHomepageBoxes();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  const refreshBoxesBtn = el('refreshBoxesBtn');
+  if (refreshBoxesBtn) {
+    refreshBoxesBtn.addEventListener('click', () => loadHomepageBoxes());
+  }
+
+  const showAllBoxesBtn = el('showAllBoxesBtn');
+  if (showAllBoxesBtn) {
+    showAllBoxesBtn.addEventListener('click', async () => {
+      const payload = {};
+      boxesCache.forEach((b) => { payload[b.key] = true; });
+      if (!Object.keys(payload).length) return;
+      showAllBoxesBtn.disabled = true;
+      try {
+        const data = await apiJson('/api/admin/homepage-boxes', {
+          method: 'PUT',
+          body: JSON.stringify({ visibility: payload }),
+        });
+        boxesCache = data.boxes || boxesCache;
+        renderHomepageBoxes();
+        showToast('All homepage boxes are now visible.');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        showAllBoxesBtn.disabled = false;
       }
     });
   }

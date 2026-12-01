@@ -232,7 +232,7 @@
             <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option><option value="marked">Marked for review</option></select></label>
           </div>
         </div>
-        <div id="reviewList" class="review-list">{% if has_submitted_attempt %}<p class="empty-search">Loading your question &amp; answer sheet…</p>{% endif %}</div>
+        <div id="reviewList" class="review-list"></div>
       </section>
 
       <button type="button" class="palette-open-tab" id="reviewPaletteOpenBtn" title="Show question palette" aria-label="Show question palette">&lt;</button>
@@ -291,7 +291,8 @@
     window.VORTEX_IS_LOGGED_IN = {{ 'true' if current_user else 'false' }};
     window.VORTEX_PAPER_ID = {{ paper.id }};
     window.VORTEX_PAPER_TITLE = {{ display_title|tojson }};
+    window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=2"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=3"></script>
 </body>
 </html>

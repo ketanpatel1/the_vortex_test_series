@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -128,6 +128,20 @@
 
     <!-- Tab 2: Homepage Updates -->
     <section id="updatesTab" class="admin-panel" hidden>
+      <div class="admin-card" id="homepageBoxesCard" style="margin-bottom:20px;">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Homepage Boxes Visibility</h2>
+            <p class="admin-subtext">Hide or unhide test series boxes and homepage sections for students.</p>
+          </div>
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline" id="refreshBoxesBtn">Refresh</button>
+            <button type="button" class="button button-primary" id="showAllBoxesBtn">Show All Boxes</button>
+          </div>
+        </div>
+        <div id="adminBoxesList" class="admin-boxes-grid"></div>
+      </div>
+
       <div class="admin-card">
         <div class="admin-toolbar">
           <div>

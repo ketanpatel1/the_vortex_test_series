@@ -1071,6 +1071,7 @@ def home():
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     updates = [_enrich_update(u) for u in db.list_updates(limit=10)]
     hero_quotes = [q["text"] for q in db.list_quotes()]
+    homepage_visibility = db.get_homepage_visibility()
     return render_template(
         "index.html",
         papers=papers,
@@ -1089,6 +1090,7 @@ def home():
         attempted_ids=attempted_ids,
         updates=updates,
         hero_quotes=hero_quotes,
+        homepage_visibility=homepage_visibility,
     )
 
 
@@ -1198,6 +1200,7 @@ def test_page(paper_id: int):
         attempt and attempt.get("started") and not has_submitted_attempt
     )
     info = _paper_shift_info(paper)
+    paper_payload = _build_client_paper_payload(paper, attempt=attempt)
     return render_template(
         "test.html",
         paper=paper,
@@ -1209,6 +1212,7 @@ def test_page(paper_id: int):
         marks_wrong=MARKS_PER_WRONG,
         has_submitted_attempt=has_submitted_attempt,
         has_started_attempt=has_started_attempt,
+        paper_payload=paper_payload,
     )
 
 
@@ -1333,6 +1337,36 @@ def vortex_stats_api():
     })
 
 
+def _build_client_paper_payload(paper: dict, attempt: dict | None = None) -> dict:
+    """Build sanitized question payload (without answer keys) plus user attempt state."""
+    info = _paper_shift_info(paper)
+    questions = [
+        {
+            "number": q["number"],
+            "section": q["section"],
+            "text": q["text"],
+            "text_en": q.get("text_en"),
+            "text_gu": q.get("text_gu"),
+            "options": q["options"],
+            "stem_images": q.get("stem_images", []),
+        }
+        for q in paper["questions"]
+    ]
+    return {
+        "id": paper["id"],
+        "display_num": info["display_num"],
+        "title": info["display_title"],
+        "date": paper["date"],
+        "time": paper["time"],
+        "duration_minutes": paper["duration_minutes"],
+        "question_count": paper["question_count"],
+        "sections": paper["sections"],
+        "bilingual": bool(paper.get("bilingual")),
+        "questions": questions,
+        "attempt": attempt,
+    }
+
+
 @app.get("/api/paper/<int:paper_id>")
 def paper_api(paper_id: int):
     """Send question content to the browser without the answer key, plus user attempt state."""
@@ -1350,34 +1384,8 @@ def paper_api(paper_id: int):
             }
         ), 403
 
-    info = _paper_shift_info(paper)
-    questions = [
-        {
-            "number": q["number"],
-            "section": q["section"],
-            "text": q["text"],
-            "text_en": q.get("text_en"),
-            "text_gu": q.get("text_gu"),
-            "options": q["options"],
-            "stem_images": q.get("stem_images", []),
-        }
-        for q in paper["questions"]
-    ]
     attempt = db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
-
-    return jsonify({
-        "id": paper["id"],
-        "display_num": info["display_num"],
-        "title": info["display_title"],
-        "date": paper["date"],
-        "time": paper["time"],
-        "duration_minutes": paper["duration_minutes"],
-        "question_count": paper["question_count"],
-        "sections": paper["sections"],
-        "bilingual": bool(paper.get("bilingual")),
-        "questions": questions,
-        "attempt": attempt,
-    })
+    return jsonify(_build_client_paper_payload(paper, attempt=attempt))
 
 
 @app.post("/api/attempt/start/<int:paper_id>")
@@ -1955,6 +1963,45 @@ def admin_delete_quote(quote_id: int):
     if not db.delete_quote(quote_id):
         return jsonify({"error": "Quote not found"}), 404
     return jsonify({"status": "deleted"})
+
+
+@app.get("/api/homepage-visibility")
+def get_homepage_visibility_api():
+    """Return active visibility settings for homepage cards and sections."""
+    return jsonify({"visibility": db.get_homepage_visibility()})
+
+
+@app.get("/api/admin/homepage-boxes")
+@admin_required
+def admin_list_homepage_boxes():
+    return jsonify(
+        {
+            "boxes": db.get_homepage_boxes_config(),
+            "visibility": db.get_homepage_visibility(),
+        }
+    )
+
+
+@app.route("/api/admin/homepage-boxes", methods=["PUT", "POST"])
+@admin_required
+def admin_update_homepage_boxes():
+    payload = request.get_json(silent=True) or {}
+    if isinstance(payload.get("visibility"), dict):
+        updates = payload["visibility"]
+    elif "key" in payload and "visible" in payload:
+        updates = {str(payload["key"]): payload["visible"]}
+    else:
+        return jsonify({"error": "Provide 'visibility' object or 'key' + 'visible'."}), 400
+    try:
+        vis = db.set_homepage_visibility(updates)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(
+        {
+            "boxes": db.get_homepage_boxes_config(),
+            "visibility": vis,
+        }
+    )
 
 
 PAYMENT_AMOUNT_INR = Decimal("99.00")

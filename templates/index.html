@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -24,13 +24,18 @@
     </div>
   </header>
 
+  {% set vis = homepage_visibility|default({'cce': true, 'gpsc': true, 'civil': true, 'gpsc_civil': true, 'hero_box': true, 'updates_box': true}) %}
+  {% set visible_series_count = (1 if vis.cce else 0) + (1 if vis.gpsc else 0) + (1 if vis.civil else 0) + (1 if vis.gpsc_civil else 0) %}
   <main class="home-wrap">
+    {% if vis.hero_box %}
     <section class="hero">
       <div class="hero-copy">
         <h1 class="hero-quote" id="heroQuote">{% if hero_quotes %}"{{ hero_quotes[0] }}"{% else %}"Welcome to The Vortex Test Series."{% endif %}</h1>
       </div>
     </section>
+    {% endif %}
 
+    {% if visible_series_count > 0 %}
     <section class="papers-section">
       <div class="papers-heading">
         <div>
@@ -38,7 +43,8 @@
         </div>
       </div>
 
-      <div class="folders-grid">
+      <div class="folders-grid folders-grid--cols-{{ visible_series_count }}">
+        {% if vis.cce %}
         <article class="series-folder-card">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
@@ -148,7 +154,9 @@
             <a class="folder-continue-btn" href="{{ url_for('series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
+        {% endif %}
 
+        {% if vis.gpsc %}
         <article class="series-folder-card series-folder-card--gpsc-series">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
@@ -240,7 +248,9 @@
             <a class="folder-continue-btn" href="{{ url_for('gpsc_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
+        {% endif %}
 
+        {% if vis.civil %}
         <article class="series-folder-card series-folder-card--civil">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
@@ -332,7 +342,9 @@
             <a class="folder-continue-btn" href="{{ url_for('civil_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
+        {% endif %}
 
+        {% if vis.gpsc_civil %}
         <article class="series-folder-card series-folder-card--gpsc">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
@@ -424,9 +436,12 @@
             <a class="folder-continue-btn" href="{{ url_for('gpsc_civil_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
+        {% endif %}
       </div>
     </section>
+    {% endif %}
 
+    {% if vis.updates_box %}
     <section class="updates-section" id="portalUpdatesBox" aria-labelledby="updatesHeading">
       <div class="updates-card">
         <div class="updates-head">
@@ -501,6 +516,7 @@
         {% endif %}
       </div>
     </section>
+    {% endif %}
   </main>
 
   <script>
@@ -509,6 +525,10 @@
       const serverAttempted = new Set({{ attempted_ids | tojson }});
 
       function updateFolderProgress(ids, countId, fillId, barId) {
+        const countEl = document.getElementById(countId);
+        const fillEl = document.getElementById(fillId);
+        const barEl = document.getElementById(barId);
+        if (!countEl || !fillEl || !barEl) return;
         let completed = 0;
         ids.forEach((id) => {
           let done = serverAttempted.has(id);
@@ -525,9 +545,9 @@
         });
         const total = ids.length || 1;
         const pct = Math.min(100, Math.round((completed / total) * 100));
-        document.getElementById(countId).textContent = completed;
-        document.getElementById(fillId).style.width = `${pct}%`;
-        document.getElementById(barId).setAttribute('aria-valuenow', String(completed));
+        countEl.textContent = completed;
+        fillEl.style.width = `${pct}%`;
+        barEl.setAttribute('aria-valuenow', String(completed));
       }
 
       updateFolderProgress(

@@ -1261,13 +1261,23 @@ def test_completed_paper_skips_instructions_page_on_reopen():
         data={"csrf_token": csrf, "identifier": "sheet@example.com", "password": "Password123"},
     )
 
-    # Fresh paper opens Instructions visible and Result hidden
+    # Fresh paper opens Instructions visible, embeds paper without answer key, and hides Result
+    import json as _json
+    import re as _re
+
     fresh_html = client.get("/test/1").get_data(as_text=True)
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
+    assert 'test.js?v=3' in fresh_html
+    fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
+    assert fresh_match is not None
+    fresh_payload = _json.loads(fresh_match.group(1))
+    assert fresh_payload["id"] == 1
+    assert len(fresh_payload["questions"]) == 1
+    assert "correct_option" not in fresh_payload["questions"][0]
 
-    # Submit Paper 1 -> reopening /test/1 opens directly in Result/Answer Sheet mode (no Instructions flash)
+    # Submit Paper 1 -> reopening /test/1 opens directly in Result/Answer Sheet mode with embedded result
     sub_res = client.post("/api/submit/1", json={"answers": {"1": 1}, "marked": []})
     assert sub_res.status_code == 200
 
@@ -1275,10 +1285,106 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page result-mode">' in completed_html
     assert '<main class="instructions-layout" id="instructionsLayout" hidden>' in completed_html
     assert '<main class="result-layout" id="resultLayout">' in completed_html
-    assert "Loading your question &amp; answer sheet" in completed_html
+    comp_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", completed_html)
+    assert comp_match is not None
+    comp_payload = _json.loads(comp_match.group(1))
+    assert comp_payload["attempt"]["submitted"] is True
+    assert comp_payload["attempt"]["result"]["correct"] == 1
 
     # Paper 2 started-only -> hides Instructions and shows boot loader for auto-submit
     assert client.post("/api/attempt/start/2").status_code == 200
     started_html = client.get("/test/2").get_data(as_text=True)
     assert '<main class="instructions-layout" id="instructionsLayout" hidden>' in started_html
     assert '<main class="instructions-layout" id="testBootCard">' in started_html
+
+
+def test_admin_can_hide_and_unhide_homepage_boxes():
+    anon = vortex_app.app.test_client()
+    vis_resp = anon.get("/api/homepage-visibility")
+    assert vis_resp.status_code == 200
+    vis = vis_resp.get_json()["visibility"]
+    assert all(vis[k] is True for k in db.HOMEPAGE_BOX_KEYS)
+
+    default_home = anon.get("/").get_data(as_text=True)
+    assert "folders-grid--cols-4" in default_home
+    assert 'href="/cce-test-series"' in default_home
+    assert 'id="portalUpdatesBox"' in default_home
+
+    # Unauthorized blocked (401 anonymous, 403 non-admin)
+    assert anon.get("/api/admin/homepage-boxes").status_code == 401
+    assert anon.put("/api/admin/homepage-boxes", json={"key": "cce", "visible": False}).status_code == 401
+
+    db.create_user("Box Student", "boxuser@example.com", "Password123", phone="9876500901")
+    user_client = vortex_app.app.test_client()
+    ucsf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post(
+        "/login",
+        data={"csrf_token": ucsf, "identifier": "boxuser@example.com", "password": "Password123"},
+    )
+    assert user_client.get("/api/admin/homepage-boxes").status_code == 403
+    assert user_client.put("/api/admin/homepage-boxes", json={"key": "cce", "visible": False}).status_code == 403
+
+    # Admin login
+    db.create_user("Box Admin", "boxadmin@example.com", "Password123", phone="9876500902", role="admin")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "boxadmin@example.com", "password": "Password123"},
+    )
+
+    admin_html = admin_client.get("/admin").get_data(as_text=True)
+    assert 'id="homepageBoxesCard"' in admin_html
+    assert 'id="adminBoxesList"' in admin_html
+    assert 'id="showAllBoxesBtn"' in admin_html
+
+    # Validation checks
+    assert admin_client.put("/api/admin/homepage-boxes", json={}).status_code == 400
+    assert admin_client.put("/api/admin/homepage-boxes", json={"key": "invalid", "visible": False}).status_code == 400
+    assert admin_client.put("/api/admin/homepage-boxes", json={"key": "cce", "visible": "maybe"}).status_code == 400
+
+    # Hide CCE only -> 3 series remain visible
+    res1 = admin_client.put("/api/admin/homepage-boxes", json={"key": "cce", "visible": False})
+    assert res1.status_code == 200
+    assert res1.get_json()["visibility"]["cce"] is False
+
+    home_no_cce = anon.get("/").get_data(as_text=True)
+    assert 'href="/cce-test-series"' not in home_no_cce
+    assert "folders-grid--cols-3" in home_no_cce
+    assert 'href="/gpsc-test-series"' in home_no_cce
+
+    # Hide gpsc, civil, updates_box -> only gpsc_civil card + hero remain
+    res2 = admin_client.put(
+        "/api/admin/homepage-boxes",
+        json={"visibility": {"gpsc": False, "civil": False, "updates_box": False}},
+    )
+    assert res2.status_code == 200
+    home_one = anon.get("/").get_data(as_text=True)
+    assert "folders-grid--cols-1" in home_one
+    assert 'href="/gpsc-civil-engineering-test"' in home_one
+    assert 'href="/gpsc-test-series"' not in home_one
+    assert 'href="/civil-engineering-test"' not in home_one
+    assert 'id="portalUpdatesBox"' not in home_one
+    assert 'id="heroQuote"' in home_one
+
+    # Hide remaining series + hero -> sections removed cleanly
+    res3 = admin_client.put(
+        "/api/admin/homepage-boxes",
+        json={"visibility": {"gpsc_civil": False, "hero_box": False}},
+    )
+    assert res3.status_code == 200
+    home_hidden = anon.get("/").get_data(as_text=True)
+    assert 'class="papers-section"' not in home_hidden
+    assert 'id="heroQuote"' not in home_hidden
+
+    # Unhide all -> everything restored on homepage
+    res4 = admin_client.put(
+        "/api/admin/homepage-boxes",
+        json={"visibility": {k: True for k in db.HOMEPAGE_BOX_KEYS}},
+    )
+    assert res4.status_code == 200
+    home_restored = anon.get("/").get_data(as_text=True)
+    assert "folders-grid--cols-4" in home_restored
+    assert 'href="/cce-test-series"' in home_restored
+    assert 'id="portalUpdatesBox"' in home_restored
+    assert 'id="heroQuote"' in home_restored
