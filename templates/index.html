@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
 </head>
+
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
@@ -17,20 +19,23 @@
           <button type="button" class="header-lang-btn" data-lang="gu">ગુજરાતી</button>
         </div>
         {% if not is_pro_user %}
-        <a class="header-pill-btn header-pay-btn" id="homeProBtn" href="{{ url_for('pro_pricing_page') }}" data-i18n="pro_btn">Pro ₹99</a>
+        <a class="header-pill-btn header-pay-btn" id="homeProBtn" href="{{ url_for('pro_pricing_page') }}"
+          data-i18n="pro_btn">Pro ₹99</a>
         {% endif %}
         {% include '_header_user_menu.html' %}
       </div>
     </div>
   </header>
 
-  {% set vis = homepage_visibility|default({'cce': true, 'gpsc': true, 'civil': true, 'gpsc_civil': true, 'hero_box': true, 'updates_box': true}) %}
-  {% set visible_series_count = (1 if vis.cce else 0) + (1 if vis.gpsc else 0) + (1 if vis.civil else 0) + (1 if vis.gpsc_civil else 0) %}
+  {% set vis = homepage_visibility|default({'cce': true, 'gpsc': true, 'civil': true, 'gpsc_civil': true, 'hero_box': true, 'updates_box': true, 'footer_box': true}) %}
+  {% set visible_series_count = (1 if vis.cce else 0) + (1 if vis.gpsc else 0) + (1 if vis.civil else 0) + (1 if
+  vis.gpsc_civil else 0) %}
   <main class="home-wrap">
     {% if vis.hero_box %}
     <section class="hero">
       <div class="hero-copy">
-        <h1 class="hero-quote" id="heroQuote">{% if hero_quotes %}"{{ hero_quotes[0] }}"{% else %}"Welcome to The Vortex Test Series."{% endif %}</h1>
+        <h1 class="hero-quote" id="heroQuote">{% if hero_quotes %}"{{ hero_quotes[0] }}"{% else %}"Welcome to The Vortex
+          Test Series."{% endif %}</h1>
       </div>
     </section>
     {% endif %}
@@ -61,43 +66,50 @@
               <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <linearGradient id="boardGreen" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#35d07f"/>
-                    <stop offset="100%" stop-color="#0f9f59"/>
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
                   </linearGradient>
                   <linearGradient id="clipGreen" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#2cd47c"/>
-                    <stop offset="100%" stop-color="#0a9954"/>
+                    <stop offset="0%" stop-color="#2cd47c" />
+                    <stop offset="100%" stop-color="#0a9954" />
                   </linearGradient>
                   <linearGradient id="watchGreen" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#29d27a"/>
-                    <stop offset="100%" stop-color="#0a8e4d"/>
+                    <stop offset="0%" stop-color="#29d27a" />
+                    <stop offset="100%" stop-color="#0a8e4d" />
                   </linearGradient>
-                  <filter id="cardDrop" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16"/>
+                  <filter id="cardDrop" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
                   </filter>
-                  <filter id="watchDrop" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0a6c3a" flood-opacity="0.22"/>
+                  <filter id="watchDrop" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#0a6c3a" flood-opacity="0.22" />
                   </filter>
                   <clipPath id="cceSheetClip">
-                    <rect x="40" y="22" width="110" height="132" rx="17"/>
+                    <rect x="40" y="22" width="110" height="132" rx="17" />
                   </clipPath>
                 </defs>
 
                 <!-- Soft mint aura & floating dot -->
-                <circle cx="96" cy="96" r="64" fill="#c7f3d5" opacity="0.65"/>
-                <circle cx="28" cy="48" r="5" fill="#32b96d"/>
+                <circle cx="96" cy="96" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="28" cy="48" r="5" fill="#32b96d" />
 
                 <!-- Clipboard back & paper -->
                 <g transform="rotate(6 105 92)" filter="url(#cardDrop)">
                   <!-- 3D green backing edge -->
-                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardGreen)"/>
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardGreen)" />
                   <!-- White clipboard sheet -->
-                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#e4f3ea" stroke-width="2"/>
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#e4f3ea"
+                    stroke-width="2" />
                   <!-- Top clip -->
-                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipGreen)"/>
+                  <path
+                    d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z"
+                    fill="url(#clipGreen)" />
 
                   <!-- Math formulas written on sheet -->
-                  <g clip-path="url(#cceSheetClip)" fill="#0b162c" font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-style="italic" font-weight="600">
+                  <g clip-path="url(#cceSheetClip)" fill="#0b162c"
+                    font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-style="italic"
+                    font-weight="600">
                     <text x="53" y="57" font-size="13.5">a² + b² = c²</text>
                     <text x="51" y="76" font-size="12.5">(a + b)² =</text>
                     <text x="61" y="93" font-size="12">a² + 2ab + b²</text>
@@ -109,32 +121,33 @@
                 <!-- Green Stopwatch -->
                 <g filter="url(#watchDrop)">
                   <!-- Top crown & side button -->
-                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f9f59"/>
-                  <rect x="154" y="85" width="6" height="6" fill="#0d874b"/>
-                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#18be6b"/>
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f9f59" />
+                  <rect x="154" y="85" width="6" height="6" fill="#0d874b" />
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#18be6b" />
                   <!-- Outer green rim -->
-                  <circle cx="157" cy="124" r="34" fill="url(#watchGreen)"/>
+                  <circle cx="157" cy="124" r="34" fill="url(#watchGreen)" />
                   <!-- Clock face -->
-                  <circle cx="157" cy="124" r="25" fill="#f7fbf9"/>
-                  <circle cx="157" cy="124" r="25" stroke="#d9eee2" stroke-width="1.5"/>
+                  <circle cx="157" cy="124" r="25" fill="#f7fbf9" />
+                  <circle cx="157" cy="124" r="25" stroke="#d9eee2" stroke-width="1.5" />
                   <!-- Dial tick marks -->
                   <g stroke="#9ab8a8" stroke-linecap="round">
-                    <line x1="157" y1="102" x2="157" y2="106" stroke-width="2"/>
-                    <line x1="157" y1="142" x2="157" y2="146" stroke-width="2"/>
-                    <line x1="135" y1="124" x2="139" y2="124" stroke-width="2"/>
-                    <line x1="175" y1="124" x2="179" y2="124" stroke-width="2"/>
-                    <line x1="168" y1="105" x2="166.5" y2="107.6" stroke-width="1.4"/>
-                    <line x1="176" y1="113" x2="173.4" y2="114.5" stroke-width="1.4"/>
-                    <line x1="176" y1="135" x2="173.4" y2="133.5" stroke-width="1.4"/>
-                    <line x1="168" y1="143" x2="166.5" y2="140.4" stroke-width="1.4"/>
-                    <line x1="146" y1="143" x2="147.5" y2="140.4" stroke-width="1.4"/>
-                    <line x1="138" y1="135" x2="140.6" y2="133.5" stroke-width="1.4"/>
-                    <line x1="138" y1="113" x2="140.6" y2="114.5" stroke-width="1.4"/>
-                    <line x1="146" y1="105" x2="147.5" y2="107.6" stroke-width="1.4"/>
+                    <line x1="157" y1="102" x2="157" y2="106" stroke-width="2" />
+                    <line x1="157" y1="142" x2="157" y2="146" stroke-width="2" />
+                    <line x1="135" y1="124" x2="139" y2="124" stroke-width="2" />
+                    <line x1="175" y1="124" x2="179" y2="124" stroke-width="2" />
+                    <line x1="168" y1="105" x2="166.5" y2="107.6" stroke-width="1.4" />
+                    <line x1="176" y1="113" x2="173.4" y2="114.5" stroke-width="1.4" />
+                    <line x1="176" y1="135" x2="173.4" y2="133.5" stroke-width="1.4" />
+                    <line x1="168" y1="143" x2="166.5" y2="140.4" stroke-width="1.4" />
+                    <line x1="146" y1="143" x2="147.5" y2="140.4" stroke-width="1.4" />
+                    <line x1="138" y1="135" x2="140.6" y2="133.5" stroke-width="1.4" />
+                    <line x1="138" y1="113" x2="140.6" y2="114.5" stroke-width="1.4" />
+                    <line x1="146" y1="105" x2="147.5" y2="107.6" stroke-width="1.4" />
                   </g>
                   <!-- Hands -->
-                  <path d="M157 109V124L169 119" stroke="#0d281e" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="157" cy="124" r="3" fill="#0d9455"/>
+                  <path d="M157 109V124L169 119" stroke="#0d281e" stroke-width="3.6" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <circle cx="157" cy="124" r="3" fill="#0d9455" />
                 </g>
               </svg>
             </div>
@@ -143,15 +156,18 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label" data-i18n="progress">Progress</span>
-              <span class="folder-progress-value"><strong id="folderCompletedCount">0</strong>/{{ paper_count }} <span data-i18n="tests_unit">tests</span></span>
+              <span class="folder-progress-value"><strong id="folderCompletedCount">0</strong>/{{ paper_count }} <span
+                  data-i18n="tests_unit">tests</span></span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ paper_count }}" aria-valuenow="0" id="folderProgressBar">
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ paper_count }}"
+              aria-valuenow="0" id="folderProgressBar">
               <span class="folder-progress-fill" id="folderProgressFill"></span>
             </div>
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('series_page') }}"><span
+                data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
         {% endif %}
@@ -173,62 +189,71 @@
               <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <linearGradient id="boardTeal" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#2dd4bf"/>
-                    <stop offset="100%" stop-color="#0f766e"/>
+                    <stop offset="0%" stop-color="#2dd4bf" />
+                    <stop offset="100%" stop-color="#0f766e" />
                   </linearGradient>
                   <linearGradient id="clipTeal" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#14b8a6"/>
-                    <stop offset="100%" stop-color="#0d9488"/>
+                    <stop offset="0%" stop-color="#14b8a6" />
+                    <stop offset="100%" stop-color="#0d9488" />
                   </linearGradient>
                   <linearGradient id="watchTeal" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#14b8a6"/>
-                    <stop offset="100%" stop-color="#0f766e"/>
+                    <stop offset="0%" stop-color="#14b8a6" />
+                    <stop offset="100%" stop-color="#0f766e" />
                   </linearGradient>
-                  <filter id="cardDropTeal" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#115e59" flood-opacity="0.16"/>
+                  <filter id="cardDropTeal" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#115e59" flood-opacity="0.16" />
                   </filter>
-                  <filter id="watchDropTeal" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#115e59" flood-opacity="0.22"/>
+                  <filter id="watchDropTeal" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#115e59" flood-opacity="0.22" />
                   </filter>
                 </defs>
 
-                <circle cx="96" cy="96" r="64" fill="#ccfbf1" opacity="0.75"/>
-                <circle cx="28" cy="48" r="5" fill="#14b8a6"/>
+                <circle cx="96" cy="96" r="64" fill="#ccfbf1" opacity="0.75" />
+                <circle cx="28" cy="48" r="5" fill="#14b8a6" />
 
                 <g transform="rotate(6 105 92)" filter="url(#cardDropTeal)">
-                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardTeal)"/>
-                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ccfbf1" stroke-width="2"/>
-                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipTeal)"/>
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardTeal)" />
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ccfbf1"
+                    stroke-width="2" />
+                  <path
+                    d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z"
+                    fill="url(#clipTeal)" />
 
-                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#0d9488"/>
-                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#0d9488" />
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7" />
 
-                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#0d9488"/>
-                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#0d9488" />
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7" />
 
-                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#0d9488"/>
-                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#0d9488" />
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7" />
                 </g>
 
                 <g filter="url(#watchDropTeal)">
-                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f766e"/>
-                  <rect x="154" y="85" width="6" height="6" fill="#115e59"/>
-                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#14b8a6"/>
-                  <circle cx="157" cy="124" r="34" fill="url(#watchTeal)"/>
-                  <circle cx="157" cy="124" r="25" fill="#f0fdfa"/>
-                  <circle cx="157" cy="124" r="25" stroke="#ccfbf1" stroke-width="1.5"/>
-                  <line x1="157" y1="103" x2="157" y2="106" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="157" y1="142" x2="157" y2="145" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="136" y1="124" x2="139" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="175" y1="124" x2="178" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round"/>
-                  <path d="M157 110V124L168 120" stroke="#042f2e" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="157" cy="124" r="2.8" fill="#0f766e"/>
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#0f766e" />
+                  <rect x="154" y="85" width="6" height="6" fill="#115e59" />
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#14b8a6" />
+                  <circle cx="157" cy="124" r="34" fill="url(#watchTeal)" />
+                  <circle cx="157" cy="124" r="25" fill="#f0fdfa" />
+                  <circle cx="157" cy="124" r="25" stroke="#ccfbf1" stroke-width="1.5" />
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#99f6e4" stroke-width="2" stroke-linecap="round" />
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#99f6e4" stroke-width="2" stroke-linecap="round" />
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round" />
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#99f6e4" stroke-width="2" stroke-linecap="round" />
+                  <path d="M157 110V124L168 120" stroke="#042f2e" stroke-width="3.4" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <circle cx="157" cy="124" r="2.8" fill="#0f766e" />
                 </g>
               </svg>
             </div>
@@ -237,15 +262,18 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label" data-i18n="progress">Progress</span>
-              <span class="folder-progress-value"><strong id="gpscSeriesCompletedCount">0</strong>/{{ gpsc_paper_count }} <span data-i18n="tests_unit">tests</span></span>
+              <span class="folder-progress-value"><strong id="gpscSeriesCompletedCount">0</strong>/{{ gpsc_paper_count
+                }} <span data-i18n="tests_unit">tests</span></span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ gpsc_paper_count }}" aria-valuenow="0" id="gpscSeriesProgressBar">
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0"
+              aria-valuemax="{{ gpsc_paper_count }}" aria-valuenow="0" id="gpscSeriesProgressBar">
               <span class="folder-progress-fill" id="gpscSeriesProgressFill"></span>
             </div>
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('gpsc_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('gpsc_series_page') }}"><span
+                data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
         {% endif %}
@@ -267,62 +295,71 @@
               <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <linearGradient id="boardBlue" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#60a5fa"/>
-                    <stop offset="100%" stop-color="#2563eb"/>
+                    <stop offset="0%" stop-color="#60a5fa" />
+                    <stop offset="100%" stop-color="#2563eb" />
                   </linearGradient>
                   <linearGradient id="clipBlue" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#3b82f6"/>
-                    <stop offset="100%" stop-color="#1d4ed8"/>
+                    <stop offset="0%" stop-color="#3b82f6" />
+                    <stop offset="100%" stop-color="#1d4ed8" />
                   </linearGradient>
                   <linearGradient id="watchBlue" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#3b82f6"/>
-                    <stop offset="100%" stop-color="#1d4ed8"/>
+                    <stop offset="0%" stop-color="#3b82f6" />
+                    <stop offset="100%" stop-color="#1d4ed8" />
                   </linearGradient>
-                  <filter id="cardDropBlue" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#1e40af" flood-opacity="0.16"/>
+                  <filter id="cardDropBlue" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#1e40af" flood-opacity="0.16" />
                   </filter>
-                  <filter id="watchDropBlue" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#1e3a8a" flood-opacity="0.22"/>
+                  <filter id="watchDropBlue" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#1e3a8a" flood-opacity="0.22" />
                   </filter>
                 </defs>
 
-                <circle cx="96" cy="96" r="64" fill="#dbeafe" opacity="0.75"/>
-                <circle cx="28" cy="48" r="5" fill="#3b82f6"/>
+                <circle cx="96" cy="96" r="64" fill="#dbeafe" opacity="0.75" />
+                <circle cx="28" cy="48" r="5" fill="#3b82f6" />
 
                 <g transform="rotate(6 105 92)" filter="url(#cardDropBlue)">
-                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardBlue)"/>
-                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#dbeafe" stroke-width="2"/>
-                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipBlue)"/>
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardBlue)" />
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#dbeafe"
+                    stroke-width="2" />
+                  <path
+                    d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z"
+                    fill="url(#clipBlue)" />
 
-                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#2563eb"/>
-                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#2563eb" />
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#dce7f7" />
 
-                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#2563eb"/>
-                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#2563eb" />
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#dce7f7" />
 
-                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#2563eb"/>
-                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee"/>
-                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7"/>
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#2563eb" />
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#cbd9ee" />
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#dce7f7" />
                 </g>
 
                 <g filter="url(#watchDropBlue)">
-                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#2563eb"/>
-                  <rect x="154" y="85" width="6" height="6" fill="#1d4ed8"/>
-                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#3b82f6"/>
-                  <circle cx="157" cy="124" r="34" fill="url(#watchBlue)"/>
-                  <circle cx="157" cy="124" r="25" fill="#f8fafc"/>
-                  <circle cx="157" cy="124" r="25" stroke="#dbeafe" stroke-width="1.5"/>
-                  <line x1="157" y1="103" x2="157" y2="106" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="157" y1="142" x2="157" y2="145" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="136" y1="124" x2="139" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="175" y1="124" x2="178" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round"/>
-                  <path d="M157 110V124L168 120" stroke="#0f172a" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="157" cy="124" r="2.8" fill="#2563eb"/>
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#2563eb" />
+                  <rect x="154" y="85" width="6" height="6" fill="#1d4ed8" />
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#3b82f6" />
+                  <circle cx="157" cy="124" r="34" fill="url(#watchBlue)" />
+                  <circle cx="157" cy="124" r="25" fill="#f8fafc" />
+                  <circle cx="157" cy="124" r="25" stroke="#dbeafe" stroke-width="1.5" />
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" />
+                  <path d="M157 110V124L168 120" stroke="#0f172a" stroke-width="3.4" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <circle cx="157" cy="124" r="2.8" fill="#2563eb" />
                 </g>
               </svg>
             </div>
@@ -331,15 +368,18 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label" data-i18n="progress">Progress</span>
-              <span class="folder-progress-value"><strong id="civilCompletedCount">0</strong>/{{ civil_paper_count }} <span data-i18n="tests_unit">tests</span></span>
+              <span class="folder-progress-value"><strong id="civilCompletedCount">0</strong>/{{ civil_paper_count }}
+                <span data-i18n="tests_unit">tests</span></span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ civil_paper_count }}" aria-valuenow="0" id="civilProgressBar">
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0"
+              aria-valuemax="{{ civil_paper_count }}" aria-valuenow="0" id="civilProgressBar">
               <span class="folder-progress-fill" id="civilProgressFill"></span>
             </div>
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('civil_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('civil_series_page') }}"><span
+                data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
         {% endif %}
@@ -361,62 +401,71 @@
               <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
                   <linearGradient id="boardIndigo" x1="30" y1="20" x2="170" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#a78bfa"/>
-                    <stop offset="100%" stop-color="#6d28d9"/>
+                    <stop offset="0%" stop-color="#a78bfa" />
+                    <stop offset="100%" stop-color="#6d28d9" />
                   </linearGradient>
                   <linearGradient id="clipIndigo" x1="88" y1="6" x2="136" y2="40" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#8b5cf6"/>
-                    <stop offset="100%" stop-color="#5b21b6"/>
+                    <stop offset="0%" stop-color="#8b5cf6" />
+                    <stop offset="100%" stop-color="#5b21b6" />
                   </linearGradient>
                   <linearGradient id="watchIndigo" x1="125" y1="84" x2="195" y2="165" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#8b5cf6"/>
-                    <stop offset="100%" stop-color="#5b21b6"/>
+                    <stop offset="0%" stop-color="#8b5cf6" />
+                    <stop offset="100%" stop-color="#5b21b6" />
                   </linearGradient>
-                  <filter id="cardDropIndigo" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#4c1d95" flood-opacity="0.16"/>
+                  <filter id="cardDropIndigo" x="15" y="4" width="190" height="178" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#4c1d95" flood-opacity="0.16" />
                   </filter>
-                  <filter id="watchDropIndigo" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#4c1d95" flood-opacity="0.22"/>
+                  <filter id="watchDropIndigo" x="114" y="76" width="90" height="94" filterUnits="userSpaceOnUse"
+                    color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#4c1d95" flood-opacity="0.22" />
                   </filter>
                 </defs>
 
-                <circle cx="96" cy="96" r="64" fill="#ede9fe" opacity="0.8"/>
-                <circle cx="28" cy="48" r="5" fill="#8b5cf6"/>
+                <circle cx="96" cy="96" r="64" fill="#ede9fe" opacity="0.8" />
+                <circle cx="28" cy="48" r="5" fill="#8b5cf6" />
 
                 <g transform="rotate(6 105 92)" filter="url(#cardDropIndigo)">
-                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardIndigo)"/>
-                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ede9fe" stroke-width="2"/>
-                  <path d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z" fill="url(#clipIndigo)"/>
+                  <rect x="46" y="24" width="112" height="132" rx="18" fill="url(#boardIndigo)" />
+                  <rect x="40" y="22" width="110" height="132" rx="17" fill="#ffffff" stroke="#ede9fe"
+                    stroke-width="2" />
+                  <path
+                    d="M77 18C77 14 80 11 84 11H88C89 6 93 4 97 4C101 4 105 6 106 11H110C114 11 117 14 117 18V27C117 30 114 32 110 32H84C80 32 77 30 77 27V18Z"
+                    fill="url(#clipIndigo)" />
 
-                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#6d28d9"/>
-                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#d8d4f2"/>
-                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#e8e5f9"/>
+                  <rect x="54" y="46" width="21" height="21" rx="6" fill="#6d28d9" />
+                  <path d="M59.5 56.5L63 60L70 52.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="51" width="46" height="6.5" rx="3.25" fill="#d8d4f2" />
+                  <rect x="85" y="61" width="32" height="5" rx="2.5" fill="#e8e5f9" />
 
-                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#6d28d9"/>
-                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#d8d4f2"/>
-                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#e8e5f9"/>
+                  <rect x="54" y="79" width="21" height="21" rx="6" fill="#6d28d9" />
+                  <path d="M59.5 89.5L63 93L70 85.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="84" width="44" height="6.5" rx="3.25" fill="#d8d4f2" />
+                  <rect x="85" y="94" width="28" height="5" rx="2.5" fill="#e8e5f9" />
 
-                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#6d28d9"/>
-                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#d8d4f2"/>
-                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#e8e5f9"/>
+                  <rect x="54" y="112" width="21" height="21" rx="6" fill="#6d28d9" />
+                  <path d="M59.5 122.5L63 126L70 118.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <rect x="85" y="117" width="34" height="6.5" rx="3.25" fill="#d8d4f2" />
+                  <rect x="85" y="127" width="22" height="5" rx="2.5" fill="#e8e5f9" />
                 </g>
 
                 <g filter="url(#watchDropIndigo)">
-                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#6d28d9"/>
-                  <rect x="154" y="85" width="6" height="6" fill="#5b21b6"/>
-                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#8b5cf6"/>
-                  <circle cx="157" cy="124" r="34" fill="url(#watchIndigo)"/>
-                  <circle cx="157" cy="124" r="25" fill="#faf9ff"/>
-                  <circle cx="157" cy="124" r="25" stroke="#ede9fe" stroke-width="1.5"/>
-                  <line x1="157" y1="103" x2="157" y2="106" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="157" y1="142" x2="157" y2="145" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="136" y1="124" x2="139" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
-                  <line x1="175" y1="124" x2="178" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
-                  <path d="M157 110V124L168 120" stroke="#1e1b4b" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="157" cy="124" r="2.8" fill="#6d28d9"/>
+                  <rect x="150" y="79" width="14" height="7" rx="3" fill="#6d28d9" />
+                  <rect x="154" y="85" width="6" height="6" fill="#5b21b6" />
+                  <rect x="180" y="91" width="9" height="7" rx="2.5" transform="rotate(36 180 91)" fill="#8b5cf6" />
+                  <circle cx="157" cy="124" r="34" fill="url(#watchIndigo)" />
+                  <circle cx="157" cy="124" r="25" fill="#faf9ff" />
+                  <circle cx="157" cy="124" r="25" stroke="#ede9fe" stroke-width="1.5" />
+                  <line x1="157" y1="103" x2="157" y2="106" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="157" y1="142" x2="157" y2="145" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="136" y1="124" x2="139" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" />
+                  <line x1="175" y1="124" x2="178" y2="124" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round" />
+                  <path d="M157 110V124L168 120" stroke="#1e1b4b" stroke-width="3.4" stroke-linecap="round"
+                    stroke-linejoin="round" />
+                  <circle cx="157" cy="124" r="2.8" fill="#6d28d9" />
                 </g>
               </svg>
             </div>
@@ -425,15 +474,18 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label" data-i18n="progress">Progress</span>
-              <span class="folder-progress-value"><strong id="gpscCompletedCount">0</strong>/{{ gpsc_civil_paper_count }} <span data-i18n="tests_unit">tests</span></span>
+              <span class="folder-progress-value"><strong id="gpscCompletedCount">0</strong>/{{ gpsc_civil_paper_count
+                }} <span data-i18n="tests_unit">tests</span></span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ gpsc_civil_paper_count }}" aria-valuenow="0" id="gpscProgressBar">
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0"
+              aria-valuemax="{{ gpsc_civil_paper_count }}" aria-valuenow="0" id="gpscProgressBar">
               <span class="folder-progress-fill" id="gpscProgressFill"></span>
             </div>
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('gpsc_civil_series_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('gpsc_civil_series_page') }}"><span
+                data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
         {% endif %}
@@ -448,8 +500,10 @@
           <div class="updates-title-group">
             <span class="updates-icon-badge" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" width="20" height="20">
-                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Z" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round" />
               </svg>
             </span>
             <h2 id="updatesHeading" data-i18n="latest_updates">Latest Updates</h2>
@@ -462,16 +516,20 @@
             {% endif %}
           </div>
           {% if current_user and current_user.role == 'admin' %}
-          <a class="button button-primary admin-btn-sm updates-post-btn" href="{{ url_for('admin_page', tab='updates') }}" data-i18n="post_update">+ Post Update</a>
+          <a class="button button-primary admin-btn-sm updates-post-btn"
+            href="{{ url_for('admin_page', tab='updates') }}" data-i18n="post_update">+ Post Update</a>
           {% endif %}
         </div>
 
         {% if updates %}
         <ul class="updates-list updates-list--ticker" id="updatesTickerList">
           {% for u in updates %}
-          <li class="update-item{% if loop.first %} is-active{% endif %}{% if u.series %} update-item--{{ u.series }}{% endif %}" data-expires-at="{{ u.expires_at or '' }}">
+          <li
+            class="update-item{% if loop.first %} is-active{% endif %}{% if u.series %} update-item--{{ u.series }}{% endif %}"
+            data-expires-at="{{ u.expires_at or '' }}">
             <div class="update-item-top">
-              <span class="update-badge{% if u.series %} update-badge--{{ u.series }}{% endif %}" data-i18n="series_badge_{{ u.series or 'general' }}">{{ u.series_label }}</span>
+              <span class="update-badge{% if u.series %} update-badge--{{ u.series }}{% endif %}"
+                data-i18n="series_badge_{{ u.series or 'general' }}">{{ u.series_label }}</span>
               <span class="update-date">{{ u.date_display }}</span>
             </div>
             <div class="update-item-body">
@@ -481,7 +539,8 @@
               {% endif %}
             </div>
             {% if u.series_url %}
-            <a class="update-open-link" href="{{ u.series_url }}"><span data-i18n="open_series">Open Series</span> <span aria-hidden="true">→</span></a>
+            <a class="update-open-link" href="{{ u.series_url }}"><span data-i18n="open_series">Open Series</span> <span
+                aria-hidden="true">→</span></a>
             {% endif %}
           </li>
           {% endfor %}
@@ -490,13 +549,16 @@
           <div class="updates-empty">
             <span class="updates-empty-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" width="22" height="22">
-                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor" stroke-width="1.8"/>
-                <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor"
+                  stroke-width="1.8" />
+                <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round" />
               </svg>
             </span>
             <div class="updates-empty-copy">
               <strong data-i18n="updates_empty_title">All caught up!</strong>
-              <p data-i18n="updates_empty_msg">No updates posted right now. Announcements from admin will appear here.</p>
+              <p data-i18n="updates_empty_msg">No updates posted right now. Announcements from admin will appear here.
+              </p>
             </div>
           </div>
         </template>
@@ -504,8 +566,10 @@
         <div class="updates-empty">
           <span class="updates-empty-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" width="22" height="22">
-              <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor" stroke-width="1.8"/>
-              <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10Z" stroke="currentColor"
+                stroke-width="1.8" />
+              <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                stroke-linejoin="round" />
             </svg>
           </span>
           <div class="updates-empty-copy">
@@ -519,312 +583,362 @@
     {% endif %}
   </main>
 
+  {% if vis.footer_box %}
+  {% include '_footer_panel.html' %}
+  {% endif %}
+
   <script>
     (function () {
-      const userId = {{ current_user.id if current_user else 0 }};
-      const serverAttempted = new Set({{ attempted_ids | tojson }});
+      const userId = Number('{{ current_user.id if current_user else 0 }}');
+    const serverAttempted = new Set({{ attempted_ids | tojson }});
 
-      function updateFolderProgress(ids, countId, fillId, barId) {
-        const countEl = document.getElementById(countId);
-        const fillEl = document.getElementById(fillId);
-        const barEl = document.getElementById(barId);
-        if (!countEl || !fillEl || !barEl) return;
-        let completed = 0;
-        ids.forEach((id) => {
-          let done = serverAttempted.has(id);
-          if (!done) {
-            try {
-              const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
-              if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && (parsed.result || parsed.started)) done = true;
-              }
-            } catch (_) {}
-          }
-          if (done) completed++;
-        });
-        const total = ids.length || 1;
-        const pct = Math.min(100, Math.round((completed / total) * 100));
-        countEl.textContent = completed;
-        fillEl.style.width = `${pct}%`;
-        barEl.setAttribute('aria-valuenow', String(completed));
-      }
-
-      updateFolderProgress(
-        {{ papers | map(attribute='id') | list | tojson }},
-        'folderCompletedCount',
-        'folderProgressFill',
-        'folderProgressBar'
-      );
-      updateFolderProgress(
-        {{ gpsc_papers | map(attribute='id') | list | tojson }},
-        'gpscSeriesCompletedCount',
-        'gpscSeriesProgressFill',
-        'gpscSeriesProgressBar'
-      );
-      updateFolderProgress(
-        {{ civil_papers | map(attribute='id') | list | tojson }},
-        'civilCompletedCount',
-        'civilProgressFill',
-        'civilProgressBar'
-      );
-      updateFolderProgress(
-        {{ gpsc_civil_papers | map(attribute='id') | list | tojson }},
-        'gpscCompletedCount',
-        'gpscProgressFill',
-        'gpscProgressBar'
-      );
-
-      const HOME_LANG_KEY = 'the-vortex-home-lang';
-      let currentHomeLang = 'en';
-      try {
-        if (localStorage.getItem(HOME_LANG_KEY) === 'gu') currentHomeLang = 'gu';
-      } catch (_) {}
-
-      const I18N = {
-        en: {
-          pro_btn: 'Pro ₹99',
-          menu_login: 'Login',
-          menu_profile: 'My Profile',
-          menu_admin: 'Admin Panel',
-          menu_logout: 'Logout',
-          available_series: 'Available test series',
-          title_cce: 'CCE TEST\nSERIES',
-          title_gpsc: 'GPSC TEST\nSERIES',
-          title_civil: 'CIVIL ENGINEERING\nTEST',
-          progress: 'Progress',
-          tests_unit: 'tests',
-          continue_btn: 'Continue',
-          latest_updates: 'Latest Updates',
-          post_update: '+ Post Update',
-          open_series: 'Open Series',
-          updates_empty_title: 'All caught up!',
-          updates_empty_msg: 'No updates posted right now. Announcements from admin will appear here.',
-          series_badge_general: 'General Update',
-          series_badge_cce: 'GSSSB CCE',
-          series_badge_gpsc: 'GPSC',
-          series_badge_civil: 'GSSSB Civil',
-          series_badge_gpsc_civil: 'GPSC Civil',
-          live_label: 'Live',
-          new_suffix: 'New',
-          empty_quote_fallback: 'Welcome to The Vortex Test Series.',
-        },
-        gu: {
-          pro_btn: 'પ્રો ₹99',
-          menu_login: 'લૉગિન',
-          menu_profile: 'મારી પ્રોફાઇલ',
-          menu_admin: 'એડમિન પેનલ',
-          menu_logout: 'લૉગઆઉટ',
-          available_series: 'ઉપલબ્ધ ટેસ્ટ સિરીઝ',
-          title_cce: 'CCE ટેસ્ટ\nસિરીઝ',
-          title_gpsc: 'GPSC ટેસ્ટ\nસિરીઝ',
-          title_civil: 'સિવિલ એન્જિનિયરિંગ\nટેસ્ટ',
-          progress: 'પ્રગતિ',
-          tests_unit: 'ટેસ્ટ',
-          continue_btn: 'આગળ વધો',
-          latest_updates: 'તાજા અપડેટ્સ',
-          post_update: '+ અપડેટ મૂકો',
-          open_series: 'સિરીઝ ખોલો',
-          updates_empty_title: 'બધું અપડેટેડ છે!',
-          updates_empty_msg: 'હાલમાં કોઈ અપડેટ નથી. એડમિન દ્વારા મૂકવામાં આવેલી જાહેરાતો અહીં દેખાશે.',
-          series_badge_general: 'સામાન્ય અપડેટ',
-          series_badge_cce: 'GSSSB CCE',
-          series_badge_gpsc: 'GPSC',
-          series_badge_civil: 'GSSSB સિવિલ',
-          series_badge_gpsc_civil: 'GPSC સિવિલ',
-          live_label: 'લાઇવ',
-          new_suffix: 'નવા',
-          empty_quote_fallback: 'ધ વોર્ટેક્સ ટેસ્ટ સિરીઝમાં આપનું સ્વાગત છે.',
-        },
-      };
-
-      const HERO_QUOTES_GU = {
-        'Every mistake you make in a test series is one less mistake you will make on exam day.':
-          'ટેસ્ટ સિરીઝમાં તમે કરેલી દરેક ભૂલ, પરીક્ષાના દિવસે થનારી એક ભૂલ ઓછી કરે છે.',
-        'Treat every mock test like the final exam, so the final exam feels like just another mock test.':
-          'દરેક મોક ટેસ્ટને અંતિમ પરીક્ષાની જેમ જ આપો, જેથી અસલી પરીક્ષા પણ એક સામાન્ય મોક ટેસ્ટ જેવી જ લાગે.',
-        "Don't fear a low score in a test series; fear walking into the real exam without knowing your weak spots.":
-          'ટેસ્ટ સિરીઝમાં ઓછા ગુણથી ડરો નહીં; તમારી નબળાઈઓ જાણ્યા વિના અસલી પરીક્ષામાં જવાથી ડરો.',
-        "A test series doesn't just measure your knowledge—it builds the speed, accuracy, and temperament to perform under pressure.":
-          'ટેસ્ટ સિરીઝ ફક્ત તમારા જ્ઞાનને માપતી નથી—તે દબાણમાં શ્રેષ્ઠ પ્રદર્શન કરવાની ઝડપ, ચોકસાઈ અને મજબૂત મનોબળ પણ બનાવે છે.',
-        'Studying builds the foundation, but consistent testing turns that preparation into a rank.':
-          'અભ્યાસ પાયો મજબૂત બનાવે છે, પરંતુ સતત ટેસ્ટ આપવાથી જ તે તૈયારી રેન્કમાં બદલાય છે.',
-        "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up.":
-          'અટકશો નહીં. તોફાન ગમે તેટલું મુશ્કેલ કેમ ન હોય. જો તમે અડગ રહેશો, તો એ દિવસ જરૂર આવશે જ્યારે તમે કહેશો: મને ખુશી છે કે મેં હાર ન માની.',
-      };
-
-      function applyI18nToNode(root) {
-        const dict = I18N[currentHomeLang] || I18N.en;
-        (root || document).querySelectorAll('[data-i18n]').forEach((node) => {
-          const key = node.dataset.i18n;
-          if (key && dict[key] !== undefined) {
-            node.textContent = dict[key];
-          }
-        });
-      }
-
-      const heroQuotes = {{ hero_quotes | tojson }};
-      const quoteEl = document.getElementById('heroQuote');
-      let quoteIdx = 0;
-
-      function formatQuoteText(raw) {
-        if (!raw) return I18N[currentHomeLang].empty_quote_fallback;
-        if (currentHomeLang === 'gu') {
-          return HERO_QUOTES_GU[raw] || raw;
-        }
-        return raw;
-      }
-
-      function renderActiveQuote() {
-        if (!quoteEl) return;
-        const raw = heroQuotes.length ? heroQuotes[quoteIdx] : '';
-        quoteEl.textContent = `"${formatQuoteText(raw)}"`;
-      }
-
-      if (quoteEl) {
-        renderActiveQuote();
-        if (heroQuotes.length > 1) {
-          setInterval(() => {
-            quoteEl.classList.add('is-switching');
-            setTimeout(() => {
-              quoteIdx = (quoteIdx + 1) % heroQuotes.length;
-              renderActiveQuote();
-              quoteEl.classList.remove('is-switching');
-              quoteEl.classList.add('is-entering');
-              void quoteEl.offsetWidth;
-              quoteEl.classList.remove('is-entering');
-            }, 360);
-          }, 7000);
-        }
-      }
-
-      const updatesCard = document.querySelector('#portalUpdatesBox .updates-card');
-      const updatesList = document.getElementById('updatesTickerList');
-      const liveCountEl = document.getElementById('updatesLiveCount');
-      let currentUpdatesCount = updatesList ? updatesList.querySelectorAll('.update-item').length : 0;
-
-      function syncLiveCountLabel() {
-        if (!liveCountEl) return;
-        const dict = I18N[currentHomeLang] || I18N.en;
-        liveCountEl.textContent = currentUpdatesCount > 0
-          ? `${currentUpdatesCount} ${dict.new_suffix}`
-          : dict.live_label;
-      }
-
-      if (updatesCard && updatesList) {
-        let updateItems = Array.from(updatesList.querySelectorAll('.update-item'));
-        const stepPill = document.getElementById('updatesStepPill');
-        const emptyTpl = document.getElementById('updatesEmptyTemplate');
-        let activeIdx = 0;
-        let tickerPaused = false;
-        let tickerTimer = null;
-        let expiryTimer = null;
-        let isAnimating = false;
-
-        function renderEmptyState() {
-          if (tickerTimer) { clearInterval(tickerTimer); tickerTimer = null; }
-          if (expiryTimer) { clearInterval(expiryTimer); expiryTimer = null; }
-          if (stepPill) stepPill.hidden = true;
-          currentUpdatesCount = 0;
-          syncLiveCountLabel();
-          updatesList.remove();
-          if (emptyTpl && emptyTpl.content) {
-            updatesCard.appendChild(emptyTpl.content.cloneNode(true));
-            applyI18nToNode(updatesCard);
-          }
-        }
-
-        function pruneExpired() {
-          const nowMs = Date.now();
-          let activeRemoved = false;
-          const activeEl = updateItems[activeIdx];
-          updateItems = updateItems.filter((item) => {
-            const expMs = Date.parse(item.dataset.expiresAt || '');
-            if (Number.isFinite(expMs) && nowMs >= expMs) {
-              if (item === activeEl) activeRemoved = true;
-              item.remove();
-              return false;
+    function updateFolderProgress(ids, countId, fillId, barId) {
+      const countEl = document.getElementById(countId);
+      const fillEl = document.getElementById(fillId);
+      const barEl = document.getElementById(barId);
+      if (!countEl || !fillEl || !barEl) return;
+      let completed = 0;
+      ids.forEach((id) => {
+        let done = serverAttempted.has(id);
+        if (!done) {
+          try {
+            const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && (parsed.result || parsed.started)) done = true;
             }
-            return true;
+          } catch (_) { }
+        }
+        if (done) completed++;
+      });
+      const total = ids.length || 1;
+      const pct = Math.min(100, Math.round((completed / total) * 100));
+      countEl.textContent = completed;
+      fillEl.style.width = `${pct}%`;
+      barEl.setAttribute('aria-valuenow', String(completed));
+    }
+
+    updateFolderProgress(
+      {{ papers | map(attribute = 'id') | list | tojson }},
+      'folderCompletedCount',
+      'folderProgressFill',
+      'folderProgressBar'
+    );
+    updateFolderProgress(
+      {{ gpsc_papers | map(attribute = 'id') | list | tojson }},
+      'gpscSeriesCompletedCount',
+      'gpscSeriesProgressFill',
+      'gpscSeriesProgressBar'
+    );
+    updateFolderProgress(
+      {{ civil_papers | map(attribute = 'id') | list | tojson }},
+      'civilCompletedCount',
+      'civilProgressFill',
+      'civilProgressBar'
+    );
+    updateFolderProgress(
+      {{ gpsc_civil_papers | map(attribute = 'id') | list | tojson }},
+      'gpscCompletedCount',
+      'gpscProgressFill',
+      'gpscProgressBar'
+    );
+
+    const HOME_LANG_KEY = 'the-vortex-home-lang';
+    let currentHomeLang = 'en';
+    try {
+      if (localStorage.getItem(HOME_LANG_KEY) === 'gu') currentHomeLang = 'gu';
+    } catch (_) { }
+
+    const I18N = {
+      en: {
+        pro_btn: 'Pro ₹99',
+        menu_login: 'Login',
+        menu_profile: 'My Profile',
+        menu_admin: 'Admin Panel',
+        menu_logout: 'Logout',
+        available_series: 'Available test series',
+        title_cce: 'CCE TEST\nSERIES',
+        title_gpsc: 'GPSC TEST\nSERIES',
+        title_civil: 'CIVIL ENGINEERING\nTEST',
+        progress: 'Progress',
+        tests_unit: 'tests',
+        continue_btn: 'Continue',
+        latest_updates: 'Latest Updates',
+        post_update: '+ Post Update',
+        open_series: 'Open Series',
+        updates_empty_title: 'All caught up!',
+        updates_empty_msg: 'No updates posted right now. Announcements from admin will appear here.',
+        series_badge_general: 'General Update',
+        series_badge_cce: 'GSSSB CCE',
+        series_badge_gpsc: 'GPSC',
+        series_badge_civil: 'GSSSB Civil',
+        series_badge_gpsc_civil: 'GPSC Civil',
+        live_label: 'Live',
+        new_suffix: 'New',
+        empty_quote_fallback: 'Welcome to The Vortex Test Series.',
+        footer_contact: 'Contact Details',
+        footer_privacy: 'Privacy Policy',
+        footer_terms: 'Terms & Info',
+        footer_feedback: 'Feedback',
+      },
+      gu: {
+        pro_btn: 'પ્રો ₹99',
+        menu_login: 'લૉગિન',
+        menu_profile: 'મારી પ્રોફાઇલ',
+        menu_admin: 'એડમિન પેનલ',
+        menu_logout: 'લૉગઆઉટ',
+        available_series: 'ઉપલબ્ધ ટેસ્ટ સિરીઝ',
+        title_cce: 'CCE ટેસ્ટ\nસિરીઝ',
+        title_gpsc: 'GPSC ટેસ્ટ\nસિરીઝ',
+        title_civil: 'સિવિલ એન્જિનિયરિંગ\nટેસ્ટ',
+        progress: 'પ્રગતિ',
+        tests_unit: 'ટેસ્ટ',
+        continue_btn: 'આગળ વધો',
+        latest_updates: 'તાજા અપડેટ્સ',
+        post_update: '+ અપડેટ મૂકો',
+        open_series: 'સિરીઝ ખોલો',
+        updates_empty_title: 'બધું અપડેટેડ છે!',
+        updates_empty_msg: 'હાલમાં કોઈ અપડેટ નથી. એડમિન દ્વારા મૂકવામાં આવેલી જાહેરાતો અહીં દેખાશે.',
+        series_badge_general: 'સામાન્ય અપડેટ',
+        series_badge_cce: 'GSSSB CCE',
+        series_badge_gpsc: 'GPSC',
+        series_badge_civil: 'GSSSB સિવિલ',
+        series_badge_gpsc_civil: 'GPSC સિવિલ',
+        live_label: 'લાઇવ',
+        new_suffix: 'નવા',
+        empty_quote_fallback: 'ધ વોર્ટેક્સ ટેસ્ટ સિરીઝમાં આપનું સ્વાગત છે.',
+        footer_contact: 'સંપર્ક વિગતો',
+        footer_privacy: 'ગોપનીયતા નીતિ',
+        footer_terms: 'શરતો અને માહિતી',
+        footer_feedback: 'પ્રતિસાદ',
+      },
+    };
+
+    const HERO_QUOTES_GU = {
+      'Every mistake you make in a test series is one less mistake you will make on exam day.':
+        'ટેસ્ટ સિરીઝમાં તમે કરેલી દરેક ભૂલ, પરીક્ષાના દિવસે થનારી એક ભૂલ ઓછી કરે છે.',
+      'Treat every mock test like the final exam, so the final exam feels like just another mock test.':
+        'દરેક મોક ટેસ્ટને અંતિમ પરીક્ષાની જેમ જ આપો, જેથી અસલી પરીક્ષા પણ એક સામાન્ય મોક ટેસ્ટ જેવી જ લાગે.',
+      "Don't fear a low score in a test series; fear walking into the real exam without knowing your weak spots.":
+        'ટેસ્ટ સિરીઝમાં ઓછા ગુણથી ડરો નહીં; તમારી નબળાઈઓ જાણ્યા વિના અસલી પરીક્ષામાં જવાથી ડરો.',
+      "A test series doesn't just measure your knowledge—it builds the speed, accuracy, and temperament to perform under pressure.":
+        'ટેસ્ટ સિરીઝ ફક્ત તમારા જ્ઞાનને માપતી નથી—તે દબાણમાં શ્રેષ્ઠ પ્રદર્શન કરવાની ઝડપ, ચોકસાઈ અને મજબૂત મનોબળ પણ બનાવે છે.',
+      'Studying builds the foundation, but consistent testing turns that preparation into a rank.':
+        'અભ્યાસ પાયો મજબૂત બનાવે છે, પરંતુ સતત ટેસ્ટ આપવાથી જ તે તૈયારી રેન્કમાં બદલાય છે.',
+      "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up.":
+        'અટકશો નહીં. તોફાન ગમે તેટલું મુશ્કેલ કેમ ન હોય. જો તમે અડગ રહેશો, તો એ દિવસ જરૂર આવશે જ્યારે તમે કહેશો: મને ખુશી છે કે મેં હાર ન માની.',
+    };
+
+    function applyI18nToNode(root) {
+      const dict = I18N[currentHomeLang] || I18N.en;
+      (root || document).querySelectorAll('[data-i18n]').forEach((node) => {
+        const key = node.dataset.i18n;
+        if (key && dict[key] !== undefined) {
+          node.textContent = dict[key];
+        }
+      });
+    }
+
+    const heroQuotes = {{ hero_quotes | tojson }};
+    const uniqueHeroQuotes = [];
+    const seenQuoteKeys = new Set();
+    (Array.isArray(heroQuotes) ? heroQuotes : []).forEach((q) => {
+      const clean = String(q || '').trim();
+      const norm = clean.toLowerCase().replace(/\s+/g, ' ');
+      if (clean && !seenQuoteKeys.has(norm)) {
+        seenQuoteKeys.add(norm);
+        uniqueHeroQuotes.push(clean);
+      }
+    });
+
+    const quoteEl = document.getElementById('heroQuote');
+    let quoteIdx = 0;
+    let quoteWaitTimer = null;
+    let quoteSwapTimer = null;
+    let quoteSwitching = false;
+
+    function formatQuoteText(raw) {
+      if (!raw) return I18N[currentHomeLang].empty_quote_fallback;
+      if (currentHomeLang === 'gu') {
+        return HERO_QUOTES_GU[raw] || raw;
+      }
+      return raw;
+    }
+
+    function renderActiveQuote() {
+      if (!quoteEl) return;
+      const raw = uniqueHeroQuotes.length ? uniqueHeroQuotes[quoteIdx] : '';
+      quoteEl.textContent = `"${formatQuoteText(raw)}"`;
+    }
+
+    function clearQuoteTimers() {
+      if (quoteWaitTimer) { clearTimeout(quoteWaitTimer); quoteWaitTimer = null; }
+      if (quoteSwapTimer) { clearTimeout(quoteSwapTimer); quoteSwapTimer = null; }
+      quoteSwitching = false;
+      if (quoteEl) quoteEl.classList.remove('is-switching', 'is-entering');
+    }
+
+    function scheduleNextQuote() {
+      clearQuoteTimers();
+      if (!quoteEl || uniqueHeroQuotes.length <= 1 || document.hidden) return;
+      quoteWaitTimer = setTimeout(() => {
+        if (quoteSwitching || document.hidden || uniqueHeroQuotes.length <= 1) return;
+        quoteSwitching = true;
+        quoteEl.classList.add('is-switching');
+        quoteSwapTimer = setTimeout(() => {
+          quoteIdx = (quoteIdx + 1) % uniqueHeroQuotes.length;
+          renderActiveQuote();
+          quoteEl.classList.remove('is-switching');
+          quoteEl.classList.add('is-entering');
+          void quoteEl.offsetWidth;
+          requestAnimationFrame(() => {
+            quoteEl.classList.remove('is-entering');
+            quoteSwitching = false;
+            scheduleNextQuote();
           });
-          if (!updateItems.length) {
-            renderEmptyState();
+        }, 360);
+      }, 7000);
+    }
+
+    if (quoteEl) {
+      renderActiveQuote();
+      if (uniqueHeroQuotes.length > 1) {
+        scheduleNextQuote();
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) clearQuoteTimers();
+          else scheduleNextQuote();
+        });
+      }
+    }
+
+    const updatesCard = document.querySelector('#portalUpdatesBox .updates-card');
+    const updatesList = document.getElementById('updatesTickerList');
+    const liveCountEl = document.getElementById('updatesLiveCount');
+    let currentUpdatesCount = updatesList ? updatesList.querySelectorAll('.update-item').length : 0;
+
+    function syncLiveCountLabel() {
+      if (!liveCountEl) return;
+      const dict = I18N[currentHomeLang] || I18N.en;
+      liveCountEl.textContent = currentUpdatesCount > 0
+        ? `${currentUpdatesCount} ${dict.new_suffix}`
+        : dict.live_label;
+    }
+
+    if (updatesCard && updatesList) {
+      let updateItems = Array.from(updatesList.querySelectorAll('.update-item'));
+      const stepPill = document.getElementById('updatesStepPill');
+      const emptyTpl = document.getElementById('updatesEmptyTemplate');
+      let activeIdx = 0;
+      let tickerPaused = false;
+      let tickerTimer = null;
+      let expiryTimer = null;
+      let isAnimating = false;
+
+      function renderEmptyState() {
+        if (tickerTimer) { clearInterval(tickerTimer); tickerTimer = null; }
+        if (expiryTimer) { clearInterval(expiryTimer); expiryTimer = null; }
+        if (stepPill) stepPill.hidden = true;
+        currentUpdatesCount = 0;
+        syncLiveCountLabel();
+        updatesList.remove();
+        if (emptyTpl && emptyTpl.content) {
+          updatesCard.appendChild(emptyTpl.content.cloneNode(true));
+          applyI18nToNode(updatesCard);
+        }
+      }
+
+      function pruneExpired() {
+        const nowMs = Date.now();
+        let activeRemoved = false;
+        const activeEl = updateItems[activeIdx];
+        updateItems = updateItems.filter((item) => {
+          const expMs = Date.parse(item.dataset.expiresAt || '');
+          if (Number.isFinite(expMs) && nowMs >= expMs) {
+            if (item === activeEl) activeRemoved = true;
+            item.remove();
             return false;
           }
-          if (activeIdx >= updateItems.length || activeRemoved) {
-            activeIdx = 0;
-            updateItems.forEach((item, idx) => {
-              item.classList.remove('is-switching', 'is-entering');
-              item.classList.toggle('is-active', idx === 0);
-            });
-          }
-          currentUpdatesCount = updateItems.length;
-          syncLiveCountLabel();
-          if (stepPill) {
-            stepPill.hidden = updateItems.length <= 1;
-            stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
-          }
-          if (updateItems.length <= 1 && tickerTimer) {
-            clearInterval(tickerTimer);
-            tickerTimer = null;
-          }
           return true;
-        }
-
-        if (pruneExpired()) {
-          expiryTimer = setInterval(pruneExpired, 30000);
-          if (updateItems.length > 1) {
-            updatesCard.addEventListener('mouseenter', () => { tickerPaused = true; });
-            updatesCard.addEventListener('mouseleave', () => { tickerPaused = false; });
-            updatesCard.addEventListener('focusin', () => { tickerPaused = true; });
-            updatesCard.addEventListener('focusout', () => { tickerPaused = false; });
-
-            tickerTimer = setInterval(() => {
-              if (tickerPaused || isAnimating || updateItems.length <= 1) return;
-              if (!pruneExpired() || updateItems.length <= 1) return;
-              const currentItem = updateItems[activeIdx];
-              isAnimating = true;
-              currentItem.classList.add('is-switching');
-              setTimeout(() => {
-                currentItem.classList.remove('is-active', 'is-switching');
-                if (!pruneExpired()) {
-                  isAnimating = false;
-                  return;
-                }
-                activeIdx = (activeIdx + 1) % updateItems.length;
-                const nextItem = updateItems[activeIdx];
-                nextItem.classList.add('is-active', 'is-entering');
-                void nextItem.offsetWidth;
-                nextItem.classList.remove('is-entering');
-                if (stepPill) stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
-                isAnimating = false;
-              }, 360);
-            }, 5000);
-          }
-        }
-      }
-
-      function setHomeLanguage(lang, { persist = true } = {}) {
-        currentHomeLang = lang === 'gu' ? 'gu' : 'en';
-        if (persist) {
-          try { localStorage.setItem(HOME_LANG_KEY, currentHomeLang); } catch (_) {}
-        }
-        document.documentElement.lang = currentHomeLang;
-        document.querySelectorAll('#homeLangToggle .header-lang-btn[data-lang]').forEach((btn) => {
-          btn.classList.toggle('is-active', btn.dataset.lang === currentHomeLang);
         });
-        applyI18nToNode(document);
+        if (!updateItems.length) {
+          renderEmptyState();
+          return false;
+        }
+        if (activeIdx >= updateItems.length || activeRemoved) {
+          activeIdx = 0;
+          updateItems.forEach((item, idx) => {
+            item.classList.remove('is-switching', 'is-entering');
+            item.classList.toggle('is-active', idx === 0);
+          });
+        }
+        currentUpdatesCount = updateItems.length;
         syncLiveCountLabel();
-        renderActiveQuote();
-        window.dispatchEvent(new CustomEvent('vortex:langchange', { detail: { lang: currentHomeLang } }));
+        if (stepPill) {
+          stepPill.hidden = updateItems.length <= 1;
+          stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
+        }
+        if (updateItems.length <= 1 && tickerTimer) {
+          clearInterval(tickerTimer);
+          tickerTimer = null;
+        }
+        return true;
       }
 
+      if (pruneExpired()) {
+        expiryTimer = setInterval(pruneExpired, 30000);
+        if (updateItems.length > 1) {
+          updatesCard.addEventListener('mouseenter', () => { tickerPaused = true; });
+          updatesCard.addEventListener('mouseleave', () => { tickerPaused = false; });
+          updatesCard.addEventListener('focusin', () => { tickerPaused = true; });
+          updatesCard.addEventListener('focusout', () => { tickerPaused = false; });
+
+          tickerTimer = setInterval(() => {
+            if (tickerPaused || isAnimating || updateItems.length <= 1) return;
+            if (!pruneExpired() || updateItems.length <= 1) return;
+            const currentItem = updateItems[activeIdx];
+            isAnimating = true;
+            currentItem.classList.add('is-switching');
+            setTimeout(() => {
+              currentItem.classList.remove('is-active', 'is-switching');
+              if (!pruneExpired()) {
+                isAnimating = false;
+                return;
+              }
+              activeIdx = (activeIdx + 1) % updateItems.length;
+              const nextItem = updateItems[activeIdx];
+              nextItem.classList.add('is-active', 'is-entering');
+              void nextItem.offsetWidth;
+              nextItem.classList.remove('is-entering');
+              if (stepPill) stepPill.textContent = `${activeIdx + 1} / ${updateItems.length}`;
+              isAnimating = false;
+            }, 360);
+          }, 5000);
+        }
+      }
+    }
+
+    function setHomeLanguage(lang, { persist = true } = {}) {
+      currentHomeLang = lang === 'gu' ? 'gu' : 'en';
+      if (persist) {
+        try { localStorage.setItem(HOME_LANG_KEY, currentHomeLang); } catch (_) { }
+      }
+      document.documentElement.lang = currentHomeLang;
       document.querySelectorAll('#homeLangToggle .header-lang-btn[data-lang]').forEach((btn) => {
-        btn.addEventListener('click', () => setHomeLanguage(btn.dataset.lang));
+        btn.classList.toggle('is-active', btn.dataset.lang === currentHomeLang);
       });
-      setHomeLanguage(currentHomeLang, { persist: false });
-    })();
+      applyI18nToNode(document);
+      syncLiveCountLabel();
+      renderActiveQuote();
+      window.dispatchEvent(new CustomEvent('vortex:langchange', { detail: { lang: currentHomeLang } }));
+    }
+
+    document.querySelectorAll('#homeLangToggle .header-lang-btn[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => setHomeLanguage(btn.dataset.lang));
+    });
+    setHomeLanguage(currentHomeLang, { persist: false });
+    }) ();
   </script>
   {% include '_vortex_widget.html' %}
 </body>
+
 </html>

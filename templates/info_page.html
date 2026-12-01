@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#172554" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>{{ page_meta.title }} — The Vortex</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11" />
+</head>
+
+<body class="home-page info-shell-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_subtitle = page_meta.eyebrow %}
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('home') }}">&larr; Portal</a>
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap info-wrap">
+    <section class="admin-card info-page-card">
+      <div class="info-page-head">
+        <div>
+          {% if page_meta.eyebrow %}
+          <span class="eyebrow info-eyebrow">{{ page_meta.eyebrow }}</span>
+          {% endif %}
+          <h1 class="info-page-title">{{ page_meta.title }}</h1>
+          {% if page_meta.subtitle %}
+          <p class="admin-subtext">{{ page_meta.subtitle }}</p>
+          {% endif %}
+        </div>
+        {% if current_user and current_user.role == 'admin' %}
+        <div class="info-admin-shortcut">
+          <a class="button button-outline admin-btn-sm"
+            href="{{ url_for('admin_page', tab='updates', info_section=section_key) }}#footerPointsCard">Edit in Admin
+            &rarr;</a>
+        </div>
+        {% endif %}
+      </div>
+
+      <nav class="info-tabs" aria-label="Information pages">
+        <a class="info-tab{% if section_key == 'contact' %} is-active{% endif %}"
+          href="{{ url_for('contact_page') }}">{{ all_sections.contact.title or 'Contact Details' }}</a>
+        <a class="info-tab{% if section_key == 'privacy' %} is-active{% endif %}"
+          href="{{ url_for('privacy_policy_page') }}">{{ all_sections.privacy.title or 'Privacy Policy' }}</a>
+        <a class="info-tab{% if section_key == 'terms' %} is-active{% endif %}" href="{{ url_for('terms_page') }}">{{
+          all_sections.terms.title or 'Terms & Conditions' }}</a>
+        <a class="info-tab{% if section_key == 'feedback' %} is-active{% endif %}" href="{{ url_for('feedback_page') }}">Feedback</a>
+      </nav>
+
+      {% if section_key == 'contact' and (page_meta.email or page_meta.phone or page_meta.whatsapp or page_meta.hours or
+      page_meta.address) %}
+      <div class="contact-cards-grid">
+        {% if page_meta.email %}
+        <div class="contact-info-card">
+          <span class="contact-info-kicker">Email Support</span>
+          <a class="contact-info-link" href="mailto:{{ page_meta.email }}">{{ page_meta.email }}</a>
+        </div>
+        {% endif %}
+        {% if page_meta.phone %}
+        <div class="contact-info-card">
+          <span class="contact-info-kicker">Phone / Helpline</span>
+          <a class="contact-info-link" href="tel:{{ page_meta.phone }}">{{ page_meta.phone }}</a>
+        </div>
+        {% endif %}
+        {% if page_meta.whatsapp %}
+        <div class="contact-info-card">
+          <span class="contact-info-kicker">WhatsApp / Telegram</span>
+          <p class="contact-info-value">{{ page_meta.whatsapp }}</p>
+        </div>
+        {% endif %}
+        {% if page_meta.hours %}
+        <div class="contact-info-card">
+          <span class="contact-info-kicker">Support Timing</span>
+          <p class="contact-info-value">{{ page_meta.hours }}</p>
+        </div>
+        {% endif %}
+        {% if page_meta.address %}
+        <div class="contact-info-card contact-info-card--wide">
+          <span class="contact-info-kicker">Office / Location</span>
+          <p class="contact-info-value">{{ page_meta.address }}</p>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if points %}
+      <ol class="info-points-list">
+        {% for p in points %}
+        <li class="info-point-item">
+          <span class="info-point-num">{{ loop.index }}</span>
+          <div class="info-point-body">
+            {% if p.label %}
+            <h2 class="info-point-label">{{ p.label }}</h2>
+            {% endif %}
+            <p class="info-point-text">{{ p.text }}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+      {% elif not (section_key == 'contact' and (page_meta.email or page_meta.phone or page_meta.whatsapp or
+      page_meta.hours or page_meta.address)) %}
+      <div class="updates-empty info-empty-box">
+        <strong>No details added yet</strong>
+        <p>Details will be updated soon by admin.</p>
+      </div>
+      {% endif %}
+    </section>
+  </main>
+
+  {% include '_footer_panel.html' %}
+  {% include '_vortex_widget.html' %}
+</body>
+
+</html>

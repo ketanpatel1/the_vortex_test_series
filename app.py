@@ -2004,6 +2004,222 @@ def admin_update_homepage_boxes():
     )
 
 
+_INFO_PAGE_PATHS = {
+    "contact": "/contact",
+    "privacy": "/privacy-policy",
+    "terms": "/terms",
+}
+
+
+def _render_info_page(section_key: str):
+    all_meta = db.get_info_pages_meta()
+    all_sections = {
+        sec: {**vals, "path": _INFO_PAGE_PATHS[sec]}
+        for sec, vals in all_meta.items()
+    }
+    meta = all_sections[section_key]
+    points = db.list_footer_points(section=section_key)
+    return render_template(
+        "info_page.html",
+        section_key=section_key,
+        page_meta=meta,
+        points=points,
+        all_sections=all_sections,
+    )
+
+
+@app.get("/contact")
+def contact_page():
+    return _render_info_page("contact")
+
+
+@app.get("/privacy-policy")
+def privacy_policy_page():
+    return _render_info_page("privacy")
+
+
+@app.get("/terms")
+def terms_page():
+    return _render_info_page("terms")
+
+
+@app.get("/api/info-pages")
+def get_info_pages_public_api():
+    """Return editable Contact, Privacy Policy, and Terms metadata plus points."""
+    section = request.args.get("section")
+    try:
+        points = db.list_footer_points(section=section)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"meta": db.get_info_pages_meta(), "points": points})
+
+
+@app.get("/api/admin/info-pages")
+@admin_required
+def admin_get_info_pages():
+    section = request.args.get("section")
+    try:
+        points = db.list_footer_points(section=section)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"meta": db.get_info_pages_meta(), "points": points})
+
+
+@app.put("/api/admin/info-pages/<section>")
+@admin_required
+def admin_update_info_page_meta(section: str):
+    payload = request.get_json(silent=True) or {}
+    try:
+        updated = db.update_info_page_meta(section, payload)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"page": updated, "meta": db.get_info_pages_meta()})
+
+
+@app.get("/api/footer-points")
+def list_footer_points_api():
+    """Return Contact, Privacy Policy, and Terms points for footer/info pages."""
+    section = request.args.get("section")
+    try:
+        points = db.list_footer_points(section=section)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"points": points})
+
+
+@app.get("/api/admin/footer-points")
+@admin_required
+def admin_list_footer_points():
+    section = request.args.get("section")
+    try:
+        points = db.list_footer_points(section=section)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"points": points})
+
+
+@app.post("/api/admin/footer-points")
+@admin_required
+def admin_create_footer_point():
+    payload = request.get_json(silent=True) or {}
+    section = str(payload.get("section") or "contact")
+    label = str(payload.get("label") or "")
+    text = str(payload.get("text") or "")
+    try:
+        point = db.create_footer_point(
+            section=section,
+            text=text,
+            label=label,
+            created_by=g.current_user["full_name"],
+        )
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"point": point}), 201
+
+
+@app.put("/api/admin/footer-points/<int:point_id>")
+@admin_required
+def admin_update_footer_point(point_id: int):
+    payload = request.get_json(silent=True) or {}
+    section = payload.get("section")
+    label = str(payload.get("label") or "")
+    text = str(payload.get("text") or "")
+    try:
+        updated = db.update_footer_point(
+            point_id,
+            section=str(section) if section is not None else None,
+            text=text,
+            label=label,
+        )
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if updated is None:
+        return jsonify({"error": "Point not found"}), 404
+    return jsonify({"point": updated})
+
+
+@app.delete("/api/admin/footer-points/<int:point_id>")
+@admin_required
+def admin_delete_footer_point(point_id: int):
+    if not db.delete_footer_point(point_id):
+        return jsonify({"error": "Point not found"}), 404
+    return jsonify({"status": "deleted"})
+
+
+@app.get("/feedback")
+def feedback_page():
+    """Render the dedicated user Feedback form page."""
+    _get_csrf_token()
+    all_meta = db.get_info_pages_meta()
+    return render_template(
+        "feedback.html",
+        section_key="feedback",
+        all_sections=all_meta,
+        feedback_categories=db.FEEDBACK_CATEGORY_LABELS,
+    )
+
+
+@app.post("/api/feedback")
+def submit_feedback_api():
+    """Accept feedback submissions from signed-in users or portal visitors."""
+    if not _verify_csrf():
+        return jsonify({"error": "Invalid CSRF token. Please refresh the page."}), 400
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = request.form
+    user = g.current_user
+    raw_name = str(payload.get("name") or "").strip()
+    raw_contact = str(payload.get("contact") or "").strip()
+    if user:
+        if not raw_name:
+            raw_name = str(user.get("full_name") or "").strip()
+        if not raw_contact:
+            raw_contact = str(user.get("email") or user.get("phone") or "").strip()
+    try:
+        fb = db.create_feedback(
+            user_id=user["id"] if user else None,
+            name=raw_name,
+            contact=raw_contact,
+            category=str(payload.get("category") or "general"),
+            rating=payload.get("rating", 5),
+            message=str(payload.get("message") or ""),
+        )
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(
+        {
+            "feedback": fb,
+            "message": "Thank you! Your feedback has been submitted.",
+        }
+    ), 201
+
+
+@app.get("/api/admin/feedback")
+@admin_required
+def admin_list_feedback():
+    return jsonify({"feedbacks": db.list_feedbacks()})
+
+
+@app.patch("/api/admin/feedback/<int:feedback_id>")
+@admin_required
+def admin_update_feedback(feedback_id: int):
+    payload = request.get_json(silent=True) or {}
+    status = str(payload.get("status") or "").strip().lower()
+    if status not in db.VALID_FEEDBACK_STATUSES:
+        return jsonify({"error": "Invalid status"}), 400
+    if not db.update_feedback_status(feedback_id, status):
+        return jsonify({"error": "Feedback not found"}), 404
+    return jsonify({"status": status})
+
+
+@app.delete("/api/admin/feedback/<int:feedback_id>")
+@admin_required
+def admin_delete_feedback(feedback_id: int):
+    if not db.delete_feedback(feedback_id):
+        return jsonify({"error": "Feedback not found"}), 404
+    return jsonify({"status": "deleted"})
+
+
 PAYMENT_AMOUNT_INR = Decimal("99.00")
 PAYMENT_AMOUNT_PAISE = 9900
 

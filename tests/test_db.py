@@ -1153,17 +1153,36 @@ def test_homepage_quotes_crud_and_admin_permissions():
     assert admin_client.put("/api/admin/quotes/999999", json={"text": "Missing quote"}).status_code == 404
     assert admin_client.delete("/api/admin/quotes/999999").status_code == 404
 
-    # Add new quote (outer quotes stripped cleanly)
+    # Add new quote (outer quotes stripped cleanly) & reject duplicate
     add_res = admin_client.post("/api/admin/quotes", json={"text": ' "Consistency beats intensity every time." '})
     assert add_res.status_code == 201
     added = add_res.get_json()["quote"]
     assert added["text"] == "Consistency beats intensity every time."
+    dup_res = admin_client.post("/api/admin/quotes", json={"text": "  consistency   beats intensity every time. "})
+    assert dup_res.status_code == 400
 
-    # Edit first quote
+    # Edit first quote & reject editing to an existing duplicate
     first_id = pub_quotes[0]["id"]
+    dup_edit = admin_client.put(f"/api/admin/quotes/{first_id}", json={"text": "Consistency beats intensity every time."})
+    assert dup_edit.status_code == 400
     edit_res = admin_client.put(f"/api/admin/quotes/{first_id}", json={"text": "Updated Champion Quote."})
     assert edit_res.status_code == 200
     assert edit_res.get_json()["quote"]["text"] == "Updated Champion Quote."
+
+    # Even if a duplicate row exists directly in DB, list_quotes deduplicates it
+    db.get_db()["quotes"].insert_one(
+        {
+            "id": 999,
+            "text": "updated   champion quote.",
+            "created_by": "Legacy",
+            "created_at": added["created_at"],
+            "updated_at": added["created_at"],
+        }
+    )
+    deduped_texts = [q["text"] for q in anon.get("/api/quotes").get_json()["quotes"]]
+    assert deduped_texts.count("Updated Champion Quote.") == 1
+    assert "updated   champion quote." not in deduped_texts
+    db.get_db()["quotes"].delete_one({"id": 999})
 
     # Remove second quote
     second_id = pub_quotes[1]["id"]
@@ -1388,3 +1407,298 @@ def test_admin_can_hide_and_unhide_homepage_boxes():
     assert 'href="/cce-test-series"' in home_restored
     assert 'id="portalUpdatesBox"' in home_restored
     assert 'id="heroQuote"' in home_restored
+
+
+def test_footer_panel_policy_pages_and_admin_crud():
+    anon = vortex_app.app.test_client()
+
+    # Homepage displays the bottom panel without the Vortex copyright line
+    home_html = anon.get("/").get_data(as_text=True)
+    assert 'id="portalFooterPanel"' in home_html
+    assert 'class="footer-brand-copy"' not in home_html
+    assert "Practice & Preparation Portal" not in home_html
+    assert 'href="/contact"' in home_html
+    assert 'href="/privacy-policy"' in home_html
+    assert 'href="/terms"' in home_html
+
+    # Dedicated public pages render seeded points cleanly
+    for path in ("/contact", "/privacy-policy", "/terms"):
+        resp = anon.get(path)
+        assert resp.status_code == 200
+        body = resp.get_data(as_text=True)
+        assert 'id="portalFooterPanel"' in body
+        assert 'class="info-point-item"' in body
+
+    pub_all = anon.get("/api/footer-points")
+    assert pub_all.status_code == 200
+    assert len(pub_all.get_json()["points"]) >= 3
+
+    pub_contact = anon.get("/api/footer-points?section=contact")
+    assert pub_contact.status_code == 200
+    assert all(p["section"] == "contact" for p in pub_contact.get_json()["points"])
+
+    # Auth enforcement
+    assert anon.get("/api/admin/footer-points").status_code == 401
+    assert anon.post("/api/admin/footer-points", json={"section": "contact", "text": "Anon test"}).status_code == 401
+
+    db.create_user("Info Student", "infouser@example.com", "Password123", phone="9876500911")
+    user_client = vortex_app.app.test_client()
+    ucsf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post(
+        "/login",
+        data={"csrf_token": ucsf, "identifier": "infouser@example.com", "password": "Password123"},
+    )
+    assert user_client.get("/api/admin/footer-points").status_code == 403
+    assert user_client.post("/api/admin/footer-points", json={"section": "contact", "text": "No perm"}).status_code == 403
+    assert user_client.put("/api/admin/footer-points/1", json={"section": "contact", "text": "No perm"}).status_code == 403
+    assert user_client.delete("/api/admin/footer-points/1").status_code == 403
+
+    # Admin login & admin DOM controls
+    db.create_user("Info Admin", "infoadmin@example.com", "Password123", phone="9876500912", role="admin")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "infoadmin@example.com", "password": "Password123"},
+    )
+
+    admin_html = admin_client.get("/admin").get_data(as_text=True)
+    assert 'id="footerPointsCard"' in admin_html
+    assert 'id="adminInfoPointsList"' in admin_html
+    assert 'id="addInfoPointBtn"' in admin_html
+    assert 'id="infoPointModal"' in admin_html
+
+    # Validation checks
+    assert admin_client.post("/api/admin/footer-points", json={"section": "unknown", "text": "Valid text"}).status_code == 400
+    assert admin_client.post("/api/admin/footer-points", json={"section": "contact", "text": "hi"}).status_code == 400
+    assert admin_client.put("/api/admin/footer-points/999999", json={"section": "privacy", "text": "Missing"}).status_code == 404
+    assert admin_client.delete("/api/admin/footer-points/999999").status_code == 404
+
+    # Create point in Contact Details
+    c_res = admin_client.post(
+        "/api/admin/footer-points",
+        json={
+            "section": "contact",
+            "label": "Office Helpline",
+            "text": "Call helpline Mon-Sat between 10 AM and 6 PM.",
+        },
+    )
+    assert c_res.status_code == 201
+    created = c_res.get_json()["point"]
+    assert created["section"] == "contact"
+
+    contact_html = anon.get("/contact").get_data(as_text=True)
+    assert "Office Helpline" in contact_html
+    assert "Call helpline Mon-Sat between 10 AM and 6 PM." in contact_html
+
+    # Update point text + move to Privacy Policy
+    u_res = admin_client.put(
+        f"/api/admin/footer-points/{created['id']}",
+        json={
+            "section": "privacy",
+            "label": "Session Data",
+            "text": "Test attempt records are stored strictly for student performance review.",
+        },
+    )
+    assert u_res.status_code == 200
+    assert u_res.get_json()["point"]["section"] == "privacy"
+    assert "Office Helpline" not in anon.get("/contact").get_data(as_text=True)
+    privacy_html = anon.get("/privacy-policy").get_data(as_text=True)
+    assert "Session Data" in privacy_html
+    assert "Test attempt records are stored strictly for student performance review." in privacy_html
+
+    # XSS payload is safely HTML-escaped on rendered pages
+    xss_res = admin_client.post(
+        "/api/admin/footer-points",
+        json={
+            "section": "terms",
+            "label": "<script>alert(1)</script>",
+            "text": "Read <script>alert(2)</script> carefully before exams.",
+        },
+    )
+    assert xss_res.status_code == 201
+    xss_id = xss_res.get_json()["point"]["id"]
+    terms_html = anon.get("/terms").get_data(as_text=True)
+    assert "<script>alert(1)</script>" not in terms_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in terms_html
+
+    # Remove created points
+    assert admin_client.delete(f"/api/admin/footer-points/{created['id']}").status_code == 200
+    assert admin_client.delete(f"/api/admin/footer-points/{xss_id}").status_code == 200
+    assert "Session Data" not in anon.get("/privacy-policy").get_data(as_text=True)
+
+    # Admin can toggle visibility of bottom footer panel via homepage-boxes
+    hide_res = admin_client.put(
+        "/api/admin/homepage-boxes",
+        json={"key": "footer_box", "visible": False},
+    )
+    assert hide_res.status_code == 200
+    assert 'id="portalFooterPanel"' not in anon.get("/").get_data(as_text=True)
+
+    show_res = admin_client.put(
+        "/api/admin/homepage-boxes",
+        json={"key": "footer_box", "visible": True},
+    )
+    assert show_res.status_code == 200
+    assert 'id="portalFooterPanel"' in anon.get("/").get_data(as_text=True)
+
+    # Non-admins cannot update page metadata or contact fields
+    assert anon.get("/api/admin/info-pages").status_code == 401
+    assert user_client.get("/api/admin/info-pages").status_code == 403
+    assert user_client.put("/api/admin/info-pages/contact", json={"title": "Hacked"}).status_code == 403
+
+    # Admin can inspect and edit Contact Details header + email/phone/whatsapp/hours/address
+    assert admin_client.put("/api/admin/info-pages/invalid", json={"title": "Test"}).status_code == 400
+    assert admin_client.put("/api/admin/info-pages/contact", json={"title": "A"}).status_code == 400
+
+    assert 'id="infoMetaForm"' in admin_html
+    assert 'id="infoMetaEmailInput"' in admin_html
+    assert 'id="infoMetaPhoneInput"' in admin_html
+
+    meta_res = admin_client.put(
+        "/api/admin/info-pages/contact",
+        json={
+            "eyebrow": "STUDENT DESK",
+            "title": "Vortex Helpdesk",
+            "subtitle": "Direct helpline and email support for students.",
+            "email": "helpdesk@example.com",
+            "phone": "+91 9876500001",
+            "whatsapp": "@vortexsupport",
+            "hours": "Daily 9 AM - 8 PM",
+            "address": "Ahmedabad, Gujarat",
+        },
+    )
+    assert meta_res.status_code == 200
+    updated_contact = anon.get("/contact").get_data(as_text=True)
+    assert "STUDENT DESK" in updated_contact
+    assert "Vortex Helpdesk" in updated_contact
+    assert "Direct helpline and email support for students." in updated_contact
+    assert 'href="mailto:helpdesk@example.com"' in updated_contact
+    assert 'href="tel:+91 9876500001"' in updated_contact
+    assert "@vortexsupport" in updated_contact
+    assert "Daily 9 AM - 8 PM" in updated_contact
+    assert "Ahmedabad, Gujarat" in updated_contact
+
+    priv_meta_res = admin_client.put(
+        "/api/admin/info-pages/privacy",
+        json={"title": "Data & Privacy Policy", "subtitle": "Updated policy subtitle."},
+    )
+    assert priv_meta_res.status_code == 200
+    assert "Data &amp; Privacy Policy" in anon.get("/privacy-policy").get_data(as_text=True)
+
+
+def test_feedback_page_submission_and_admin_management():
+    anon = vortex_app.app.test_client()
+
+    # Homepage bottom panel links to /feedback
+    home_html = anon.get("/").get_data(as_text=True)
+    assert 'href="/feedback"' in home_html
+
+    # /feedback renders options for rating, categories, and message
+    fb_html = anon.get("/feedback").get_data(as_text=True)
+    assert 'id="feedbackForm"' in fb_html
+    assert 'id="fbRatingGroup"' in fb_html
+    assert 'id="fbCategoryGroup"' in fb_html
+    assert 'id="portalFooterPanel"' in fb_html
+    csrf = _extract_csrf(fb_html)
+
+    # CSRF is required for feedback submissions
+    no_csrf = anon.post(
+        "/api/feedback",
+        json={"rating": 5, "category": "general", "message": "Missing CSRF should fail."},
+    )
+    assert no_csrf.status_code == 400
+
+    # Validation checks
+    bad_cat = anon.post(
+        "/api/feedback",
+        headers={"X-CSRF-Token": csrf},
+        json={"rating": 5, "category": "invalid_cat", "message": "Great platform!"},
+    )
+    assert bad_cat.status_code == 400
+
+    bad_rating = anon.post(
+        "/api/feedback",
+        headers={"X-CSRF-Token": csrf},
+        json={"rating": 9, "category": "general", "message": "Great platform!"},
+    )
+    assert bad_rating.status_code == 400
+
+    short_msg = anon.post(
+        "/api/feedback",
+        headers={"X-CSRF-Token": csrf},
+        json={"rating": 4, "category": "feature", "message": "ok"},
+    )
+    assert short_msg.status_code == 400
+
+    # Guest visitor submits valid feedback
+    guest_res = anon.post(
+        "/api/feedback",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "rating": 5,
+            "category": "feature",
+            "name": "Aspirant Guest",
+            "contact": "guest@example.com",
+            "message": "Please add sectional timer practice mode for CCE tests.",
+        },
+    )
+    assert guest_res.status_code == 201
+    guest_fb = guest_res.get_json()["feedback"]
+    assert guest_fb["status"] == "new"
+    assert guest_fb["rating"] == 5
+    assert guest_fb["category"] == "feature"
+
+    # Logged-in student auto-fills user identity when name/contact omitted
+    db.create_user("Feedback Student", "fbuser@example.com", "Password123", phone="9876500921")
+    user_client = vortex_app.app.test_client()
+    ucsf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post(
+        "/login",
+        data={"csrf_token": ucsf, "identifier": "fbuser@example.com", "password": "Password123"},
+    )
+    user_fb_csrf = _extract_csrf(user_client.get("/feedback").get_data(as_text=True))
+    user_res = user_client.post(
+        "/api/feedback",
+        headers={"X-CSRF-Token": user_fb_csrf},
+        json={
+            "rating": 4,
+            "category": "papers",
+            "message": "Hard shift geometry questions were very helpful!",
+        },
+    )
+    assert user_res.status_code == 201
+    user_fb = user_res.get_json()["feedback"]
+    assert user_fb["name"] == "Feedback Student"
+    assert user_fb["contact"] == "fbuser@example.com"
+
+    # Non-admins cannot access admin feedback management endpoints
+    assert anon.get("/api/admin/feedback").status_code == 401
+    assert user_client.get("/api/admin/feedback").status_code == 403
+    assert user_client.patch(f"/api/admin/feedback/{guest_fb['id']}", json={"status": "reviewed"}).status_code == 403
+    assert user_client.delete(f"/api/admin/feedback/{guest_fb['id']}").status_code == 403
+
+    # Admin lists, marks reviewed, and deletes feedback
+    db.create_user("Feedback Admin", "fbadmin@example.com", "Password123", phone="9876500922", role="admin")
+    admin_client = vortex_app.app.test_client()
+    acsf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": acsf, "identifier": "fbadmin@example.com", "password": "Password123"},
+    )
+    admin_html = admin_client.get("/admin").get_data(as_text=True)
+    assert 'id="adminFeedbackCard"' in admin_html
+    assert 'id="adminFeedbackList"' in admin_html
+
+    listed = admin_client.get("/api/admin/feedback").get_json()["feedbacks"]
+    assert len(listed) >= 2
+    assert any("sectional timer practice mode" in f["message"] for f in listed)
+
+    assert admin_client.patch(f"/api/admin/feedback/{guest_fb['id']}", json={"status": "bad"}).status_code == 400
+    assert admin_client.patch("/api/admin/feedback/999999", json={"status": "reviewed"}).status_code == 404
+    assert admin_client.patch(f"/api/admin/feedback/{guest_fb['id']}", json={"status": "reviewed"}).status_code == 200
+
+    assert admin_client.delete(f"/api/admin/feedback/{guest_fb['id']}").status_code == 200
+    assert admin_client.delete("/api/admin/feedback/999999").status_code == 404
+    remaining = admin_client.get("/api/admin/feedback").get_json()["feedbacks"]
+    assert all(f["id"] != guest_fb["id"] for f in remaining)

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#172554" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <title>Feedback — The Vortex</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11" />
+</head>
+<body class="home-page info-shell-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% set brand_subtitle = 'FEEDBACK & SUGGESTIONS' %}
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        <a class="header-pill-btn" href="{{ url_for('home') }}">&larr; Portal</a>
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap admin-wrap info-wrap">
+    <section class="admin-card info-page-card">
+      <div class="info-page-head">
+        <div>
+          <span class="eyebrow info-eyebrow">STUDENT FEEDBACK</span>
+          <h1 class="info-page-title">Share Your Feedback</h1>
+          <p class="admin-subtext">Tell us how we can improve mock tests, questions, speed, or overall portal experience.</p>
+        </div>
+        {% if current_user and current_user.role == 'admin' %}
+        <div class="info-admin-shortcut">
+          <a class="button button-outline admin-btn-sm" href="{{ url_for('admin_page', tab='reports') }}#adminFeedbackCard">View in Admin &rarr;</a>
+        </div>
+        {% endif %}
+      </div>
+
+      <nav class="info-tabs" aria-label="Information pages">
+        <a class="info-tab" href="{{ url_for('contact_page') }}">{{ all_sections.contact.title or 'Contact Details' }}</a>
+        <a class="info-tab" href="{{ url_for('privacy_policy_page') }}">{{ all_sections.privacy.title or 'Privacy Policy' }}</a>
+        <a class="info-tab" href="{{ url_for('terms_page') }}">{{ all_sections.terms.title or 'Terms & Conditions' }}</a>
+        <a class="info-tab is-active" href="{{ url_for('feedback_page') }}">Feedback</a>
+      </nav>
+
+      <div id="feedbackSuccessCard" class="feedback-success-card" hidden>
+        <div class="feedback-success-icon" aria-hidden="true">&#10003;</div>
+        <div>
+          <h2>Thank you for your feedback!</h2>
+          <p id="feedbackSuccessMsg">Your feedback has been recorded for The Vortex team to review.</p>
+          <div class="feedback-success-actions">
+            <button type="button" class="button button-primary" id="feedbackAnotherBtn">Send Another Feedback</button>
+            <a class="button button-outline" href="{{ url_for('home') }}">&larr; Back to Portal</a>
+          </div>
+        </div>
+      </div>
+
+      <form id="feedbackForm" class="feedback-form" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <div id="feedbackErrorBox" class="auth-alert" hidden role="alert"></div>
+
+        <div class="feedback-field-block">
+          <label class="report-field-label">1. How would you rate your experience?</label>
+          <input type="hidden" id="fbRatingInput" name="rating" value="5" />
+          <div class="fb-rating-group" id="fbRatingGroup" role="group" aria-label="Experience rating">
+            <button type="button" class="fb-rating-btn" data-rating="1" aria-pressed="false">1 &#9733; Poor</button>
+            <button type="button" class="fb-rating-btn" data-rating="2" aria-pressed="false">2 &#9733; Fair</button>
+            <button type="button" class="fb-rating-btn" data-rating="3" aria-pressed="false">3 &#9733; Good</button>
+            <button type="button" class="fb-rating-btn" data-rating="4" aria-pressed="false">4 &#9733; Very Good</button>
+            <button type="button" class="fb-rating-btn is-active" data-rating="5" aria-pressed="true">5 &#9733; Excellent</button>
+          </div>
+        </div>
+
+        <div class="feedback-field-block">
+          <label class="report-field-label">2. What is your feedback about?</label>
+          <input type="hidden" id="fbCategoryInput" name="category" value="general" />
+          <div class="fb-cat-group" id="fbCategoryGroup" role="group" aria-label="Feedback category">
+            {% for cat_key, cat_label in feedback_categories.items() %}
+            <button type="button" class="fb-cat-btn{% if loop.first %} is-active{% endif %}" data-category="{{ cat_key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ cat_label }}</button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="info-meta-grid">
+          <div>
+            <label class="report-field-label" for="fbNameInput">Your Name (Optional)</label>
+            <input id="fbNameInput" class="admin-input" type="text" maxlength="80" placeholder="Enter your name" value="{{ current_user.full_name if current_user else '' }}" />
+          </div>
+          <div>
+            <label class="report-field-label" for="fbContactInput">Email or Mobile (Optional)</label>
+            <input id="fbContactInput" class="admin-input" type="text" maxlength="120" placeholder="For follow-up if needed" value="{{ current_user.email if current_user else '' }}" />
+          </div>
+        </div>
+
+        <div class="feedback-field-block">
+          <div class="feedback-msg-head">
+            <label class="report-field-label" for="fbMessageInput" style="margin:0;">3. Your Feedback / Suggestion</label>
+            <span class="admin-meta-muted" id="fbCharCount">0 / 1500</span>
+          </div>
+          <textarea id="fbMessageInput" class="admin-input" rows="5" minlength="5" maxlength="1500" placeholder="Share suggestions, issue details, or features you would like to see..." required></textarea>
+        </div>
+
+        <div class="feedback-submit-row">
+          <button type="submit" class="button button-primary" id="fbSubmitBtn">Submit Feedback &rarr;</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  {% include '_footer_panel.html' %}
+  {% include '_vortex_widget.html' %}
+
+  <script>
+    (function () {
+      const form = document.getElementById('feedbackForm');
+      const successCard = document.getElementById('feedbackSuccessCard');
+      const successMsg = document.getElementById('feedbackSuccessMsg');
+      const errorBox = document.getElementById('feedbackErrorBox');
+      const ratingInput = document.getElementById('fbRatingInput');
+      const categoryInput = document.getElementById('fbCategoryInput');
+      const nameInput = document.getElementById('fbNameInput');
+      const contactInput = document.getElementById('fbContactInput');
+      const messageInput = document.getElementById('fbMessageInput');
+      const charCount = document.getElementById('fbCharCount');
+      const submitBtn = document.getElementById('fbSubmitBtn');
+      const anotherBtn = document.getElementById('feedbackAnotherBtn');
+
+      function showError(msg) {
+        if (!errorBox) return;
+        errorBox.textContent = msg;
+        errorBox.hidden = false;
+      }
+
+      function clearError() {
+        if (!errorBox) return;
+        errorBox.hidden = true;
+        errorBox.textContent = '';
+      }
+
+      document.querySelectorAll('#fbRatingGroup .fb-rating-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.rating || '5';
+          if (ratingInput) ratingInput.value = val;
+          document.querySelectorAll('#fbRatingGroup .fb-rating-btn').forEach((other) => {
+            const active = other === btn;
+            other.classList.toggle('is-active', active);
+            other.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+        });
+      });
+
+      document.querySelectorAll('#fbCategoryGroup .fb-cat-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.dataset.category || 'general';
+          if (categoryInput) categoryInput.value = val;
+          document.querySelectorAll('#fbCategoryGroup .fb-cat-btn').forEach((other) => {
+            const active = other === btn;
+            other.classList.toggle('is-active', active);
+            other.setAttribute('aria-pressed', active ? 'true' : 'false');
+          });
+        });
+      });
+
+      if (messageInput && charCount) {
+        const syncLen = () => {
+          charCount.textContent = `${messageInput.value.length} / 1500`;
+        };
+        messageInput.addEventListener('input', syncLen);
+        syncLen();
+      }
+
+      if (anotherBtn) {
+        anotherBtn.addEventListener('click', () => {
+          if (successCard) successCard.hidden = true;
+          if (form) form.hidden = false;
+          if (messageInput) {
+            messageInput.value = '';
+            if (charCount) charCount.textContent = '0 / 1500';
+            messageInput.focus();
+          }
+          clearError();
+        });
+      }
+
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          clearError();
+          const message = (messageInput ? messageInput.value : '').trim();
+          if (message.length < 5) {
+            showError('Please write at least 5 characters in your feedback.');
+            if (messageInput) messageInput.focus();
+            return;
+          }
+          const csrfInput = form.querySelector('input[name="csrf_token"]');
+          const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+          const csrfToken = (csrfInput ? csrfInput.value : '') || (csrfMeta ? csrfMeta.getAttribute('content') : '');
+          if (submitBtn) submitBtn.disabled = true;
+          try {
+            const res = await fetch('/api/feedback', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken || '',
+              },
+              body: JSON.stringify({
+                rating: Number(ratingInput ? ratingInput.value : 5) || 5,
+                category: categoryInput ? categoryInput.value : 'general',
+                name: nameInput ? nameInput.value.trim() : '',
+                contact: contactInput ? contactInput.value.trim() : '',
+                message,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(data.error || 'Unable to submit feedback right now.');
+            }
+            if (successMsg && data.message) successMsg.textContent = data.message;
+            form.hidden = true;
+            if (successCard) successCard.hidden = false;
+          } catch (err) {
+            showError(err.message || 'Unable to submit feedback right now.');
+          } finally {
+            if (submitBtn) submitBtn.disabled = false;
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+<footer class="site-header site-footer-bar" id="portalFooterPanel">
+  <div class="header-inner footer-inner">
+    <nav class="footer-nav-links" aria-label="Footer navigation">
+      <a class="header-pill-btn footer-nav-link{% if section_key|default('') == 'contact' %} is-active{% endif %}" href="{{ url_for('contact_page') }}" data-i18n="footer_contact">Contact Details</a>
+      <a class="header-pill-btn footer-nav-link{% if section_key|default('') == 'privacy' %} is-active{% endif %}" href="{{ url_for('privacy_policy_page') }}" data-i18n="footer_privacy">Privacy Policy</a>
+      <a class="header-pill-btn footer-nav-link{% if section_key|default('') == 'terms' %} is-active{% endif %}" href="{{ url_for('terms_page') }}" data-i18n="footer_terms">Terms &amp; Info</a>
+      <a class="header-pill-btn footer-nav-link{% if section_key|default('') == 'feedback' %} is-active{% endif %}" href="{{ url_for('feedback_page') }}" data-i18n="footer_feedback">Feedback</a>
+    </nav>
+  </div>
+</footer>

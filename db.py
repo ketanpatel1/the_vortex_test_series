@@ -41,8 +41,97 @@ HOMEPAGE_BOX_DEFS: tuple[dict[str, str], ...] = (
     {"key": "gpsc_civil", "label": "GPSC — Civil Engineering Test", "category": "Test Series Card"},
     {"key": "hero_box", "label": "Hero Motivational Quotes Banner", "category": "Homepage Section"},
     {"key": "updates_box", "label": "Latest Updates Box", "category": "Homepage Section"},
+    {"key": "footer_box", "label": "Bottom Contact & Policy Panel", "category": "Homepage Section"},
 )
 HOMEPAGE_BOX_KEYS: tuple[str, ...] = tuple(item["key"] for item in HOMEPAGE_BOX_DEFS)
+FOOTER_SECTION_LABELS: dict[str, str] = {
+    "contact": "Contact Details",
+    "privacy": "Privacy Policy",
+    "terms": "Terms & Conditions",
+}
+VALID_FOOTER_SECTIONS: tuple[str, ...] = tuple(FOOTER_SECTION_LABELS.keys())
+DEFAULT_INFO_PAGE_META: dict[str, dict[str, str]] = {
+    "contact": {
+        "eyebrow": "HELP & SUPPORT",
+        "title": "Contact Details",
+        "subtitle": "Support details and how to reach The Vortex Test Series team.",
+        "email": "",
+        "phone": "",
+        "whatsapp": "",
+        "hours": "Monday to Saturday, 10:00 AM - 6:00 PM IST",
+        "address": "",
+    },
+    "privacy": {
+        "eyebrow": "DATA & PRIVACY",
+        "title": "Privacy Policy",
+        "subtitle": "How your account, exam progress, and payment data are handled on The Vortex.",
+    },
+    "terms": {
+        "eyebrow": "PORTAL GUIDELINES",
+        "title": "Terms & Conditions",
+        "subtitle": "Mock exam rules, 99-day Pro Mode validity, and important guidelines.",
+    },
+}
+FEEDBACK_CATEGORY_LABELS: dict[str, str] = {
+    "general": "General Feedback",
+    "papers": "Test Series & Questions",
+    "feature": "Feature Request",
+    "bug": "Bug / Technical Issue",
+    "ui": "Design & Experience",
+}
+VALID_FEEDBACK_STATUSES: tuple[str, ...] = ("new", "reviewed")
+DEFAULT_FOOTER_POINTS: tuple[tuple[str, str, str], ...] = (
+    (
+        "contact",
+        "Portal Support Hours",
+        "Monday to Saturday, 10:00 AM - 6:00 PM IST for student account, test access, and Pro plan assistance.",
+    ),
+    (
+        "contact",
+        "Question & Answer Key Issues",
+        "Use the 'Report' button inside any exam paper or review card to report question text or answer key errors directly to admins.",
+    ),
+    (
+        "contact",
+        "Account & Billing Verification",
+        "Keep your registered email and 10-digit mobile number updated in My Profile so account verification, password resets, and Pro receipts reach you properly.",
+    ),
+    (
+        "privacy",
+        "Information We Collect",
+        "We store only the details needed for your account and test progress: Full Name, Email Address, Mobile Number, securely hashed password, exam attempts, and question reports.",
+    ),
+    (
+        "privacy",
+        "Payment Security",
+        "Pro Mode (₹99) payments are processed via Razorpay Checkout. Card numbers, UPI PINs, and banking credentials are never stored on The Vortex servers.",
+    ),
+    (
+        "privacy",
+        "Session & Language Preferences",
+        "Session cookies and browser storage are used solely to keep you signed in and remember your exam progress and English/Gujarati preferences.",
+    ),
+    (
+        "privacy",
+        "Data Control",
+        "You can update your profile name or mobile number anytime in My Profile or contact support to request account deletion.",
+    ),
+    (
+        "terms",
+        "Single Attempt Exam Rule",
+        "Once a mock test begins, exiting, refreshing, or navigating away automatically submits the attempt and opens the response review.",
+    ),
+    (
+        "terms",
+        "Pro Mode 99-Day Access",
+        "Pro Mode unlocks Hard shift papers and 2 attempts per paper for 99 days from the date of fee payment, after which renewal is required for Pro papers.",
+    ),
+    (
+        "terms",
+        "Educational Practice Disclaimer",
+        "The Vortex Test Series provides mock practice exams strictly for Gujarat competitive exam preparation.",
+    ),
+)
 
 _client: MongoClient | None = None
 _db_name_override: str | None = None
@@ -245,6 +334,14 @@ def _ensure_indexes(database: Database) -> None:
 
     quotes = database["quotes"]
     quotes.create_index([("id", ASCENDING)], unique=True)
+
+    footer_points = database["footer_points"]
+    footer_points.create_index([("id", ASCENDING)], unique=True)
+    footer_points.create_index([("section", ASCENDING), ("id", ASCENDING)])
+
+    feedbacks = database["feedbacks"]
+    feedbacks.create_index([("id", ASCENDING)], unique=True)
+    feedbacks.create_index([("status", ASCENDING), ("id", ASCENDING)])
 
 
 def init_db() -> None:
@@ -1436,13 +1533,27 @@ def _ensure_default_quotes(database: Database) -> None:
     )
 
 
+def _quote_norm_key(text: str) -> str:
+    return " ".join((text or "").strip().lower().split())
+
+
 def list_quotes() -> list[dict[str, Any]]:
-    """Return homepage hero quotes ordered cleanly by ID ascending."""
+    """Return unique homepage hero quotes ordered cleanly by ID ascending."""
     database = get_db()
     _ensure_default_quotes(database)
     docs = list(database["quotes"].find({}).sort("id", ASCENDING))
-    clean = [_doc_to_quote(d) for d in docs]
-    return [q for q in clean if q is not None]
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for d in docs:
+        q = _doc_to_quote(d)
+        if q is None:
+            continue
+        key = _quote_norm_key(q["text"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(q)
+    return unique
 
 
 def create_quote(text: str, created_by: str = "Admin") -> dict[str, Any]:
@@ -1451,6 +1562,10 @@ def create_quote(text: str, created_by: str = "Admin") -> dict[str, Any]:
     clean_author = created_by.strip() or "Admin"
     database = get_db()
     _ensure_default_quotes(database)
+    new_key = _quote_norm_key(clean_text)
+    for existing in database["quotes"].find({}):
+        if _quote_norm_key(existing.get("text", "")) == new_key:
+            raise ValidationError("This quote already exists")
     qid = _next_seq(database, "quotes")
     now_iso = _utc_now()
     doc = {
@@ -1469,6 +1584,10 @@ def update_quote(quote_id: int, text: str) -> dict[str, Any] | None:
     clean_text = _normalize_quote_text(text)
     database = get_db()
     _ensure_default_quotes(database)
+    new_key = _quote_norm_key(clean_text)
+    for existing in database["quotes"].find({"id": {"$ne": int(quote_id)}}):
+        if _quote_norm_key(existing.get("text", "")) == new_key:
+            raise ValidationError("This quote already exists")
     updated = database["quotes"].find_one_and_update(
         {"id": int(quote_id)},
         {"$set": {"text": clean_text, "updated_at": _utc_now()}},
@@ -1531,3 +1650,287 @@ def set_homepage_visibility(updates: dict[str, Any]) -> dict[str, bool]:
         upsert=True,
     )
     return get_homepage_visibility()
+
+
+def _normalize_footer_section(raw_section: str) -> str:
+    sec = (raw_section or "").strip().lower()
+    if sec not in FOOTER_SECTION_LABELS:
+        raise ValidationError("Invalid section. Choose contact, privacy, or terms.")
+    return sec
+
+
+def get_info_pages_meta() -> dict[str, dict[str, str]]:
+    """Return editable headings, subtitles, and contact info for info pages."""
+    database = get_db()
+    stored = database["settings"].find_one({"_id": "info_pages_meta"}) or {}
+    out: dict[str, dict[str, str]] = {}
+    for sec, defaults in DEFAULT_INFO_PAGE_META.items():
+        saved_sec = stored.get(sec)
+        merged: dict[str, str] = {}
+        for key, default_val in defaults.items():
+            if isinstance(saved_sec, dict) and key in saved_sec and saved_sec[key] is not None:
+                merged[key] = str(saved_sec[key]).strip()
+            else:
+                merged[key] = default_val
+        out[sec] = merged
+    return out
+
+
+def update_info_page_meta(section: str, updates: dict[str, Any]) -> dict[str, str]:
+    """Update editable heading, subtitle, and contact fields for one section."""
+    sec = _normalize_footer_section(section)
+    if not isinstance(updates, dict):
+        raise ValidationError("Update payload must be an object.")
+    defaults = DEFAULT_INFO_PAGE_META[sec]
+    max_lens = {
+        "eyebrow": 60,
+        "title": 80,
+        "subtitle": 400,
+        "email": 120,
+        "phone": 40,
+        "whatsapp": 80,
+        "hours": 140,
+        "address": 240,
+    }
+    current = get_info_pages_meta()[sec]
+    clean_sec: dict[str, str] = dict(current)
+    for key in defaults:
+        if key not in updates:
+            continue
+        val = str(updates[key] or "").strip()[: max_lens.get(key, 200)]
+        if key == "title" and len(val) < 2:
+            raise ValidationError("Page title must be at least 2 characters.")
+        clean_sec[key] = val
+
+    database = get_db()
+    database["settings"].update_one(
+        {"_id": "info_pages_meta"},
+        {"$set": {sec: clean_sec, "updated_at": _utc_now()}},
+        upsert=True,
+    )
+    return clean_sec
+
+
+def _doc_to_footer_point(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    sec = str(doc.get("section") or "contact").strip().lower()
+    if sec not in FOOTER_SECTION_LABELS:
+        sec = "contact"
+    return {
+        "id": int(doc["id"]),
+        "section": sec,
+        "section_label": FOOTER_SECTION_LABELS[sec],
+        "label": str(doc.get("label") or "").strip(),
+        "text": str(doc.get("text") or "").strip(),
+        "created_by": doc.get("created_by", "Admin"),
+        "created_at": doc["created_at"],
+        "updated_at": doc.get("updated_at") or doc["created_at"],
+    }
+
+
+def _ensure_default_footer_points(database: Database) -> None:
+    """Seed initial contact, privacy policy, and terms points once on first use."""
+    marker = database["counters"].find_one({"_id": "footer_points_seeded"})
+    if marker is not None:
+        return
+    col = database["footer_points"]
+    if col.count_documents({}, limit=1) == 0:
+        now_iso = _utc_now()
+        for sec, label, text in DEFAULT_FOOTER_POINTS:
+            pid = _next_seq(database, "footer_points")
+            col.insert_one(
+                {
+                    "id": pid,
+                    "section": sec,
+                    "label": label,
+                    "text": text,
+                    "created_by": "System",
+                    "created_at": now_iso,
+                    "updated_at": now_iso,
+                }
+            )
+    database["counters"].update_one(
+        {"_id": "footer_points_seeded"},
+        {"$set": {"seeded": True}},
+        upsert=True,
+    )
+
+
+def list_footer_points(section: str | None = None) -> list[dict[str, Any]]:
+    """Return footer info/policy points, optionally filtered by section."""
+    database = get_db()
+    _ensure_default_footer_points(database)
+    query: dict[str, Any] = {}
+    if section is not None and str(section).strip():
+        query["section"] = _normalize_footer_section(section)
+    docs = list(database["footer_points"].find(query).sort("id", ASCENDING))
+    clean = [_doc_to_footer_point(d) for d in docs]
+    return [item for item in clean if item is not None]
+
+
+def create_footer_point(
+    section: str,
+    text: str,
+    label: str = "",
+    created_by: str = "Admin",
+) -> dict[str, Any]:
+    """Add a Contact Details, Privacy Policy, or Terms point in MongoDB."""
+    clean_sec = _normalize_footer_section(section)
+    clean_text = (text or "").strip()[:1200]
+    if len(clean_text) < 3:
+        raise ValidationError("Point text must be at least 3 characters")
+    clean_label = (label or "").strip()[:80]
+    clean_author = (created_by or "").strip() or "Admin"
+
+    database = get_db()
+    _ensure_default_footer_points(database)
+    pid = _next_seq(database, "footer_points")
+    now_iso = _utc_now()
+    doc = {
+        "id": pid,
+        "section": clean_sec,
+        "label": clean_label,
+        "text": clean_text,
+        "created_by": clean_author,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    database["footer_points"].insert_one(doc)
+    return _doc_to_footer_point(doc)  # type: ignore[return-value]
+
+
+def update_footer_point(
+    point_id: int,
+    *,
+    section: str | None = None,
+    text: str,
+    label: str = "",
+) -> dict[str, Any] | None:
+    """Update an existing footer info/policy point by ID."""
+    clean_text = (text or "").strip()[:1200]
+    if len(clean_text) < 3:
+        raise ValidationError("Point text must be at least 3 characters")
+    clean_label = (label or "").strip()[:80]
+    updates: dict[str, Any] = {
+        "label": clean_label,
+        "text": clean_text,
+        "updated_at": _utc_now(),
+    }
+    if section is not None and str(section).strip():
+        updates["section"] = _normalize_footer_section(section)
+
+    database = get_db()
+    _ensure_default_footer_points(database)
+    updated = database["footer_points"].find_one_and_update(
+        {"id": int(point_id)},
+        {"$set": updates},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_footer_point(updated)
+
+
+def delete_footer_point(point_id: int) -> bool:
+    """Delete a footer info/policy point by ID."""
+    database = get_db()
+    _ensure_default_footer_points(database)
+    res = database["footer_points"].delete_one({"id": int(point_id)})
+    return res.deleted_count > 0
+
+
+def _doc_to_feedback(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    cat = str(doc.get("category") or "general").strip().lower()
+    if cat not in FEEDBACK_CATEGORY_LABELS:
+        cat = "general"
+    status = str(doc.get("status") or "new").strip().lower()
+    if status not in VALID_FEEDBACK_STATUSES:
+        status = "new"
+    return {
+        "id": int(doc["id"]),
+        "user_id": int(doc["user_id"]) if doc.get("user_id") is not None else None,
+        "name": str(doc.get("name") or "Anonymous").strip() or "Anonymous",
+        "contact": str(doc.get("contact") or "").strip(),
+        "category": cat,
+        "category_label": FEEDBACK_CATEGORY_LABELS[cat],
+        "rating": max(1, min(5, int(doc.get("rating") or 5))),
+        "message": str(doc.get("message") or "").strip(),
+        "status": status,
+        "created_at": doc["created_at"],
+        "updated_at": doc.get("updated_at") or doc["created_at"],
+    }
+
+
+def create_feedback(
+    *,
+    user_id: int | None = None,
+    name: str = "",
+    contact: str = "",
+    category: str = "general",
+    rating: Any = 5,
+    message: str = "",
+) -> dict[str, Any]:
+    """Store a user feedback submission in MongoDB."""
+    clean_cat = (category or "general").strip().lower()
+    if clean_cat not in FEEDBACK_CATEGORY_LABELS:
+        raise ValidationError("Please choose a valid feedback category.")
+    try:
+        clean_rating = int(rating)
+    except (TypeError, ValueError) as exc:
+        raise ValidationError("Rating must be between 1 and 5.") from exc
+    if clean_rating < 1 or clean_rating > 5:
+        raise ValidationError("Rating must be between 1 and 5.")
+    clean_msg = (message or "").strip()[:1500]
+    if len(clean_msg) < 5:
+        raise ValidationError("Feedback message must be at least 5 characters.")
+    clean_name = (name or "").strip()[:80] or "Anonymous"
+    clean_contact = (contact or "").strip()[:120]
+
+    database = get_db()
+    fb_id = _next_seq(database, "feedbacks")
+    now_iso = _utc_now()
+    doc = {
+        "id": fb_id,
+        "user_id": int(user_id) if user_id is not None else None,
+        "name": clean_name,
+        "contact": clean_contact,
+        "category": clean_cat,
+        "rating": clean_rating,
+        "message": clean_msg,
+        "status": "new",
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    database["feedbacks"].insert_one(doc)
+    return _doc_to_feedback(doc)  # type: ignore[return-value]
+
+
+def list_feedbacks() -> list[dict[str, Any]]:
+    """Return user feedbacks ordered with new submissions first, then newest."""
+    database = get_db()
+    docs = list(database["feedbacks"].find({}))
+    items = [_doc_to_feedback(d) for d in docs]
+    clean = [item for item in items if item is not None]
+    clean.sort(key=lambda f: (0 if f["status"] == "new" else 1, -f["id"]))
+    return clean
+
+
+def update_feedback_status(feedback_id: int, status: str) -> bool:
+    """Update a feedback item status to 'new' or 'reviewed'."""
+    clean_status = (status or "").strip().lower()
+    if clean_status not in VALID_FEEDBACK_STATUSES:
+        raise ValidationError("Invalid feedback status")
+    database = get_db()
+    res = database["feedbacks"].update_one(
+        {"id": int(feedback_id)},
+        {"$set": {"status": clean_status, "updated_at": _utc_now()}},
+    )
+    return res.matched_count > 0
+
+
+def delete_feedback(feedback_id: int) -> bool:
+    """Delete a feedback entry by ID."""
+    database = get_db()
+    res = database["feedbacks"].delete_one({"id": int(feedback_id)})
+    return res.deleted_count > 0

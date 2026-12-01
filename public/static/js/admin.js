@@ -13,7 +13,13 @@
   let updatesCache = [];
   let quotesCache = [];
   let boxesCache = [];
+  let infoPointsCache = [];
+  let infoMetaCache = {};
+  let feedbacksCache = [];
+  let activeFeedbackFilter = 'all';
   let editingQuoteId = null;
+  let activeInfoSection = 'contact';
+  let editingInfoPointId = null;
   let currentPaperId = null;
   let activeCategory = 'all';
   let editingQuestionNumber = null;
@@ -171,9 +177,13 @@
       loadHomepageBoxes();
       loadUpdates();
       loadQuotes();
+      loadInfoPoints();
     }
     if (tabId === 'usersTab') loadUsers();
-    if (tabId === 'reportsTab') loadReports();
+    if (tabId === 'reportsTab') {
+      loadReports();
+      loadFeedbacks();
+    }
     if (tabId === 'attemptsTab') loadAttempts();
   }
 
@@ -647,6 +657,324 @@
   }
 
   // -------------------------------------------------------------------------
+  // Contact Details, Privacy Policy & Terms (Metadata + Points CRUD)
+  // -------------------------------------------------------------------------
+  const adminInfoPointsList = el('adminInfoPointsList');
+  const adminInfoSectionTabs = el('adminInfoSectionTabs');
+  const previewInfoPageLink = el('previewInfoPageLink');
+  const addInfoPointBtn = el('addInfoPointBtn');
+  const refreshInfoPointsBtn = el('refreshInfoPointsBtn');
+  const infoMetaForm = el('infoMetaForm');
+  const infoMetaHeadingTitle = el('infoMetaHeadingTitle');
+  const infoMetaEyebrowInput = el('infoMetaEyebrowInput');
+  const infoMetaTitleInput = el('infoMetaTitleInput');
+  const infoMetaSubtitleInput = el('infoMetaSubtitleInput');
+  const infoContactFieldsWrap = el('infoContactFieldsWrap');
+  const infoMetaEmailInput = el('infoMetaEmailInput');
+  const infoMetaPhoneInput = el('infoMetaPhoneInput');
+  const infoMetaWhatsappInput = el('infoMetaWhatsappInput');
+  const infoMetaHoursInput = el('infoMetaHoursInput');
+  const infoMetaAddressInput = el('infoMetaAddressInput');
+  const infoMetaSaveBtn = el('infoMetaSaveBtn');
+  const infoPointsSubheading = el('infoPointsSubheading');
+  const infoPointModal = el('infoPointModal');
+  const infoPointModalBackdrop = el('infoPointModalBackdrop');
+  const infoPointModalClose = el('infoPointModalClose');
+  const infoPointModalCancel = el('infoPointModalCancel');
+  const infoPointModalTitle = el('infoPointModalTitle');
+  const infoPointForm = el('infoPointForm');
+  const infoSectionSelect = el('infoSectionSelect');
+  const infoLabelInput = el('infoLabelInput');
+  const infoTextInput = el('infoTextInput');
+  const infoPointSaveBtn = el('infoPointSaveBtn');
+
+  const INFO_SECTION_NAMES = {
+    contact: 'Contact Details',
+    privacy: 'Privacy Policy',
+    terms: 'Terms & Conditions',
+  };
+  const INFO_PAGE_URLS = {
+    contact: '/contact',
+    privacy: '/privacy-policy',
+    terms: '/terms',
+  };
+
+  function syncInfoMetaForm() {
+    const sec = INFO_SECTION_NAMES[activeInfoSection] ? activeInfoSection : 'contact';
+    const meta = infoMetaCache[sec] || {};
+    const isContact = sec === 'contact';
+    if (infoMetaHeadingTitle) {
+      infoMetaHeadingTitle.textContent = `${INFO_SECTION_NAMES[sec]} — ${isContact ? 'Page & Contact Settings' : 'Page Settings'}`;
+    }
+    if (infoMetaEyebrowInput) infoMetaEyebrowInput.value = meta.eyebrow || '';
+    if (infoMetaTitleInput) infoMetaTitleInput.value = meta.title || INFO_SECTION_NAMES[sec];
+    if (infoMetaSubtitleInput) infoMetaSubtitleInput.value = meta.subtitle || '';
+    if (infoContactFieldsWrap) infoContactFieldsWrap.hidden = !isContact;
+    if (isContact) {
+      if (infoMetaEmailInput) infoMetaEmailInput.value = meta.email || '';
+      if (infoMetaPhoneInput) infoMetaPhoneInput.value = meta.phone || '';
+      if (infoMetaWhatsappInput) infoMetaWhatsappInput.value = meta.whatsapp || '';
+      if (infoMetaHoursInput) infoMetaHoursInput.value = meta.hours || '';
+      if (infoMetaAddressInput) infoMetaAddressInput.value = meta.address || '';
+    }
+    if (infoMetaSaveBtn) {
+      infoMetaSaveBtn.textContent = isContact ? 'Save Page & Contact Details' : 'Save Page Details';
+    }
+  }
+
+  function setActiveInfoSection(section) {
+    const sec = INFO_SECTION_NAMES[section] ? section : 'contact';
+    activeInfoSection = sec;
+    if (adminInfoSectionTabs) {
+      adminInfoSectionTabs.querySelectorAll('[data-info-section]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.infoSection === sec);
+      });
+    }
+    if (previewInfoPageLink) {
+      previewInfoPageLink.href = INFO_PAGE_URLS[sec] || '/contact';
+    }
+    syncInfoMetaForm();
+    renderInfoPoints();
+  }
+
+  function openInfoPointModal(point) {
+    if (!infoPointModal) return;
+    if (point) {
+      editingInfoPointId = point.id;
+      if (infoPointModalTitle) infoPointModalTitle.textContent = 'Edit Info Point';
+      if (infoSectionSelect) infoSectionSelect.value = point.section || 'contact';
+      if (infoLabelInput) infoLabelInput.value = point.label || '';
+      if (infoTextInput) infoTextInput.value = point.text || '';
+      if (infoPointSaveBtn) infoPointSaveBtn.textContent = 'Update Point';
+    } else {
+      editingInfoPointId = null;
+      if (infoPointModalTitle) infoPointModalTitle.textContent = 'Add Info Point';
+      if (infoSectionSelect) {
+        infoSectionSelect.value = INFO_SECTION_NAMES[activeInfoSection] ? activeInfoSection : 'contact';
+      }
+      if (infoLabelInput) infoLabelInput.value = '';
+      if (infoTextInput) infoTextInput.value = '';
+      if (infoPointSaveBtn) infoPointSaveBtn.textContent = 'Save Point';
+    }
+    infoPointModal.hidden = false;
+    if (infoLabelInput) infoLabelInput.focus();
+  }
+
+  function closeInfoPointModal() {
+    if (!infoPointModal) return;
+    infoPointModal.hidden = true;
+    editingInfoPointId = null;
+  }
+
+  function renderInfoPoints() {
+    if (!adminInfoPointsList) return;
+    adminInfoPointsList.textContent = '';
+    const sec = INFO_SECTION_NAMES[activeInfoSection] ? activeInfoSection : 'contact';
+    const filtered = infoPointsCache.filter((p) => p.section === sec);
+    if (infoPointsSubheading) {
+      infoPointsSubheading.textContent = `${INFO_SECTION_NAMES[sec]} Points (${filtered.length})`;
+    }
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'updates-empty';
+      const strong = document.createElement('strong');
+      strong.textContent = `No points in ${INFO_SECTION_NAMES[sec]} yet`;
+      const msg = document.createElement('p');
+      msg.textContent = 'Click "+ Add Point" to add points for this section.';
+      empty.appendChild(strong);
+      empty.appendChild(msg);
+      adminInfoPointsList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((p, idx) => {
+      const sectionKey = INFO_SECTION_NAMES[p.section] ? p.section : 'contact';
+      const card = document.createElement('div');
+      card.className = 'admin-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+
+      const body = document.createElement('div');
+      const meta = document.createElement('div');
+      meta.className = 'admin-item-meta';
+
+      const badge = document.createElement('span');
+      badge.className = `info-point-badge info-point-badge--${sectionKey}`;
+      badge.textContent = `#${idx + 1}`;
+      meta.appendChild(badge);
+
+      if (p.label) {
+        const heading = document.createElement('strong');
+        heading.className = 'admin-item-title';
+        heading.textContent = p.label;
+        meta.appendChild(heading);
+      }
+
+      const timeStamp = p.updated_at || p.created_at || '';
+      if (timeStamp) {
+        const ts = document.createElement('span');
+        ts.className = 'admin-meta-muted';
+        ts.textContent = String(timeStamp).slice(0, 16).replace('T', ' ');
+        meta.appendChild(ts);
+      }
+
+      body.appendChild(meta);
+
+      const textEl = document.createElement('p');
+      textEl.className = 'admin-item-text';
+      textEl.textContent = p.text || '';
+      body.appendChild(textEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'button button-outline admin-btn-sm';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', () => openInfoPointModal(p));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'admin-btn-sm admin-update-del-btn';
+      delBtn.textContent = 'Remove';
+      delBtn.addEventListener('click', async () => {
+        const preview = p.label || (p.text || '').slice(0, 48);
+        if (!window.confirm(`Remove this point?\n\n"${preview}"`)) return;
+        delBtn.disabled = true;
+        try {
+          await apiJson(`/api/admin/footer-points/${p.id}`, { method: 'DELETE' });
+          infoPointsCache = infoPointsCache.filter((row) => row.id !== p.id);
+          renderInfoPoints();
+          showToast('Point removed.');
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          delBtn.disabled = false;
+        }
+      });
+
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+      head.appendChild(body);
+      head.appendChild(actions);
+      card.appendChild(head);
+      adminInfoPointsList.appendChild(card);
+    });
+  }
+
+  async function loadInfoPoints() {
+    if (!adminInfoPointsList) return;
+    try {
+      const data = await apiJson('/api/admin/info-pages');
+      infoMetaCache = data.meta || {};
+      infoPointsCache = data.points || [];
+      syncInfoMetaForm();
+      renderInfoPoints();
+    } catch (err) {
+      adminInfoPointsList.textContent = '';
+      const empty = document.createElement('div');
+      empty.className = 'updates-empty';
+      const msg = document.createElement('p');
+      msg.textContent = err.message;
+      empty.appendChild(msg);
+      adminInfoPointsList.appendChild(empty);
+    }
+  }
+
+  if (adminInfoSectionTabs) {
+    adminInfoSectionTabs.querySelectorAll('[data-info-section]').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveInfoSection(btn.dataset.infoSection || 'contact'));
+    });
+  }
+
+  if (infoMetaForm) {
+    infoMetaForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const sec = INFO_SECTION_NAMES[activeInfoSection] ? activeInfoSection : 'contact';
+      const title = infoMetaTitleInput ? infoMetaTitleInput.value.trim() : '';
+      if (title.length < 2) {
+        showToast('Page title must be at least 2 characters.');
+        return;
+      }
+      const payload = {
+        eyebrow: infoMetaEyebrowInput ? infoMetaEyebrowInput.value.trim() : '',
+        title,
+        subtitle: infoMetaSubtitleInput ? infoMetaSubtitleInput.value.trim() : '',
+      };
+      if (sec === 'contact') {
+        payload.email = infoMetaEmailInput ? infoMetaEmailInput.value.trim() : '';
+        payload.phone = infoMetaPhoneInput ? infoMetaPhoneInput.value.trim() : '';
+        payload.whatsapp = infoMetaWhatsappInput ? infoMetaWhatsappInput.value.trim() : '';
+        payload.hours = infoMetaHoursInput ? infoMetaHoursInput.value.trim() : '';
+        payload.address = infoMetaAddressInput ? infoMetaAddressInput.value.trim() : '';
+      }
+      if (infoMetaSaveBtn) infoMetaSaveBtn.disabled = true;
+      try {
+        const res = await apiJson(`/api/admin/info-pages/${sec}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (res.meta) infoMetaCache = res.meta;
+        syncInfoMetaForm();
+        showToast(sec === 'contact' ? 'Contact & page details saved.' : 'Page details saved.');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (infoMetaSaveBtn) infoMetaSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  if (addInfoPointBtn) addInfoPointBtn.addEventListener('click', () => openInfoPointModal(null));
+  if (refreshInfoPointsBtn) refreshInfoPointsBtn.addEventListener('click', loadInfoPoints);
+  if (infoPointModalBackdrop) infoPointModalBackdrop.addEventListener('click', closeInfoPointModal);
+  if (infoPointModalClose) infoPointModalClose.addEventListener('click', closeInfoPointModal);
+  if (infoPointModalCancel) infoPointModalCancel.addEventListener('click', closeInfoPointModal);
+
+  if (infoPointForm) {
+    infoPointForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const section = infoSectionSelect ? infoSectionSelect.value : 'contact';
+      const label = infoLabelInput ? infoLabelInput.value.trim() : '';
+      const text = infoTextInput ? infoTextInput.value.trim() : '';
+      if (text.length < 3) {
+        showToast('Point details must be at least 3 characters.');
+        return;
+      }
+      const isEdit = editingInfoPointId !== null;
+      if (infoPointSaveBtn) infoPointSaveBtn.disabled = true;
+      try {
+        const res = await apiJson(
+          isEdit ? `/api/admin/footer-points/${editingInfoPointId}` : '/api/admin/footer-points',
+          {
+            method: isEdit ? 'PUT' : 'POST',
+            body: JSON.stringify({ section, label, text }),
+          },
+        );
+        const saved = res.point;
+        if (isEdit) {
+          infoPointsCache = infoPointsCache.map((row) => (row.id === saved.id ? saved : row));
+        } else {
+          infoPointsCache.push(saved);
+        }
+        if (saved && saved.section && saved.section !== activeInfoSection) {
+          setActiveInfoSection(saved.section);
+        } else {
+          renderInfoPoints();
+        }
+        closeInfoPointModal();
+        showToast(isEdit ? 'Point updated.' : 'Point added.');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (infoPointSaveBtn) infoPointSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Papers & Questions
   // -------------------------------------------------------------------------
 
@@ -742,7 +1070,7 @@
       empty.className = 'empty-search';
       empty.textContent = 'No questions found.';
       list.appendChild(empty);
-      renderPagination('questionsPagination', 0, 1, pageSize, () => {});
+      renderPagination('questionsPagination', 0, 1, pageSize, () => { });
       return;
     }
 
@@ -998,7 +1326,7 @@
       const tr = document.createElement('tr');
       tr.innerHTML = '<td colspan="9" style="text-align:center;color:#64748b;padding:20px;">No users found.</td>';
       tbody.appendChild(tr);
-      renderPagination('usersPagination', 0, 1, 10, () => {});
+      renderPagination('usersPagination', 0, 1, 10, () => { });
       syncAdminUrl();
       return;
     }
@@ -1179,7 +1507,7 @@
       empty.className = 'empty-search';
       empty.textContent = 'No question mistake reports submitted yet.';
       list.appendChild(empty);
-      renderPagination('reportsPagination', 0, 1, pageSize, () => {});
+      renderPagination('reportsPagination', 0, 1, pageSize, () => { });
       return;
     }
 
@@ -1257,6 +1585,156 @@
   }
 
   // -------------------------------------------------------------------------
+  // User Feedback
+  // -------------------------------------------------------------------------
+
+  async function loadFeedbacks() {
+    const list = el('adminFeedbackList');
+    if (!list) return;
+    try {
+      const data = await apiJson('/api/admin/feedback');
+      feedbacksCache = data.feedbacks || [];
+      renderFeedbacks();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderFeedbacks() {
+    const list = el('adminFeedbackList');
+    if (!list) return;
+    list.replaceChildren();
+    const filtered = feedbacksCache.filter((fb) => (
+      activeFeedbackFilter === 'all' || fb.status === activeFeedbackFilter
+    ));
+
+    if (!filtered.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-search';
+      empty.textContent = 'No feedback entries match this filter yet.';
+      list.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((fb) => {
+      const card = document.createElement('article');
+      card.className = 'admin-item-card';
+
+      const head = document.createElement('div');
+      head.className = 'admin-item-head';
+
+      const info = document.createElement('div');
+      const metaRow = document.createElement('div');
+      metaRow.className = 'admin-item-meta';
+
+      const statusBadge = document.createElement('span');
+      statusBadge.className = fb.status === 'reviewed'
+        ? 'fb-status-pill fb-status-pill--reviewed'
+        : 'fb-status-pill fb-status-pill--new';
+      statusBadge.textContent = (fb.status || 'new').toUpperCase();
+      metaRow.appendChild(statusBadge);
+
+      const catBadge = document.createElement('span');
+      catBadge.className = 'update-badge';
+      catBadge.textContent = fb.category_label || fb.category || 'General Feedback';
+      metaRow.appendChild(catBadge);
+
+      const ratingBadge = document.createElement('span');
+      ratingBadge.className = 'fb-rating-pill';
+      ratingBadge.textContent = `${fb.rating || 5} ★`;
+      metaRow.appendChild(ratingBadge);
+
+      const authorStrong = document.createElement('strong');
+      authorStrong.className = 'admin-item-title';
+      authorStrong.textContent = fb.name || 'Anonymous';
+      metaRow.appendChild(authorStrong);
+
+      if (fb.contact) {
+        const contactSpan = document.createElement('span');
+        contactSpan.className = 'admin-meta-muted';
+        contactSpan.textContent = `(${fb.contact})`;
+        metaRow.appendChild(contactSpan);
+      }
+
+      if (fb.created_at) {
+        const ts = document.createElement('span');
+        ts.className = 'admin-meta-muted';
+        ts.textContent = String(fb.created_at).slice(0, 16).replace('T', ' ');
+        metaRow.appendChild(ts);
+      }
+
+      info.appendChild(metaRow);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-item-actions';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'button button-soft admin-btn-sm';
+      toggleBtn.textContent = fb.status === 'reviewed' ? 'Mark New' : 'Mark Reviewed';
+      toggleBtn.addEventListener('click', async () => {
+        const nextStatus = fb.status === 'reviewed' ? 'new' : 'reviewed';
+        toggleBtn.disabled = true;
+        try {
+          await apiJson(`/api/admin/feedback/${fb.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: nextStatus }),
+          });
+          fb.status = nextStatus;
+          renderFeedbacks();
+          showToast(nextStatus === 'reviewed' ? 'Feedback marked reviewed.' : 'Feedback reopened.');
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          toggleBtn.disabled = false;
+        }
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'admin-btn-sm admin-update-del-btn';
+      delBtn.textContent = 'Delete';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm('Delete this feedback entry?')) return;
+        delBtn.disabled = true;
+        try {
+          await apiJson(`/api/admin/feedback/${fb.id}`, { method: 'DELETE' });
+          feedbacksCache = feedbacksCache.filter((item) => item.id !== fb.id);
+          renderFeedbacks();
+          showToast('Feedback deleted.');
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          delBtn.disabled = false;
+        }
+      });
+
+      actions.append(toggleBtn, delBtn);
+      head.append(info, actions);
+
+      const body = document.createElement('p');
+      body.className = 'admin-item-text';
+      body.textContent = fb.message || '';
+
+      card.append(head, body);
+      list.appendChild(card);
+    });
+  }
+
+  const adminFeedbackFilterTabs = el('adminFeedbackFilterTabs');
+  if (adminFeedbackFilterTabs) {
+    adminFeedbackFilterTabs.querySelectorAll('[data-fb-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeFeedbackFilter = btn.dataset.fbFilter || 'all';
+        adminFeedbackFilterTabs.querySelectorAll('[data-fb-filter]').forEach((other) => {
+          other.classList.toggle('is-active', other === btn);
+        });
+        renderFeedbacks();
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Exam Attempts
   // -------------------------------------------------------------------------
 
@@ -1279,7 +1757,7 @@
       const tr = document.createElement('tr');
       tr.innerHTML = '<td colspan="6" style="text-align:center;color:#64748b;padding:20px;">No exam attempts recorded yet.</td>';
       tbody.appendChild(tr);
-      renderPagination('attemptsPagination', 0, 1, pageSize, () => {});
+      renderPagination('attemptsPagination', 0, 1, pageSize, () => { });
       return;
     }
 
@@ -1422,6 +1900,7 @@
     });
   }
   el('refreshReportsBtn').addEventListener('click', loadReports);
+  if (el('refreshFeedbackBtn')) el('refreshFeedbackBtn').addEventListener('click', loadFeedbacks);
   el('refreshAttemptsBtn').addEventListener('click', loadAttempts);
 
   el('questionModalClose').addEventListener('click', closeQuestionModal);
@@ -1486,6 +1965,12 @@
       }
     } else {
       activateTab(targetTab);
+      if (targetTab === 'updatesTab') {
+        const reqSec = (params.get('info_section') || '').toLowerCase();
+        if (INFO_SECTION_NAMES[reqSec]) {
+          setActiveInfoSection(reqSec);
+        }
+      }
     }
   }
 

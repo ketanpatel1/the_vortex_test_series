@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=8">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
 </head>
+
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
@@ -29,7 +31,7 @@
         <button type="button" class="admin-tab is-active" data-tab="questionsTab">Papers &amp; Questions</button>
         <button type="button" class="admin-tab" data-tab="updatesTab">Homepage Updates</button>
         <button type="button" class="admin-tab" data-tab="usersTab">Users &amp; Roles</button>
-        <button type="button" class="admin-tab" data-tab="reportsTab">Reports</button>
+        <button type="button" class="admin-tab" data-tab="reportsTab">Reports &amp; Feedback</button>
         <button type="button" class="admin-tab" data-tab="attemptsTab">Exam Attempts</button>
       </div>
     </div>
@@ -44,7 +46,8 @@
             <p class="admin-subtext">Click any paper to view/edit its questions, or toggle Pro ₹99 access.</p>
           </div>
           <div class="admin-toolbar-actions">
-            <button type="button" class="button button-outline admin-btn-sm" id="quickPostUpdateBtn">+ Post Paper Update</button>
+            <button type="button" class="button button-outline admin-btn-sm" id="quickPostUpdateBtn">+ Post Paper
+              Update</button>
             <div class="admin-tabs" id="adminCategoryTabs">
               <button type="button" class="admin-tab is-active" data-series="all">All</button>
               {% for cat in categories %}
@@ -55,20 +58,16 @@
         </div>
 
         <div class="admin-search-row">
-          <input id="adminPaperSearch" type="search" class="auth-input" placeholder="Search paper number, title, or date…">
+          <input id="adminPaperSearch" type="search" class="auth-input"
+            placeholder="Search paper number, title, or date…">
           <span id="adminPapersCountPill" class="admin-count-pill">{{ papers|length }} papers</span>
         </div>
 
         <div id="adminPapersGrid" class="papers-browser-grid">
           {% for p in papers %}
-          <div
-            class="paper-browser-card"
-            role="button"
-            tabindex="0"
-            data-paper-id="{{ p.id }}"
+          <div class="paper-browser-card" role="button" tabindex="0" data-paper-id="{{ p.id }}"
             data-series="{{ p.series }}"
-            data-search="paper {{ p.display_num }} {{ p.title|lower }} {{ p.date|lower }} {{ p.series|lower }}"
-          >
+            data-search="paper {{ p.display_num }} {{ p.title|lower }} {{ p.date|lower }} {{ p.series|lower }}">
             <div class="paper-browser-card-top">
               <strong>Paper {{ p.display_num }}</strong>
               <span class="paper-browser-series">{{ p.series|replace('_', ' ')|upper }}</span>
@@ -78,13 +77,10 @@
             </div>
             <div class="paper-browser-foot">
               <span>{{ p.question_count }} Questions</span>
-              <label class="pro-toggle-wrap" onclick="event.stopPropagation()" title="Toggle Pro Mode (₹99) for this paper">
-                <input
-                  type="checkbox"
-                  class="pro-toggle-input"
-                  data-pro-paper-id="{{ p.id }}"
-                  {% if p.is_pro_paper %}checked{% endif %}
-                >
+              <label class="pro-toggle-wrap" onclick="event.stopPropagation()"
+                title="Toggle Pro Mode (₹99) for this paper">
+                <input type="checkbox" class="pro-toggle-input" data-pro-paper-id="{{ p.id }}" {% if p.is_pro_paper
+                  %}checked{% endif %}>
                 <span class="pro-toggle-slider"></span>
                 <span class="pro-toggle-label">{{ 'Pro ₹99' if p.is_pro_paper else 'Free' }}</span>
               </label>
@@ -99,7 +95,8 @@
       <div id="adminPaperQuestionsView" class="admin-card" hidden>
         <div class="admin-toolbar">
           <div>
-            <button type="button" id="backToAdminPapersBtn" class="button button-outline admin-btn-sm" style="margin-bottom:8px;">← All Papers</button>
+            <button type="button" id="backToAdminPapersBtn" class="button button-outline admin-btn-sm"
+              style="margin-bottom:8px;">← All Papers</button>
             <h2 id="adminSelectedPaperTitle">Paper Questions</h2>
             <p id="adminSelectedPaperMeta" class="admin-subtext"></p>
           </div>
@@ -111,7 +108,8 @@
         </div>
 
         <div class="admin-search-row">
-          <input id="adminQSearch" type="search" class="auth-input" placeholder="Search question number, section, or text…">
+          <input id="adminQSearch" type="search" class="auth-input"
+            placeholder="Search question number, section, or text…">
           <select id="adminQPageSize" class="section-filter admin-page-size" aria-label="Questions per page">
             <option value="10">10 / page</option>
             <option value="20" selected>20 / page</option>
@@ -146,7 +144,8 @@
         <div class="admin-toolbar">
           <div>
             <h2>Homepage Updates Box</h2>
-            <p class="admin-subtext">Post paper announcements or updates for students. Updates rotate on the homepage and automatically remove after 24 hours.</p>
+            <p class="admin-subtext">Post paper announcements or updates for students. Updates rotate on the homepage
+              and automatically remove after 24 hours.</p>
           </div>
           <button type="button" class="button button-outline" id="refreshUpdatesBtn">Refresh</button>
         </div>
@@ -155,7 +154,8 @@
           <div class="admin-options-grid">
             <div>
               <label class="report-field-label" for="updTitleInput">Update Title</label>
-              <input id="updTitleInput" class="auth-input" type="text" placeholder="e.g., New Paper Added: GSSSB CCE Paper 41" maxlength="140" required>
+              <input id="updTitleInput" class="auth-input" type="text"
+                placeholder="e.g., New Paper Added: GSSSB CCE Paper 41" maxlength="140" required>
             </div>
             <div>
               <label class="report-field-label" for="updSeriesSelect">Test Series</label>
@@ -169,7 +169,8 @@
             </div>
           </div>
           <label class="report-field-label" for="updMessageInput">Details / Note (optional)</label>
-          <textarea id="updMessageInput" class="report-textarea" rows="2" maxlength="500" placeholder="Add short details (question count, Free/Pro info, shift notes)…"></textarea>
+          <textarea id="updMessageInput" class="report-textarea" rows="2" maxlength="500"
+            placeholder="Add short details (question count, Free/Pro info, shift notes)…"></textarea>
           <div class="report-modal-actions" style="justify-content:flex-start;margin-top:10px;">
             <button type="submit" class="button button-primary" id="publishUpdateBtn">Publish Update →</button>
           </div>
@@ -190,6 +191,79 @@
           </div>
         </div>
         <div id="adminQuotesList" class="admin-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="admin-card" id="footerPointsCard" style="margin-top:20px;">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Contact Details, Privacy Policy &amp; Terms</h2>
+            <p class="admin-subtext">Edit page headings, direct contact details (Email, Phone, WhatsApp, Timing, Address), and all numbered points shown on the bottom links.</p>
+          </div>
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline" id="refreshInfoPointsBtn">Refresh</button>
+            <a class="button button-soft" id="previewInfoPageLink" href="/contact" target="_blank" rel="noopener">View Page &rarr;</a>
+          </div>
+        </div>
+
+        <div class="info-admin-tabs" id="adminInfoSectionTabs" role="tablist" aria-label="Footer info sections" style="margin-top:12px;">
+          <button type="button" class="button button-soft admin-btn-sm is-active" data-info-section="contact">Contact Details</button>
+          <button type="button" class="button button-soft admin-btn-sm" data-info-section="privacy">Privacy Policy</button>
+          <button type="button" class="button button-soft admin-btn-sm" data-info-section="terms">Terms &amp; Conditions</button>
+        </div>
+
+        <form id="infoMetaForm" class="info-meta-panel">
+          <div class="info-meta-panel-head">
+            <strong id="infoMetaHeadingTitle">Contact Details — Page &amp; Contact Settings</strong>
+            <span class="admin-meta-muted">Leave optional contact fields blank to hide them on the page.</span>
+          </div>
+          <div class="info-meta-grid">
+            <div>
+              <label class="report-field-label" for="infoMetaEyebrowInput">Top Badge Label</label>
+              <input id="infoMetaEyebrowInput" class="admin-input" type="text" maxlength="60" placeholder="e.g. HELP &amp; SUPPORT" />
+            </div>
+            <div>
+              <label class="report-field-label" for="infoMetaTitleInput">Page Title</label>
+              <input id="infoMetaTitleInput" class="admin-input" type="text" maxlength="80" placeholder="e.g. Contact Details" required />
+            </div>
+            <div class="info-meta-field--full">
+              <label class="report-field-label" for="infoMetaSubtitleInput">Page Subtitle / Description</label>
+              <textarea id="infoMetaSubtitleInput" class="admin-input" rows="2" maxlength="400" placeholder="Short description shown below the page title..."></textarea>
+            </div>
+          </div>
+
+          <div id="infoContactFieldsWrap" class="info-meta-grid" style="margin-top:10px;">
+            <div>
+              <label class="report-field-label" for="infoMetaEmailInput">Support Email</label>
+              <input id="infoMetaEmailInput" class="admin-input" type="email" maxlength="120" placeholder="e.g. support@yourdomain.com" />
+            </div>
+            <div>
+              <label class="report-field-label" for="infoMetaPhoneInput">Phone / Helpline Number</label>
+              <input id="infoMetaPhoneInput" class="admin-input" type="text" maxlength="40" placeholder="e.g. +91 98765 43210" />
+            </div>
+            <div>
+              <label class="report-field-label" for="infoMetaWhatsappInput">WhatsApp / Telegram</label>
+              <input id="infoMetaWhatsappInput" class="admin-input" type="text" maxlength="80" placeholder="e.g. +91 98765 43210 or @thevortex" />
+            </div>
+            <div>
+              <label class="report-field-label" for="infoMetaHoursInput">Support Hours / Timing</label>
+              <input id="infoMetaHoursInput" class="admin-input" type="text" maxlength="140" placeholder="e.g. Mon - Sat, 10 AM - 6 PM" />
+            </div>
+            <div class="info-meta-field--full">
+              <label class="report-field-label" for="infoMetaAddressInput">Office Address / Location</label>
+              <textarea id="infoMetaAddressInput" class="admin-input" rows="2" maxlength="240" placeholder="City, Office Address, or Online Portal details..."></textarea>
+            </div>
+          </div>
+
+          <div class="info-meta-actions">
+            <button type="submit" class="button button-primary admin-btn-sm" id="infoMetaSaveBtn">Save Page &amp; Contact Details</button>
+          </div>
+        </form>
+
+        <div class="info-points-header">
+          <strong id="infoPointsSubheading">Contact Details Points</strong>
+          <button type="button" class="button button-primary admin-btn-sm" id="addInfoPointBtn">+ Add Point</button>
+        </div>
+        <div id="adminInfoPointsList" class="admin-list" style="margin-top:10px;"></div>
       </div>
     </section>
 
@@ -240,12 +314,29 @@
         <div class="admin-toolbar">
           <div>
             <h2>Submitted Question Reports</h2>
-            <p class="admin-subtext">Review mistakes flagged by users, edit the question directly, mark resolved, or delete.</p>
+            <p class="admin-subtext">Review mistakes flagged by users, edit the question directly, mark resolved, or
+              delete.</p>
           </div>
           <button type="button" class="button button-outline" id="refreshReportsBtn">Refresh</button>
         </div>
         <div id="adminReportsList" class="admin-list"></div>
         <div id="reportsPagination" class="admin-pagination"></div>
+      </div>
+
+      <div class="admin-card" id="adminFeedbackCard" style="margin-top:20px;">
+        <div class="admin-toolbar">
+          <div>
+            <h2>User Feedback</h2>
+            <p class="admin-subtext">View ratings, categories, and feedback submitted from the portal Feedback page.</p>
+          </div>
+          <button type="button" class="button button-outline" id="refreshFeedbackBtn">Refresh</button>
+        </div>
+        <div class="info-admin-tabs" id="adminFeedbackFilterTabs" role="tablist" aria-label="Filter user feedback" style="margin-bottom:12px;">
+          <button type="button" class="button button-soft admin-btn-sm is-active" data-fb-filter="all">All</button>
+          <button type="button" class="button button-soft admin-btn-sm" data-fb-filter="new">New Only</button>
+          <button type="button" class="button button-soft admin-btn-sm" data-fb-filter="reviewed">Reviewed</button>
+        </div>
+        <div id="adminFeedbackList" class="admin-list"></div>
       </div>
     </section>
 
@@ -406,7 +497,8 @@
       </div>
       <form id="quoteForm" class="admin-modal-form">
         <label class="report-field-label" for="quoteTextInput">Quote Text</label>
-        <textarea id="quoteTextInput" class="report-textarea" rows="3" maxlength="320" placeholder="Enter motivational quote..." required></textarea>
+        <textarea id="quoteTextInput" class="report-textarea" rows="3" maxlength="320"
+          placeholder="Enter motivational quote..." required></textarea>
         <div class="report-modal-actions">
           <button type="button" class="button button-soft" id="quoteModalCancel">Cancel</button>
           <button type="submit" class="button button-primary" id="quoteSaveBtn">Save Quote</button>
@@ -415,12 +507,40 @@
     </div>
   </div>
 
+  <!-- Contact / Privacy Policy / Terms Point Modal -->
+  <div class="report-modal" id="infoPointModal" hidden role="dialog" aria-modal="true">
+    <div class="report-modal-backdrop" id="infoPointModalBackdrop"></div>
+    <div class="report-modal-card">
+      <div class="report-modal-head">
+        <h3 id="infoPointModalTitle">Add Info Point</h3>
+        <button type="button" class="report-close-btn" id="infoPointModalClose">×</button>
+      </div>
+      <form id="infoPointForm" class="admin-modal-form">
+        <label class="report-field-label" for="infoSectionSelect">Section</label>
+        <select id="infoSectionSelect" class="admin-input" required>
+          <option value="contact">Contact Details</option>
+          <option value="privacy">Privacy Policy</option>
+          <option value="terms">Terms &amp; Conditions</option>
+        </select>
+        <label class="report-field-label" for="infoLabelInput" style="margin-top:10px;">Point Heading (Optional)</label>
+        <input id="infoLabelInput" class="admin-input" type="text" maxlength="80" placeholder="e.g. Support Email / Data Privacy / Exam Rules" />
+        <label class="report-field-label" for="infoTextInput" style="margin-top:10px;">Point Details</label>
+        <textarea id="infoTextInput" class="report-textarea" rows="4" maxlength="1200" placeholder="Enter contact detail or policy point..." required></textarea>
+        <div class="report-modal-actions">
+          <button type="button" class="button button-soft" id="infoPointModalCancel">Cancel</button>
+          <button type="submit" class="button button-primary" id="infoPointSaveBtn">Save Point</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script>
     window.VORTEX_CURRENT_USER_ID = {{ current_user.id }};
-    window.VORTEX_SELECTED_PAPER_ID = {{ selected_paper_id|tojson }};
-    window.VORTEX_CATEGORIES = {{ categories|tojson }};
+    window.VORTEX_SELECTED_PAPER_ID = {{ selected_paper_id | tojson }};
+    window.VORTEX_CATEGORIES = {{ categories | tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
 </body>
+
 </html>
