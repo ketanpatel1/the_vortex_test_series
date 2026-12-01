@@ -51,7 +51,8 @@
           href="{{ url_for('privacy_policy_page') }}">{{ all_sections.privacy.title or 'Privacy Policy' }}</a>
         <a class="info-tab{% if section_key == 'terms' %} is-active{% endif %}" href="{{ url_for('terms_page') }}">{{
           all_sections.terms.title or 'Terms & Conditions' }}</a>
-        <a class="info-tab{% if section_key == 'feedback' %} is-active{% endif %}" href="{{ url_for('feedback_page') }}">Feedback</a>
+        <a class="info-tab{% if section_key == 'feedback' %} is-active{% endif %}"
+          href="{{ url_for('feedback_page') }}">Feedback</a>
       </nav>
 
       {% if section_key == 'contact' and (page_meta.email or page_meta.phone or page_meta.whatsapp or page_meta.hours or
