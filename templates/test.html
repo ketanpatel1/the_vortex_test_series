@@ -13,17 +13,36 @@
       <a href="{{ series_url or '/cce-test-series' }}" class="back-link" id="headerBackLink">← <span>All papers</span></a>
       <div class="test-title-block">
         <strong>{{ display_title }}</strong>
-        <small>{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Minutes</small>
+        <small>{{ paper.question_count }} Questions · {{ duration_label_en }}</small>
       </div>
       <div class="timer-box" id="timerBox"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
         <span class="timer-label">TIME LEFT</span>
-        <strong id="timer">{{ '%02d:%02d:00'|format(paper.duration_minutes // 60, paper.duration_minutes % 60) }}</strong>
+        <strong id="timer">{{ '%02d:%02d:%02d'|format(duration_seconds // 3600, (duration_seconds % 3600) // 60, duration_seconds % 60) }}</strong>
       </div>
     </div>
   </header>
 
 {% macro exam_details_grid(extra_class='') %}
-      {% if paper.series in ('civil', 'gpsc_civil') %}
+      {% if paper.series == 'cce_chapter' %}
+      <div class="instructions-meta-grid{% if extra_class %} {{ extra_class }}{% endif %}">
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Source</span>
+          <strong>{{ paper.date }}</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Subject &amp; Chapter</span>
+          <strong>{{ paper.time }}</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Total Questions</span>
+          <strong>{{ paper.question_count }} Questions</strong>
+        </div>
+        <div class="inst-meta-item">
+          <span class="inst-meta-label">Duration</span>
+          <strong>{{ duration_label_en }}</strong>
+        </div>
+      </div>
+      {% elif paper.series in ('civil', 'gpsc_civil') %}
       <div class="instructions-meta-grid instructions-meta-grid--3col{% if extra_class %} {{ extra_class }}{% endif %}">
         <div class="inst-meta-item">
           <span class="inst-meta-label">Exam Year &amp; Shift</span>
@@ -35,7 +54,7 @@
         </div>
         <div class="inst-meta-item">
           <span class="inst-meta-label">Duration</span>
-          <strong>{{ paper.duration_minutes }} Minutes</strong>
+          <strong>{{ duration_label_en }}</strong>
         </div>
       </div>
       {% else %}
@@ -54,7 +73,7 @@
         </div>
         <div class="inst-meta-item">
           <span class="inst-meta-label">Duration</span>
-          <strong>{{ paper.duration_minutes }} Minutes</strong>
+          <strong>{{ duration_label_en }}</strong>
         </div>
       </div>
       {% endif %}
@@ -72,7 +91,7 @@
   <main class="instructions-layout" id="instructionsLayout"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
     <section class="instructions-card">
       <div class="instructions-head">
-        <span class="eyebrow">{{ series_label or 'TEST SERIES' }} · PAPER {{ display_num }} · EXAM DETAILS / પરીક્ષાની વિગતો</span>
+        <span class="eyebrow">{{ series_label or 'TEST SERIES' }} · {{ ('CHAPTER ' ~ display_num) if paper.series == 'cce_chapter' else ('PAPER ' ~ display_num) }} · EXAM DETAILS / પરીક્ષાની વિગતો</span>
         <h1>Instructions · સૂચનાઓ</h1>
       </div>
 
@@ -80,8 +99,8 @@
 
       <ul class="instructions-list instructions-bilingual">
         <li>
-          <span class="inst-en">This test contains <strong>{{ paper.question_count }}</strong> multiple-choice questions across <strong>{{ paper.sections|length }}</strong> sections for <strong>{{ paper.duration_minutes }} minutes</strong>.</span>
-          <span class="inst-gu">આ પરીક્ષામાં <strong>{{ paper.sections|length }}</strong> વિભાગોમાં કુલ <strong>{{ paper.question_count }}</strong> બહુવૈકલ્પિક પ્રશ્નો છે અને કુલ સમય <strong>{{ paper.duration_minutes }} મિનિટ</strong>નો રહેશે.</span>
+          <span class="inst-en">This test contains <strong>{{ paper.question_count }}</strong> multiple-choice questions across <strong>{{ paper.sections|length }}</strong> sections for <strong>{{ duration_label_en }}</strong>.</span>
+          <span class="inst-gu">આ પરીક્ષામાં <strong>{{ paper.sections|length }}</strong> વિભાગોમાં કુલ <strong>{{ paper.question_count }}</strong> બહુવૈકલ્પિક પ્રશ્નો છે અને કુલ સમય <strong>{{ duration_label_gu }}</strong>નો રહેશે.</span>
         </li>
         <li>
           <span class="inst-en">Scoring scheme: <strong>+{{ marks_correct }}</strong> mark for every correct answer and <strong>{{ marks_wrong }}</strong> negative marking (0.25 marks deducted) for every wrong answer.</span>
@@ -293,6 +312,6 @@
     window.VORTEX_PAPER_TITLE = {{ display_title|tojson }};
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=3"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=4"></script>
 </body>
 </html>

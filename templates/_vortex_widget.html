@@ -1,19 +1,24 @@
 {% set _vx_labels = {
   'cce': 'GSSSB CCE Test Series',
+  'cce_full': 'CCE Full Length Test',
+  'cce_chapter': 'CCE Chapter Test',
   'gpsc': 'GPSC Test Series',
   'civil': 'GSSSB Civil Engineering Test Series',
   'gpsc_civil': 'GPSC Civil Engineering Test Series'
 } %}
-{% set _vx_series = series_key|default('') %}
-{% set _vx_label = _vx_labels.get(_vx_series, 'Overall Performance') %}
+{% set _vx_series = vortex_series_key|default(series_key|default('')) %}
+{% set _vx_subject = vortex_subject|default('') %}
+{% set _vx_label = vortex_label|default(_vx_labels.get(_vx_series, 'Overall Performance')) %}
+{% set _vx_paper_ids = vortex_paper_ids if vortex_paper_ids is defined else ((papers | map(attribute="id") | list) if (papers is defined and _vx_series) else []) %}
 <!-- Floating Right-Bottom Vortex Circle & Live Performance Modal -->
 <div
   class="vortex-fab-wrap"
   id="vortexFabWrap"
   data-user-id="{{ current_user.id if current_user else 0 }}"
   data-series="{{ _vx_series }}"
+  data-subject="{{ _vx_subject }}"
   data-series-label="{{ _vx_label }}"
-  data-paper-ids='{{ (papers | map(attribute="id") | list | tojson) if _vx_series else "" }}'
+  data-paper-ids='{{ _vx_paper_ids | tojson if _vx_series else "" }}'
 >
   <span class="vortex-live-tooltip" id="vortexLiveTooltip" hidden>Activating Vortex…</span>
   <button type="button" class="vortex-fab" id="vortexFabBtn" title="Open {{ _vx_label }} Stats"
@@ -90,6 +95,7 @@
     if (!fabBtn || !modal) return;
 
     const activeSeries = ((wrap && wrap.dataset.series) || '').trim();
+    const activeSubject = ((wrap && wrap.dataset.subject) || '').trim();
     const defaultSeriesLabel = ((wrap && wrap.dataset.seriesLabel) || 'Overall Performance').trim();
     let allowedPaperIds = null;
     if (wrap && wrap.dataset.paperIds) {
@@ -255,8 +261,11 @@
         tooltip.textContent = getUiLang() === 'gu' ? 'વોર્ટેક્સ લાઇવ…' : 'Vortex Live…';
       }
 
-      const statsUrl = activeSeries
-        ? `/api/vortex-stats?series=${encodeURIComponent(activeSeries)}`
+      const statsParams = new URLSearchParams();
+      if (activeSeries) statsParams.set('series', activeSeries);
+      if (activeSubject) statsParams.set('subject', activeSubject);
+      const statsUrl = statsParams.toString()
+        ? `/api/vortex-stats?${statsParams.toString()}`
         : '/api/vortex-stats';
       const statsPromise = fetch(statsUrl)
         .then((r) => (r.ok ? r.json() : {}))

@@ -236,6 +236,7 @@ def _ensure_db_initialized() -> bool:
 
 _ensure_db_initialized()
 _DATA_CACHE: dict | None = None
+_CCE_CHAPTER_DATA_CACHE: dict | None = None
 _CIVIL_DATA_CACHE: dict | None = None
 _GPSC_DATA_CACHE: dict | None = None
 _GPSC_CIVIL_DATA_CACHE: dict | None = None
@@ -247,6 +248,14 @@ def load_data() -> dict:
         return _DATA_CACHE
     _DATA_CACHE = db.get_series_dataset("cce")
     return _DATA_CACHE
+
+
+def load_cce_chapter_data() -> dict:
+    global _CCE_CHAPTER_DATA_CACHE
+    if _CCE_CHAPTER_DATA_CACHE is not None:
+        return _CCE_CHAPTER_DATA_CACHE
+    _CCE_CHAPTER_DATA_CACHE = db.get_series_dataset("cce_chapter")
+    return _CCE_CHAPTER_DATA_CACHE
 
 
 def load_civil_data() -> dict:
@@ -275,9 +284,11 @@ def load_gpsc_civil_data() -> dict:
 
 def _save_data(data: dict, series: str = "cce") -> None:
     """Persist updated papers dataset to MongoDB and refresh in-memory cache."""
-    global _DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
+    global _DATA_CACHE, _CCE_CHAPTER_DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
     db.save_series_dataset(series, data)
-    if series == "civil":
+    if series == "cce_chapter":
+        _CCE_CHAPTER_DATA_CACHE = data
+    elif series == "civil":
         _CIVIL_DATA_CACHE = data
     elif series == "gpsc":
         _GPSC_DATA_CACHE = data
@@ -288,7 +299,13 @@ def _save_data(data: dict, series: str = "cce") -> None:
 
 
 def get_paper(paper_id: int) -> dict | None:
-    for loader in (load_data, load_civil_data, load_gpsc_data, load_gpsc_civil_data):
+    for loader in (
+        load_data,
+        load_cce_chapter_data,
+        load_civil_data,
+        load_gpsc_data,
+        load_gpsc_civil_data,
+    ):
         data = loader()
         for paper in data.get("papers", []):
             if paper.get("id") == paper_id:
@@ -299,6 +316,7 @@ def get_paper(paper_id: int) -> dict | None:
 def _find_paper_and_dataset(paper_id: int) -> tuple[dict | None, dict | None, str]:
     for series_key, loader in (
         ("cce", load_data),
+        ("cce_chapter", load_cce_chapter_data),
         ("civil", load_civil_data),
         ("gpsc", load_gpsc_data),
         ("gpsc_civil", load_gpsc_civil_data),
@@ -311,6 +329,26 @@ def _find_paper_and_dataset(paper_id: int) -> tuple[dict | None, dict | None, st
 
 
 def _paper_shift_info(paper: dict) -> dict:
+    if paper.get("series") == "cce_chapter":
+        display_num = int(paper.get("display_num") or paper.get("chapter_number") or 1)
+        subject_slug = (paper.get("subject_slug") or "").strip().lower()
+        subject_label = str(paper.get("subject_label") or "CCE Chapter Test").strip()
+        return {
+            "display_num": display_num,
+            "display_title": paper.get("title") or f"Chapter {display_num}",
+            "avg_marks": 0.0,
+            "bg_color": "#dcfce7",
+            "text_color": "#14532d",
+            "series": "cce_chapter",
+            "series_url": (
+                f"/cce-test-series/chapter-test/{subject_slug}"
+                if subject_slug
+                else "/cce-test-series/chapter-test"
+            ),
+            "series_label": f"CCE CHAPTER TEST · {subject_label.upper()}",
+            "subject_slug": subject_slug,
+            "subject_label": subject_label,
+        }
     if paper.get("series") in ("civil", "gpsc", "gpsc_civil"):
         series = paper.get("series")
         display_num = int(paper.get("display_num") or 1)
@@ -356,11 +394,36 @@ def _paper_shift_info(paper: dict) -> dict:
     }
 
 
+def _paper_duration_meta(paper: dict) -> dict[str, Any]:
+    """Return exact duration_seconds and readable English/Gujarati duration strings."""
+    raw_sec = paper.get("duration_seconds")
+    if raw_sec is not None:
+        total_sec = max(0, int(raw_sec))
+    else:
+        total_sec = max(0, int(paper.get("duration_minutes") or 120)) * 60
+    mins, secs = divmod(total_sec, 60)
+    if secs:
+        label_en = f"{mins} Min {secs} Sec" if mins else f"{secs} Sec"
+        label_gu = f"{mins} મિનિટ {secs} સેકન્ડ" if mins else f"{secs} સેકન્ડ"
+        short = f"{mins}m {secs}s" if mins else f"{secs}s"
+    else:
+        label_en = f"{mins} Minutes" if mins != 1 else "1 Minute"
+        label_gu = f"{mins} મિનિટ"
+        short = f"{mins} Min"
+    return {
+        "duration_seconds": total_sec,
+        "duration_label_en": label_en,
+        "duration_label_gu": label_gu,
+        "duration_short": short,
+    }
+
+
 def _build_paper_summaries(data: dict) -> list[dict]:
     """Return lightweight metadata dictionaries sorted Easy to Hard."""
     summaries = []
     for paper in data["papers"]:
         info = _paper_shift_info(paper)
+        dur = _paper_duration_meta(paper)
         summaries.append({
             "id": paper["id"],
             "display_num": info["display_num"],
@@ -369,13 +432,17 @@ def _build_paper_summaries(data: dict) -> list[dict]:
             "time": paper["time"],
             "question_count": paper["question_count"],
             "duration_minutes": paper["duration_minutes"],
+            "duration_seconds": dur["duration_seconds"],
+            "duration_display": dur["duration_short"],
             "avg_marks": info["avg_marks"],
             "bg_color": info["bg_color"],
             "text_color": info["text_color"],
             "series": info["series"],
+            "subject_slug": info.get("subject_slug", ""),
+            "subject_label": info.get("subject_label", ""),
             "is_pro_paper": _is_hard_paper(paper),
         })
-    summaries.sort(key=lambda item: item["display_num"])
+    summaries.sort(key=lambda item: (item.get("subject_slug", ""), item["display_num"], item["id"]))
     return summaries
 
 
@@ -429,14 +496,22 @@ def _pro_access_denied_message(user: dict | None, *, default_msg: str) -> str:
 
 
 def _is_hard_paper(paper: dict) -> bool:
-    """Return True if the paper requires Pro Mode (explicit is_pro flag or CCE Hard papers > 20)."""
+    """Return True if the paper requires Pro Mode (explicit is_pro flag, CCE Chapter Tests, or CCE Hard papers > 20)."""
     if paper.get("is_pro") is not None:
         return bool(paper["is_pro"])
     series = paper.get("series") or "cce"
+    if series == "cce_chapter":
+        return True
     if series != "cce":
         return False
     info = _paper_shift_info(paper)
     return int(info["display_num"]) > 20
+
+
+def _paper_lock_default_message(paper: dict) -> str:
+    if paper.get("series") == "cce_chapter":
+        return "Pro Mode (₹99 · 99 Days) is required to access CCE Chapter Tests."
+    return "Pro Mode (₹99 · 99 Days) is required to access Hard papers (Papers 21–40)."
 
 
 @app.context_processor
@@ -529,30 +604,41 @@ def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tu
         else:
             normalized_answers[str(q_num)] = selected
 
-        key = q["correct_option"]
-        is_correct = selected == key if selected is not None else False
+        raw_valid = q.get("correct_options")
+        if isinstance(raw_valid, list) and raw_valid:
+            valid_keys = [int(k) for k in raw_valid if k in (1, 2, 3, 4)]
+        else:
+            single_key = q.get("correct_option")
+            valid_keys = [int(single_key)] if single_key in (1, 2, 3, 4) else []
+
+        key = valid_keys[0] if valid_keys else None
+        is_correct = (
+            (selected in valid_keys) if (selected is not None and valid_keys) else False
+        )
         if selected is None:
             unanswered += 1
         elif is_correct:
             correct += 1
-        else:
+        elif valid_keys:
             wrong += 1
 
         review.append({
             "number": q_num,
             "selected": selected,
             "correct_option": key,
+            "correct_options": valid_keys,
             "is_correct": is_correct,
         })
 
     raw_score = round(correct * MARKS_PER_CORRECT + wrong * MARKS_PER_WRONG, 2)
     score = int(raw_score) if raw_score == int(raw_score) else raw_score
     max_score = paper["question_count"] * MARKS_PER_CORRECT
+    attempted_count = sum(1 for item in review if item["selected"] is not None)
     result_data = {
         "correct": correct,
         "wrong": wrong,
         "unanswered": unanswered,
-        "attempted": correct + wrong,
+        "attempted": attempted_count,
         "total": paper["question_count"],
         "score": score,
         "max_score": max_score,
@@ -1041,6 +1127,7 @@ def reset_password_page(token: str):
 
 _SERIES_UPDATE_LINKS = {
     "cce": ("GSSSB CCE", "/cce-test-series"),
+    "cce_chapter": ("CCE Chapter Test", "/cce-test-series/chapter-test"),
     "gpsc": ("GPSC", "/gpsc-test-series"),
     "civil": ("GSSSB Civil", "/civil-engineering-test"),
     "gpsc_civil": ("GPSC Civil", "/gpsc-civil-engineering-test"),
@@ -1061,6 +1148,7 @@ def _enrich_update(upd: dict) -> dict:
 @app.get("/")
 def home():
     data = load_data()
+    chapter_data = load_cce_chapter_data()
     gpsc_data = load_gpsc_data()
     civil_data = load_civil_data()
     gpsc_civil_data = load_gpsc_civil_data()
@@ -1068,6 +1156,13 @@ def home():
     gpsc_papers = _build_paper_summaries(gpsc_data)
     civil_papers = _build_paper_summaries(civil_data)
     gpsc_civil_papers = _build_paper_summaries(gpsc_civil_data)
+    cce_all_paper_ids = list(
+        dict.fromkeys(
+            [int(p["id"]) for p in papers]
+            + [int(p["id"]) for p in chapter_data.get("papers", [])]
+        )
+    )
+    cce_total_paper_count = data["paper_count"] + chapter_data["paper_count"]
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     updates = [_enrich_update(u) for u in db.list_updates(limit=10)]
     hero_quotes = [q["text"] for q in db.list_quotes()]
@@ -1079,6 +1174,8 @@ def home():
         civil_papers=civil_papers,
         gpsc_civil_papers=gpsc_civil_papers,
         paper_count=data["paper_count"],
+        cce_total_paper_count=cce_total_paper_count,
+        cce_all_paper_ids=cce_all_paper_ids,
         gpsc_paper_count=gpsc_data["paper_count"],
         civil_paper_count=civil_data["paper_count"],
         gpsc_civil_paper_count=gpsc_civil_data["paper_count"],
@@ -1099,13 +1196,23 @@ def series_page():
     """Render the CCE Test Series hub with Full Length Test and Chapter Test folders."""
     data = load_data()
     papers = _build_paper_summaries(data)
+    chapter_data = load_cce_chapter_data()
+    chapter_papers = _build_paper_summaries(chapter_data)
+    chapter_is_pro_locked = (
+        any(p["is_pro_paper"] for p in chapter_papers) if chapter_papers else True
+    )
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
+    vortex_paper_ids = [p["id"] for p in (*papers, *chapter_papers)]
     return render_template(
         "cce_hub.html",
         papers=papers,
         paper_count=data["paper_count"],
+        chapter_papers=chapter_papers,
+        chapter_paper_count=chapter_data["paper_count"],
+        chapter_is_pro_locked=chapter_is_pro_locked,
         attempted_ids=attempted_ids,
         series_key="cce",
+        vortex_paper_ids=vortex_paper_ids,
         page_title="CCE Test Series · The Vortex",
     )
 
@@ -1126,6 +1233,7 @@ def cce_full_length_page():
         marks_wrong=MARKS_PER_WRONG,
         attempted_ids=attempted_ids,
         series_key="cce",
+        vortex_series_key="cce_full",
         page_title="CCE Full Length Test (CCE 2026 PYQs) · The Vortex",
         series_eyebrow="GSSSB · CCE FULL LENGTH TEST (CCE 2026 PYQS · EASY TO HARD)",
         series_heading=f"All {data['paper_count']} test papers",
@@ -1185,32 +1293,66 @@ CCE_CHAPTER_SUBJECT_MAP: dict[str, dict[str, str]] = {
 @app.get("/cce-test-series/chapter-test")
 def cce_chapter_test_page():
     """Render the CCE Chapter Test hub containing the 5 subject folders."""
+    chapter_data = load_cce_chapter_data()
+    all_chapters = _build_paper_summaries(chapter_data)
+    attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
+
+    by_slug: dict[str, list[dict]] = {}
+    for ch in all_chapters:
+        by_slug.setdefault(ch.get("subject_slug") or "", []).append(ch)
+
+    subjects_view = []
+    for subj in CCE_CHAPTER_SUBJECTS:
+        subj_papers = by_slug.get(subj["slug"], [])
+        subjects_view.append(
+            {
+                **subj,
+                "paper_count": len(subj_papers),
+                "paper_ids": [p["id"] for p in subj_papers],
+                "is_pro_locked": any(p["is_pro_paper"] for p in subj_papers) if subj_papers else True,
+            }
+        )
+
     return render_template(
         "cce_chapter_hub.html",
-        subjects=CCE_CHAPTER_SUBJECTS,
-        papers=[],
-        series_key="cce",
+        subjects=subjects_view,
+        papers=all_chapters,
+        total_chapter_tests=len(all_chapters),
+        attempted_ids=attempted_ids,
+        series_key="cce_chapter",
         page_title="CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
     )
 
 
 @app.get("/cce-test-series/chapter-test/<subject_slug>")
 def cce_chapter_subject_page(subject_slug: str):
-    """Render an individual CCE Chapter Test subject folder (currently empty)."""
+    """Render an individual CCE Chapter Test subject folder with chapter-wise tests."""
     subj = CCE_CHAPTER_SUBJECT_MAP.get((subject_slug or "").strip().lower())
     if subj is None:
         abort(404)
     label = subj["label"]
+    slug = subj["slug"]
+    chapter_data = load_cce_chapter_data()
+    raw_subject_papers = [
+        p
+        for p in chapter_data.get("papers", [])
+        if (p.get("subject_slug") or "").strip().lower() == slug
+    ]
+    papers = _build_paper_summaries({"papers": raw_subject_papers})
+    subject_question_count = sum(int(p.get("question_count") or 0) for p in papers)
+    attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     return render_template(
         "series.html",
-        papers=[],
-        paper_count=0,
-        question_count=0,
-        sections=[],
+        papers=papers,
+        paper_count=len(papers),
+        question_count=subject_question_count,
+        sections=[label] if papers else [],
         marks_correct=MARKS_PER_CORRECT,
         marks_wrong=MARKS_PER_WRONG,
-        attempted_ids=[],
-        series_key="cce",
+        attempted_ids=attempted_ids,
+        series_key="cce_chapter",
+        vortex_subject=slug,
+        vortex_label=f"{label} Chapter Tests",
         page_title=f"{label} · CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
         series_eyebrow=subj["eyebrow"],
         series_heading=f"{label} Chapter Tests",
@@ -1295,7 +1437,15 @@ def test_page(paper_id: int):
         abort(404)
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
         expired_flag = "1" if (g.current_user and g.current_user.get("pro_expired")) else None
-        return redirect(url_for("pro_pricing_page", locked_paper=paper_id, expired=expired_flag))
+        locked_type = "chapter" if paper.get("series") == "cce_chapter" else None
+        return redirect(
+            url_for(
+                "pro_pricing_page",
+                locked_paper=paper_id,
+                locked_type=locked_type,
+                expired=expired_flag,
+            )
+        )
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
     attempt = db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
@@ -1306,6 +1456,7 @@ def test_page(paper_id: int):
         attempt and attempt.get("started") and not has_submitted_attempt
     )
     info = _paper_shift_info(paper)
+    dur = _paper_duration_meta(paper)
     paper_payload = _build_client_paper_payload(paper, attempt=attempt)
     return render_template(
         "test.html",
@@ -1314,6 +1465,9 @@ def test_page(paper_id: int):
         display_title=info["display_title"],
         series_url=info["series_url"],
         series_label=info["series_label"],
+        duration_seconds=dur["duration_seconds"],
+        duration_label_en=dur["duration_label_en"],
+        duration_label_gu=dur["duration_label_gu"],
         marks_correct=MARKS_PER_CORRECT,
         marks_wrong=MARKS_PER_WRONG,
         has_submitted_attempt=has_submitted_attempt,
@@ -1322,8 +1476,20 @@ def test_page(paper_id: int):
     )
 
 
+def _load_all_cce_papers() -> dict[str, Any]:
+    """Return combined CCE Full Length + CCE Chapter Test papers for the CCE Test Series hub."""
+    return {
+        "papers": [
+            *load_data().get("papers", []),
+            *load_cce_chapter_data().get("papers", []),
+        ]
+    }
+
+
 _SERIES_VORTEX_META = {
-    "cce": ("GSSSB CCE Test Series", load_data),
+    "cce": ("GSSSB CCE Test Series", _load_all_cce_papers),
+    "cce_full": ("CCE Full Length Test", load_data),
+    "cce_chapter": ("CCE Chapter Test", load_cce_chapter_data),
     "gpsc": ("GPSC Test Series", load_gpsc_data),
     "civil": ("GSSSB Civil Engineering Test Series", load_civil_data),
     "gpsc_civil": ("GPSC Civil Engineering Test Series", load_gpsc_civil_data),
@@ -1393,19 +1559,35 @@ def _vortex_plan_summary(user: dict | None) -> dict[str, Any]:
 
 @app.get("/api/vortex-stats")
 def vortex_stats_api():
-    """Return overall or series-specific user performance stats for the Vortex widget."""
+    """Return overall or folder/series-specific user performance stats for the Vortex widget."""
     series = (request.args.get("series") or "").strip().lower()
+    subject = (request.args.get("subject") or "").strip().lower()
     if series and series in _SERIES_VORTEX_META:
         series_label, loader = _SERIES_VORTEX_META[series]
         scoped_papers = loader().get("papers", [])
-        scoped_paper_ids: list[int] | None = [int(p["id"]) for p in scoped_papers]
-        total_available = len(scoped_papers)
+        if series == "cce_chapter" and subject:
+            subj = CCE_CHAPTER_SUBJECT_MAP.get(subject)
+            if subj:
+                series_label = f"{subj['label']} Chapter Tests"
+                scoped_papers = [
+                    p
+                    for p in scoped_papers
+                    if (p.get("subject_slug") or "").strip().lower() == subject
+                ]
+            else:
+                scoped_papers = []
+        else:
+            subject = ""
+        scoped_paper_ids: list[int] | None = list(dict.fromkeys(int(p["id"]) for p in scoped_papers))
+        total_available = len(scoped_paper_ids)
     else:
         series = "all"
+        subject = ""
         series_label = "Overall Performance"
         scoped_paper_ids = None
         total_available = (
             len(load_data().get("papers", []))
+            + len(load_cce_chapter_data().get("papers", []))
             + len(load_gpsc_data().get("papers", []))
             + len(load_civil_data().get("papers", []))
             + len(load_gpsc_civil_data().get("papers", []))
@@ -1416,6 +1598,7 @@ def vortex_stats_api():
         return jsonify({
             "logged_in": False,
             "series": series,
+            "subject": subject,
             "series_label": series_label,
             "tests_attended": 0,
             "tests_submitted": 0,
@@ -1434,6 +1617,7 @@ def vortex_stats_api():
     return jsonify({
         "logged_in": True,
         "series": series,
+        "subject": subject,
         "series_label": series_label,
         "full_name": g.current_user["full_name"],
         "email": g.current_user["email"],
@@ -1465,6 +1649,7 @@ def _build_client_paper_payload(paper: dict, attempt: dict | None = None) -> dic
         "date": paper["date"],
         "time": paper["time"],
         "duration_minutes": paper["duration_minutes"],
+        "duration_seconds": paper.get("duration_seconds"),
         "question_count": paper["question_count"],
         "sections": paper["sections"],
         "bilingual": bool(paper.get("bilingual")),
@@ -1484,7 +1669,7 @@ def paper_api(paper_id: int):
             {
                 "error": _pro_access_denied_message(
                     g.current_user,
-                    default_msg="Pro Mode (₹99 · 99 Days) is required to access Hard papers (Papers 21–40).",
+                    default_msg=_paper_lock_default_message(paper),
                 ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
@@ -1504,7 +1689,7 @@ def start_attempt_api(paper_id: int):
             {
                 "error": _pro_access_denied_message(
                     g.current_user,
-                    default_msg="Pro Mode (₹99 · 99 Days) is required to access Hard papers.",
+                    default_msg=_paper_lock_default_message(paper),
                 ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
@@ -1576,7 +1761,7 @@ def submit_api(paper_id: int):
             {
                 "error": _pro_access_denied_message(
                     g.current_user,
-                    default_msg="Pro Mode (₹99 · 99 Days) is required for Hard papers.",
+                    default_msg=_paper_lock_default_message(paper),
                 ),
                 "upgrade_url": url_for("pro_pricing_page"),
             }
@@ -1645,13 +1830,22 @@ def report_api():
 def _all_admin_paper_summaries() -> tuple[list[dict], list[str]]:
     papers = (
         _build_paper_summaries(load_data())
+        + _build_paper_summaries(load_cce_chapter_data())
         + _build_paper_summaries(load_gpsc_data())
         + _build_paper_summaries(load_civil_data())
         + _build_paper_summaries(load_gpsc_civil_data())
     )
     for p in papers:
         p["series"] = (p.get("series") or "cce").strip().lower()
-    papers.sort(key=lambda p: (0 if p["series"] == "cce" else 1, p["series"], p["display_num"]))
+    papers.sort(
+        key=lambda p: (
+            0 if p["series"] == "cce" else 1,
+            p["series"],
+            p.get("subject_slug", ""),
+            p["display_num"],
+            p["id"],
+        )
+    )
     categories = sorted(
         {p["series"] for p in papers if p["series"]},
         key=lambda c: (0 if c == "cce" else 1, c),
@@ -1692,6 +1886,7 @@ def admin_paper_detail_page(paper_id: int):
 def admin_list_papers():
     papers = (
         _build_paper_summaries(load_data())
+        + _build_paper_summaries(load_cce_chapter_data())
         + _build_paper_summaries(load_gpsc_data())
         + _build_paper_summaries(load_civil_data())
         + _build_paper_summaries(load_gpsc_civil_data())
@@ -1719,6 +1914,8 @@ def admin_update_paper(paper_id: int):
     paper["date"] = date
     paper["time"] = time_val
     paper["duration_minutes"] = duration
+    if "duration_seconds" in paper:
+        paper["duration_seconds"] = duration * 60
     _save_data(data, series=series_key)
     return jsonify({"status": "updated"})
 
@@ -1966,6 +2163,7 @@ def admin_delete_report(report_id: int):
 def admin_list_attempts():
     all_papers = (
         load_data()["papers"]
+        + load_cce_chapter_data()["papers"]
         + load_gpsc_data()["papers"]
         + load_civil_data()["papers"]
         + load_gpsc_civil_data()["papers"]
@@ -2340,6 +2538,8 @@ def _get_razorpay_keys() -> tuple[str, str]:
 def pro_pricing_page():
     """Render the Free vs Pro Mode (₹99 · 99 Days) pricing comparison page."""
     locked_paper = request.args.get("locked_paper")
+    locked_type = request.args.get("locked_type")
+    chapter_count = len(load_cce_chapter_data().get("papers", [])) or 93
     pro_expires_display = (
         _format_joined_date(g.current_user.get("pro_expires_at") or "")
         if g.current_user
@@ -2348,6 +2548,8 @@ def pro_pricing_page():
     return render_template(
         "pro.html",
         locked_paper=locked_paper,
+        locked_type=locked_type,
+        chapter_count=chapter_count,
         pro_expires_display=pro_expires_display,
     )
 
@@ -2433,6 +2635,7 @@ def all_papers_page():
     """Render the Admin All Papers browser, dynamic categories, and Pro Mode toggles."""
     all_raw = (
         load_data().get("papers", [])
+        + load_cce_chapter_data().get("papers", [])
         + load_civil_data().get("papers", [])
         + load_gpsc_data().get("papers", [])
         + load_gpsc_civil_data().get("papers", [])
@@ -2445,6 +2648,7 @@ def all_papers_page():
             {
                 "id": paper["id"],
                 "series": series_key,
+                "subject_slug": info.get("subject_slug", ""),
                 "display_num": info["display_num"],
                 "display_title": info["display_title"],
                 "date": paper.get("date", ""),
@@ -2457,7 +2661,15 @@ def all_papers_page():
                 "is_pro_paper": _is_hard_paper(paper),
             }
         )
-    summaries.sort(key=lambda p: (0 if p["series"] == "cce" else 1, p["series"], p["display_num"]))
+    summaries.sort(
+        key=lambda p: (
+            0 if p["series"] == "cce" else 1,
+            p["series"],
+            p.get("subject_slug", ""),
+            p["display_num"],
+            p["id"],
+        )
+    )
     categories = sorted(
         {p["series"] for p in summaries if p["series"]},
         key=lambda c: (0 if c == "cce" else 1, c),

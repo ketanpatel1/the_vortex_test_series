@@ -4723,6 +4723,13 @@ body.result-mode .test-title-block small {
 .cce-chapter-grid{margin-top:8px}
 .cce-empty-folder-box{margin-top:12px}
 .folder-title-sub{display:inline-block;margin-top:4px;font-size:.68em;font-weight:800;letter-spacing:.01em;color:#0f7a43}
+.folder-badge-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.folder-pro-pill{display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:999px;background:linear-gradient(135deg,#fef3c7 0%,#fde68a 100%);color:#92400e;border:1px solid #f59e0b;font-size:11px;font-weight:800;letter-spacing:.03em}
+.chapter-pro-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:14px 18px;border-radius:14px;background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%);border:1px solid #fcd34d;color:#78350f}
+.chapter-pro-banner-copy{display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.45}
+.chapter-pro-banner-copy strong{font-size:14.5px;font-weight:800;color:#92400e}
+.paper-box--chapter{min-height:126px;padding:18px 16px;justify-content:space-between}
+.paper-box--chapter .paper-box-title{font-size:16.5px;line-height:1.3;word-break:break-word}
 
 @media(max-width:760px){
   .folders-grid--cols-1,.folders-grid--cols-2,.folders-grid--cols-3{grid-template-columns:1fr}

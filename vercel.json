@@ -3,7 +3,7 @@
   "functions": {
     "app.py": {
       "includeFiles": "{db.py,templates/**,data/*.json}",
-      "excludeFiles": "{tests/**,migrate_sqlite_to_mongo.py,create_admin.py,data/vortex.db,data/.secret_key}"
+      "excludeFiles": "{tests/**,migrate_sqlite_to_mongo.py,create_admin.py,import_cce_chapters.py,data/vortex.db,data/.secret_key}"
     }
   }
 }

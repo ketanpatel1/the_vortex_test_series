@@ -156,10 +156,10 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label" data-i18n="progress">Progress</span>
-              <span class="folder-progress-value"><strong id="folderCompletedCount">0</strong>/{{ paper_count }} <span
+              <span class="folder-progress-value"><strong id="folderCompletedCount">0</strong>/{{ cce_total_paper_count|default(paper_count) }} <span
                   data-i18n="tests_unit">tests</span></span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ paper_count }}"
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ cce_total_paper_count|default(paper_count) }}"
               aria-valuenow="0" id="folderProgressBar">
               <span class="folder-progress-fill" id="folderProgressFill"></span>
             </div>
@@ -619,7 +619,7 @@
     }
 
     updateFolderProgress(
-      {{ papers | map(attribute = 'id') | list | tojson }},
+      {{ (cce_all_paper_ids if cce_all_paper_ids is defined else (papers | map(attribute = 'id') | list)) | tojson }},
       'folderCompletedCount',
       'folderProgressFill',
       'folderProgressBar'

@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +8,7 @@
   <title>Pro Mode ₹99 · The Vortex</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body class="home-page">
   <header class="site-header">
     <div class="header-inner">
@@ -23,14 +25,23 @@
     <div class="pricing-head">
       <span class="eyebrow">CHOOSE YOUR PLAN</span>
       <h1>Unlock Pro Mode for just ₹99</h1>
-      <p>Start free with Easy &amp; Medium papers, or upgrade for {{ pro_plan_days }} days to unlock all Hard papers and 2 attempts per paper.</p>
+      <p>Start free with Easy &amp; Medium papers, or upgrade for {{ pro_plan_days }} days to unlock all Hard papers and
+        2 attempts per paper.</p>
       {% if current_user and current_user.pro_expired %}
       <div class="auth-alert" style="max-width:560px;margin:14px auto 0;">
-        Your <strong>{{ pro_plan_days }}-day Pro Mode</strong> plan expired{% if pro_expires_display and pro_expires_display != '—' %} on <strong>{{ pro_expires_display }}</strong>{% endif %}. Pay ₹99 below to renew for another {{ pro_plan_days }} days.
+        Your <strong>{{ pro_plan_days }}-day Pro Mode</strong> plan expired{% if pro_expires_display and
+        pro_expires_display != '—' %} on <strong>{{ pro_expires_display }}</strong>{% endif %}. Pay ₹99 below to renew
+        for another {{ pro_plan_days }} days.
+      </div>
+      {% elif locked_type == 'chapter' %}
+      <div class="auth-alert" style="max-width:560px;margin:14px auto 0;">
+        <strong>CCE Chapter Tests</strong> and Hard papers (Papers 21–40) require <strong>Pro Mode (₹99 · {{
+          pro_plan_days }} days)</strong>. Upgrade below to unlock immediately.
       </div>
       {% elif locked_paper %}
       <div class="auth-alert" style="max-width:560px;margin:14px auto 0;">
-        Hard papers (Papers 21–40) require <strong>Pro Mode (₹99 · {{ pro_plan_days }} days)</strong>. Upgrade below to unlock immediately.
+        Hard papers (Papers 21–40) and CCE Chapter Tests require <strong>Pro Mode (₹99 · {{ pro_plan_days }}
+          days)</strong>. Upgrade below to unlock immediately.
       </div>
       {% endif %}
     </div>
@@ -49,14 +60,16 @@
           <li class="is-included">✓ <strong>1 Attempt</strong> per paper</li>
           <li class="is-included">✓ Instant score &amp; answer key review</li>
           <li class="is-excluded">✕ Hard Papers (Papers 21–40) locked</li>
+          <li class="is-excluded">✕ CCE Chapter-Wise Tests ({{ chapter_count|default(93) }} chapters) locked</li>
           <li class="is-excluded">✕ 2nd Re-attempt not included</li>
         </ul>
 
         <div class="pricing-cta">
           {% if is_pro_user %}
-            <span class="button button-soft" style="width:100%;text-align:center;">Included in Pro</span>
+          <span class="button button-soft" style="width:100%;text-align:center;">Included in Pro</span>
           {% else %}
-            <a href="{{ url_for('series_page') }}" class="button button-outline" style="width:100%;text-align:center;">Continue with Free</a>
+          <a href="{{ url_for('series_page') }}" class="button button-outline"
+            style="width:100%;text-align:center;">Continue with Free</a>
           {% endif %}
         </div>
       </article>
@@ -69,30 +82,42 @@
             <span class="pricing-badge">BEST VALUE</span>
           </div>
           <div class="pricing-price"><strong>₹99</strong><span>{{ pro_plan_days }} days validity</span></div>
-          <p class="pricing-desc">Full access to all Easy, Medium &amp; Hard papers with 2 attempts each for {{ pro_plan_days }} days.</p>
+          <p class="pricing-desc">Full access to all Easy, Medium &amp; Hard papers with 2 attempts each for {{
+            pro_plan_days }} days.</p>
         </div>
 
         <ul class="pricing-features">
-          <li class="is-included">✓ <strong>All 40+ Papers</strong> (Easy, Medium &amp; <strong>Hard Papers 21–40</strong>)</li>
+          <li class="is-included">✓ <strong>All 40+ Papers</strong> (Easy, Medium &amp; <strong>Hard Papers
+              21–40</strong>)</li>
+          <li class="is-included">✓ <strong>All {{ chapter_count|default(93) }} CCE Chapter-Wise Tests</strong> (Reasoning, Maths, Gujarati, English,
+            GK)</li>
           <li class="is-included">✓ <strong>2 Attempts</strong> per paper (Re-attempt any paper)</li>
           <li class="is-included">✓ Civil &amp; GPSC full question bank access</li>
           <li class="is-included">✓ Instant score &amp; detailed answer key review</li>
-          <li class="is-included">✓ <strong>{{ pro_plan_days }} Days Validity</strong> from payment date (renew after expiry)</li>
+          <li class="is-included">✓ <strong>{{ pro_plan_days }} Days Validity</strong> from payment date (renew after
+            expiry)</li>
         </ul>
 
         <div class="pricing-cta">
           {% if is_pro_user %}
-            <div class="auth-info" style="margin:0;text-align:center;">
-              ✓ Pro Mode is Active{% if current_user and current_user.role != 'admin' %} ({{ current_user.pro_days_remaining }} day{{ '' if current_user.pro_days_remaining == 1 else 's' }} left){% endif %}
-            </div>
+          <div class="auth-info" style="margin:0;text-align:center;">
+            ✓ Pro Mode is Active{% if current_user and current_user.role != 'admin' %} ({{
+            current_user.pro_days_remaining }} day{{ '' if current_user.pro_days_remaining == 1 else 's' }} left){%
+            endif %}
+          </div>
           {% elif current_user and current_user.pro_expired %}
-            <a href="{{ url_for('payment_page') }}" class="auth-submit-btn payment-pay-btn" style="display:block;text-align:center;text-decoration:none;">Renew Pro Mode · Pay ₹99 ({{ pro_plan_days }} Days) →</a>
+          <a href="{{ url_for('payment_page') }}" class="auth-submit-btn payment-pay-btn"
+            style="display:block;text-align:center;text-decoration:none;">Renew Pro Mode · Pay ₹99 ({{ pro_plan_days }}
+            Days) →</a>
           {% else %}
-            <a href="{{ url_for('payment_page') }}" class="auth-submit-btn payment-pay-btn" style="display:block;text-align:center;text-decoration:none;">Get Pro Mode · Pay ₹99 ({{ pro_plan_days }} Days) →</a>
+          <a href="{{ url_for('payment_page') }}" class="auth-submit-btn payment-pay-btn"
+            style="display:block;text-align:center;text-decoration:none;">Get Pro Mode · Pay ₹99 ({{ pro_plan_days }}
+            Days) →</a>
           {% endif %}
         </div>
       </article>
     </div>
   </main>
 </body>
+
 </html>

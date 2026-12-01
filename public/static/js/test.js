@@ -257,10 +257,19 @@
     return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
   }
 
+  function getPaperDurationSeconds() {
+    if (paper && Number(paper.duration_seconds) > 0) {
+      return Number(paper.duration_seconds);
+    }
+    return ((paper && Number(paper.duration_minutes)) || durationFallback) * 60;
+  }
+
   function updateTimer() {
     const remaining = Math.ceil((deadline - Date.now()) / 1000);
+    const totalSec = getPaperDurationSeconds();
+    const warnThreshold = Math.min(300, Math.max(30, Math.floor(totalSec * 0.25)));
     timerEl.textContent = formatTime(remaining);
-    timerBox.classList.toggle('warning', remaining <= 300);
+    timerBox.classList.toggle('warning', remaining <= warnThreshold);
     if (remaining <= 0) {
       clearInterval(timerInterval);
       submitTest(true);
@@ -460,13 +469,18 @@
         card.appendChild(media);
       }
 
+      const validCorrectSet = new Set(
+        Array.isArray(answer.correct_options) && answer.correct_options.length
+          ? answer.correct_options.map(Number)
+          : (answer.correct_option !== null && answer.correct_option !== undefined ? [Number(answer.correct_option)] : [])
+      );
       const optionBox = document.createElement('div');
       optionBox.className = 'review-options';
       (q.options || []).forEach((option) => {
         const row = document.createElement('div');
         row.className = 'review-option';
-        if (option.id === answer.correct_option) row.classList.add('is-correct');
-        if (option.id === answer.selected && answer.selected !== answer.correct_option) row.classList.add('is-selected-wrong');
+        if (validCorrectSet.has(Number(option.id))) row.classList.add('is-correct');
+        if (option.id === answer.selected && !validCorrectSet.has(Number(answer.selected))) row.classList.add('is-selected-wrong');
         const text = document.createElement('div');
         text.textContent = `${option.id}. ${getOptionText(option)}`;
         row.appendChild(text);
@@ -475,9 +489,12 @@
       });
       card.appendChild(optionBox);
 
+      const correctDisplay = validCorrectSet.size
+        ? Array.from(validCorrectSet).join(' or ')
+        : 'Not available';
       const answerLine = document.createElement('p');
       answerLine.className = 'review-result-answer';
-      answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${answer.correct_option}`;
+      answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${correctDisplay}`;
       card.appendChild(answerLine);
       frag.appendChild(card);
     });
@@ -560,7 +577,7 @@
   function startExam() {
     if (started || resultData) return;
     started = true;
-    deadline = Date.now() + (paper.duration_minutes || durationFallback) * 60 * 1000;
+    deadline = Date.now() + getPaperDurationSeconds() * 1000;
     saveState();
     fetch(`/api/attempt/start/${paperId}`, { method: 'POST' }).catch(() => {});
 

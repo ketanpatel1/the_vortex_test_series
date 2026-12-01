@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Test Series · The Vortex' }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=13">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -24,7 +24,7 @@
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
       <a class="back-folders-link" href="/">← Back to homepage</a>
-      <span class="series-progress-pill" id="cceHubProgressPill">0 / {{ paper_count }} completed</span>
+      <span class="series-progress-pill" id="cceHubProgressPill">0 / {{ paper_count + chapter_paper_count|default(0) }} completed</span>
     </div>
 
     <section class="papers-section series-papers-section">
@@ -126,8 +126,8 @@
           </div>
         </article>
 
-        <!-- Folder 2: CCE Chapter Test (currently empty) -->
-        <article class="series-folder-card">
+        <!-- Folder 2: CCE Chapter Test (Pro Mode locked) -->
+        <article class="series-folder-card{% if chapter_is_pro_locked and not is_pro_user %} series-folder-card--locked{% endif %}">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
             <span class="folder-blob folder-blob-bottom"></span>
@@ -135,7 +135,12 @@
 
           <div class="folder-main-row">
             <div class="folder-copy">
-              <span class="folder-badge">GSSSB</span>
+              <div class="folder-badge-row">
+                <span class="folder-badge">GSSSB</span>
+                {% if chapter_is_pro_locked and not is_pro_user %}
+                <span class="folder-pro-pill">🔒 PRO ₹99</span>
+                {% endif %}
+              </div>
               <h3 class="folder-title">CCE CHAPTER TEST<br><span class="folder-title-sub">(CCE 2026 PYQs)</span></h3>
             </div>
 
@@ -179,11 +184,15 @@
 
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
-              <span class="folder-progress-label">Folders</span>
+              <span class="folder-progress-label">Progress</span>
+              {% if chapter_paper_count|default(0) > 0 %}
+              <span class="folder-progress-value"><strong id="cceChapterCompletedCount">0</strong>/{{ chapter_paper_count }} tests</span>
+              {% else %}
               <span class="folder-progress-value"><strong>5</strong> subject folders</span>
+              {% endif %}
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
-              <span class="folder-progress-fill" style="width: 0%;"></span>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ chapter_paper_count|default(5) }}" aria-valuenow="0" id="cceChapterProgressBar">
+              <span class="folder-progress-fill" id="cceChapterProgressFill" style="width: 0%;"></span>
             </div>
           </div>
 
@@ -200,32 +209,52 @@
       const userId = Number('{{ current_user.id if current_user else 0 }}');
       const serverAttempted = new Set({{ attempted_ids | tojson }});
       const paperIds = {{ papers | map(attribute='id') | list | tojson }};
-      let completed = 0;
-      paperIds.forEach((id) => {
-        let done = serverAttempted.has(id);
-        if (!done) {
-          try {
-            const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed && (parsed.result || parsed.started)) done = true;
-            }
-          } catch (_) {}
-        }
-        if (done) completed++;
-      });
+      const chapterPaperIds = {{ (chapter_papers|default([])) | map(attribute='id') | list | tojson }};
 
+      function countDone(ids) {
+        let doneCount = 0;
+        ids.forEach((id) => {
+          let done = serverAttempted.has(id);
+          if (!done) {
+            try {
+              const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && (parsed.result || parsed.started)) done = true;
+              }
+            } catch (_) {}
+          }
+          if (done) doneCount++;
+        });
+        return doneCount;
+      }
+
+      const completed = countDone(paperIds);
+      const chapDone = chapterPaperIds.length ? countDone(chapterPaperIds) : 0;
       const countEl = document.getElementById('cceFullCompletedCount');
       const fillEl = document.getElementById('cceFullProgressFill');
       const barEl = document.getElementById('cceFullProgressBar');
       const pillEl = document.getElementById('cceHubProgressPill');
       const total = paperIds.length;
+      const grandTotal = total + chapterPaperIds.length;
       if (countEl) countEl.textContent = completed;
-      if (pillEl) pillEl.textContent = `${completed} / ${total} completed`;
+      if (pillEl) pillEl.textContent = `${completed + chapDone} / ${grandTotal} completed`;
       if (barEl) barEl.setAttribute('aria-valuenow', completed);
       if (fillEl) {
         const pct = total ? Math.round((completed / total) * 100) : 0;
         fillEl.style.width = `${pct}%`;
+      }
+
+      if (chapterPaperIds.length) {
+        const chapCountEl = document.getElementById('cceChapterCompletedCount');
+        const chapFillEl = document.getElementById('cceChapterProgressFill');
+        const chapBarEl = document.getElementById('cceChapterProgressBar');
+        if (chapCountEl) chapCountEl.textContent = chapDone;
+        if (chapBarEl) chapBarEl.setAttribute('aria-valuenow', chapDone);
+        if (chapFillEl) {
+          const chapPct = Math.round((chapDone / chapterPaperIds.length) * 100);
+          chapFillEl.style.width = `${chapPct}%`;
+        }
       }
     })();
   </script>

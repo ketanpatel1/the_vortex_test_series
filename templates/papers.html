@@ -53,7 +53,7 @@
             data-search="paper {{ p.display_num }} {{ p.display_title|lower }} {{ p.date|lower }} {{ p.series|lower }}"
           >
             <div class="paper-browser-card-top">
-              <strong>Paper {{ p.display_num }}</strong>
+              <strong>{{ p.display_title if p.series == 'cce_chapter' else ('Paper ' ~ p.display_num) }}</strong>
               <span class="paper-browser-series">{{ p.series|replace('_', ' ')|upper }}</span>
             </div>
             <div class="paper-browser-meta">

@@ -27,11 +27,13 @@ def _extract_csrf(html: str) -> str:
 def mock_mongodb():
     """Provide an isolated in-memory MongoDB client for every test."""
     vortex_app._LOGIN_FAILURES.clear()
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
     client = mongomock.MongoClient()
     db.set_client(client, db_name="vortex_test_suite")
     db.init_db()
     yield client
     db.reset_client()
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
     vortex_app._LOGIN_FAILURES.clear()
 
 
@@ -1288,7 +1290,7 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
-    assert 'test.js?v=3' in fresh_html
+    assert 'test.js?v=4' in fresh_html
     fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
     assert fresh_match is not None
     fresh_payload = _json.loads(fresh_match.group(1))
@@ -1759,3 +1761,645 @@ def test_cce_two_subfolders_full_length_and_chapter_test():
         assert 'class="paper-box"' not in sub_html
 
     assert anon.get("/cce-test-series/chapter-test/unknown-subject").status_code == 404
+
+
+def test_cce_chapter_tests_import_chapter_names_and_pro_lock(tmp_path: Path):
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+
+    zip_path = tmp_path / "sample_chapters.zip"
+    manifest = {
+        "source_pdf": "sample.pdf",
+        "total_subjects": 2,
+        "total_chapters": 2,
+        "total_questions": 3,
+        "total_with_answer": 2,
+        "subjects": {
+            "Reasoning": [
+                {
+                    "chapter_number": 1,
+                    "chapter_name": "01. Series",
+                    "json_file": "01_Series.json",
+                    "total_questions": 2,
+                    "with_answer": 1,
+                }
+            ],
+            "Maths": [
+                {
+                    "chapter_number": 6,
+                    "chapter_name": "06. Simple Interest",
+                    "json_file": "06_Simple_Interest.json",
+                    "total_questions": 2,
+                    "with_answer": 2,
+                }
+            ],
+        },
+    }
+    reasoning_ch = {
+        "subject": "Reasoning",
+        "chapter_number": 1,
+        "chapter": "01. Series",
+        "total_questions": 2,
+        "questions": [
+            {
+                "qno": 1,
+                "question": "5, 10, 15, ?",
+                "options": {"A": "20", "B": "25", "C": "30", "D": "35"},
+                "answer": "A",
+                "exam": "CCE 2026",
+            },
+            {
+                "qno": 2,
+                "question": "No key sample",
+                "options": {"A": "1", "B": "2", "C": "3", "D": "4"},
+                "answer": "",
+                "exam": "CCE 2026",
+            },
+        ],
+    }
+    maths_ch = {
+        "subject": "Maths",
+        "chapter_number": 6,
+        "chapter": "06. Simple Interest",
+        "total_questions": 2,
+        "questions": [
+            {
+                "qno": 1,
+                "question": "Multi key sample",
+                "options": {"A": "10", "B": "20", "C": "30", "D": "40"},
+                "answer": "A&C",
+                "exam": "CCE 2026",
+            },
+            {
+                "qno": 2,
+                "question": "Inline opts question?\n(A) ₹52 (B) ₹65 (C) ₹18 D) ₹75",
+                "options": {"A": "", "B": "", "C": "", "D": ""},
+                "answer": "D",
+                "exam": "CCE 2026",
+            },
+        ],
+    }
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+        zf.writestr("Reasoning/01_Series.json", _json.dumps(reasoning_ch))
+        zf.writestr("Maths/06_Simple_Interest.json", _json.dumps(maths_ch))
+
+    summary = import_cce_chapters.import_chapters_from_zip(zip_path)
+    assert summary["chapters"] == 2
+    assert summary["questions"] == 4
+    assert summary["by_subject"] == {"reasoning": 1, "maths": 1}
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    anon = vortex_app.app.test_client()
+
+    # CCE hub shows Pro lock pill and chapter count on CCE CHAPTER TEST card
+    hub_html = anon.get("/cce-test-series").get_data(as_text=True)
+    assert "🔒 PRO ₹99" in hub_html
+    assert "/2 tests" in hub_html
+
+    # Subject hub shows Pro lock banner + real per-subject test counts
+    chap_hub_html = anon.get("/cce-test-series/chapter-test").get_data(as_text=True)
+    assert "Pro Mode Folder" in chap_hub_html
+    assert "/1 tests" in chap_hub_html
+    assert "0 / 2 completed" in chap_hub_html
+
+    # Reasoning folder renders chapter name instead of "Paper 1" and shows Pro lock badge
+    r_html = anon.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert "01. Series" in r_html
+    assert "Paper 1" not in r_html
+    assert "2 Questions" in r_html
+    assert "🔒 PRO ₹99" in r_html
+
+    # Maths folder renders inline-extracted options test card
+    m_html = anon.get("/cce-test-series/chapter-test/maths").get_data(as_text=True)
+    assert "06. Simple Interest" in m_html
+    assert "Paper 6" not in m_html
+
+    # Free user / guest is locked out of chapter test routes & APIs
+    assert anon.get("/test/2001").status_code == 302
+    assert "locked_type=chapter" in anon.get("/test/2001").headers["Location"]
+    assert anon.get("/api/paper/2001").status_code == 403
+    assert anon.post("/api/attempt/start/2001").status_code == 403
+
+    free_user = db.create_user("Free Chap", "freechap@example.com", "Password123", phone="9876501111")
+    free_client = vortex_app.app.test_client()
+    f_csrf = _extract_csrf(free_client.get("/login").get_data(as_text=True))
+    free_client.post(
+        "/login",
+        data={"csrf_token": f_csrf, "identifier": "freechap@example.com", "password": "Password123"},
+    )
+    assert free_client.get("/test/2001").status_code == 302
+    assert free_client.get("/api/paper/2001").status_code == 403
+    assert free_client.post("/api/submit/2001", json={"answers": {"1": 1}, "marked": []}).status_code == 403
+
+    # Pro user unlocks chapter tests, sees Start ->, and multi-key + missing-key + inline opts grade cleanly
+    db.upgrade_user_to_pro(free_user["id"])
+    r_pro_html = free_client.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert "Start →" in r_pro_html
+    assert "🔒 PRO ₹99" not in r_pro_html
+
+    t_resp = free_client.get("/test/2001")
+    assert t_resp.status_code == 200
+    assert "01. Series" in t_resp.get_data(as_text=True)
+    assert '/cce-test-series/chapter-test/reasoning' in t_resp.get_data(as_text=True)
+
+    # Submit Reasoning: Q1 correct (1), Q2 has no official key (selected 2 -> no -0.25 penalty)
+    sub_r = free_client.post("/api/submit/2001", json={"answers": {"1": 1, "2": 2}, "marked": []})
+    assert sub_r.status_code == 200
+    sub_r_data = sub_r.get_json()
+    assert sub_r_data["correct"] == 1
+    assert sub_r_data["wrong"] == 0
+    assert sub_r_data["score"] == 1
+
+    # Submit Maths: Q1 multi-key A&C (selecting C=3 is correct), Q2 inline opts (D=4 is correct)
+    m_payload = free_client.get("/api/paper/2002").get_json()
+    assert [opt["text"] for opt in m_payload["questions"][1]["options"]] == ["₹52", "₹65", "₹18", "₹75"]
+    sub_m = free_client.post("/api/submit/2002", json={"answers": {"1": 3, "2": 4}, "marked": []})
+    assert sub_m.status_code == 200
+    sub_m_data = sub_m.get_json()
+    assert sub_m_data["correct"] == 2
+    assert sub_m_data["wrong"] == 0
+    assert sub_m_data["score"] == 2
+
+
+def test_reasoning_data_sufficiency_splits_into_three_parts(tmp_path: Path):
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+
+    zip_path = tmp_path / "ds_split.zip"
+    manifest = {
+        "source_pdf": "sample.pdf",
+        "total_subjects": 1,
+        "total_chapters": 1,
+        "total_questions": 7,
+        "total_with_answer": 7,
+        "subjects": {
+            "Reasoning": [
+                {
+                    "chapter_number": 23,
+                    "chapter_name": "23. Data Sufficiency",
+                    "json_file": "23_Data_Sufficiency.json",
+                    "total_questions": 7,
+                    "with_answer": 7,
+                }
+            ]
+        },
+    }
+    ds_ch = {
+        "subject": "Reasoning",
+        "chapter_number": 23,
+        "chapter": "23. Data Sufficiency",
+        "total_questions": 7,
+        "questions": [
+            {
+                "qno": idx,
+                "question": f"Data sufficiency Q{idx}",
+                "options": {"A": "1", "B": "2", "C": "3", "D": "4"},
+                "answer": "A",
+                "exam": "CCE 2026",
+            }
+            for idx in range(1, 8)
+        ],
+    }
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+        zf.writestr("Reasoning/23_Data_Sufficiency.json", _json.dumps(ds_ch))
+
+    summary = import_cce_chapters.import_chapters_from_zip(zip_path)
+    assert summary["chapters"] == 3
+    assert summary["questions"] == 7
+    assert summary["by_subject"] == {"reasoning": 3}
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    ds_papers = vortex_app.load_cce_chapter_data()["papers"]
+    assert [(p["chapter_number"], p["title"], p["question_count"]) for p in ds_papers] == [
+        (23, "23. Data Sufficiency-1", 3),
+        (24, "24. Data Sufficiency-2", 2),
+        (25, "25. Data Sufficiency-3", 2),
+    ]
+    assert [q["number"] for q in ds_papers[1]["questions"]] == [1, 2]
+    assert ds_papers[1]["questions"][0]["text"] == "Data sufficiency Q4"
+    assert ds_papers[2]["questions"][0]["text"] == "Data sufficiency Q6"
+
+    r_html = vortex_app.app.test_client().get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert "23. Data Sufficiency-1" in r_html
+    assert "24. Data Sufficiency-2" in r_html
+    assert "25. Data Sufficiency-3" in r_html
+
+
+def test_cce_chapter_subject_timers_40s_and_20s(tmp_path: Path):
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+
+    def _make_ch(subj: str, num: int, title: str, count: int) -> dict:
+        return {
+            "subject": subj,
+            "chapter_number": num,
+            "chapter": title,
+            "total_questions": count,
+            "questions": [
+                {
+                    "qno": i,
+                    "question": f"{subj} Q{i}",
+                    "options": {"A": "1", "B": "2", "C": "3", "D": "4"},
+                    "answer": "A",
+                    "exam": "CCE 2026",
+                }
+                for i in range(1, count + 1)
+            ],
+        }
+
+    zip_path = tmp_path / "timers.zip"
+    manifest = {
+        "source_pdf": "sample.pdf",
+        "total_subjects": 5,
+        "total_chapters": 5,
+        "total_questions": 20,
+        "total_with_answer": 20,
+        "subjects": {
+            "Reasoning": [{"chapter_number": 1, "chapter_name": "01. Series", "json_file": "01_Series.json"}],
+            "Maths": [{"chapter_number": 1, "chapter_name": "01. Simplification", "json_file": "01_Simplification.json"}],
+            "English": [{"chapter_number": 1, "chapter_name": "01. Tense", "json_file": "01_Tense.json"}],
+            "Gujarati": [{"chapter_number": 1, "chapter_name": "01. Kahevat", "json_file": "01_Kahevat.json"}],
+            "General Knowledge": [{"chapter_number": 2, "chapter_name": "02. Culture", "json_file": "02_Culture.json"}],
+        },
+    }
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+        zf.writestr("Reasoning/01_Series.json", _json.dumps(_make_ch("Reasoning", 1, "01. Series", 4)))
+        zf.writestr("Maths/01_Simplification.json", _json.dumps(_make_ch("Maths", 1, "01. Simplification", 5)))
+        zf.writestr("English/01_Tense.json", _json.dumps(_make_ch("English", 1, "01. Tense", 3)))
+        zf.writestr("Gujarati/01_Kahevat.json", _json.dumps(_make_ch("Gujarati", 1, "01. Kahevat", 4)))
+        zf.writestr("General Knowledge/02_Culture.json", _json.dumps(_make_ch("General Knowledge", 2, "02. Culture", 6)))
+
+    import_cce_chapters.import_chapters_from_zip(zip_path)
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    by_subj = {p["subject_slug"]: p for p in vortex_app.load_cce_chapter_data()["papers"]}
+    # Reasoning, Maths, English = 40 seconds * question_count
+    assert by_subj["reasoning"]["duration_seconds"] == 4 * 40
+    assert by_subj["maths"]["duration_seconds"] == 5 * 40
+    assert by_subj["english"]["duration_seconds"] == 3 * 40
+    # Gujarati, General Knowledge = 20 seconds * question_count
+    assert by_subj["gujarati"]["duration_seconds"] == 4 * 20
+    assert by_subj["general-knowledge"]["duration_seconds"] == 6 * 20
+
+    # Verify UI displays exact MM:SS (2m 40s for 160s; 1m 20s for 80s; 2m 0s for 120s)
+    pro_user = db.create_user("Timer Pro", "timerpro@example.com", "Password123", phone="9876502222", is_pro=True)
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post("/login", data={"csrf_token": csrf, "identifier": pro_user["email"], "password": "Password123"})
+
+    r_list_html = client.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert "4 Questions · 2m 40s" in r_list_html
+
+    r_test_html = client.get(f"/test/{by_subj['reasoning']['id']}").get_data(as_text=True)
+    assert "00:02:40" in r_test_html
+    assert "2 Min 40 Sec" in r_test_html
+
+    r_api = client.get(f"/api/paper/{by_subj['reasoning']['id']}").get_json()
+    assert r_api["duration_seconds"] == 160
+
+    g_test_html = client.get(f"/test/{by_subj['gujarati']['id']}").get_data(as_text=True)
+    assert "00:01:20" in g_test_html
+    assert "1 Min 20 Sec" in g_test_html
+
+    gk_test_html = client.get(f"/test/{by_subj['general-knowledge']['id']}").get_data(as_text=True)
+    assert "00:02:00" in gk_test_html
+    assert "2 Minutes" in gk_test_html
+
+
+def test_cce_chapter_splits_for_reasoning_maths_and_gk(mock_mongodb, tmp_path):
+    """Splitting Analogy/Alpha/Alphabet/Profit Loss/History/Geography/Polity/Economy/Current updates sequential numbering, parts, and timers."""
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+    import app as vortex_app
+
+    def _make_qs(prefix, count):
+        return [
+            {
+                "qno": i,
+                "question": f"{prefix} Question {i}",
+                "options": {"A": "Opt A", "B": "Opt B", "C": "Opt C", "D": "Opt D"},
+                "answer": "A",
+                "exam": "CCE 2026",
+            }
+            for i in range(1, count + 1)
+        ]
+
+    reasoning_specs = [
+        (i, f"{i:02d}. ReasonCh{i}", 2) for i in range(1, 24)
+    ]
+    reasoning_specs[12] = (13, "13. Analogy", 6)
+    reasoning_specs[13] = (14, "14. Jumbling", 2)
+    reasoning_specs[14] = (15, "15. Alpha Number Symbol", 4)
+    reasoning_specs[17] = (18, "18. Alphabet", 4)
+    reasoning_specs[22] = (23, "23. Data Sufficiency", 7)
+
+    maths_specs = [(i, f"{i:02d}. MathsCh{i}", 2) for i in range(1, 23)]
+    maths_specs[4] = (5, "05. Profit Loss", 4)
+    maths_specs[5] = (6, "06. Simple Interest", 2)
+    maths_specs[7] = (8, "08. Kachchrpatti", 2)
+
+    gk_specs = [
+        (1, "01. History", 4),
+        (2, "02. Culture", 2),
+        (3, "03. Geography", 4),
+        (4, "04. Polity", 5),
+        (5, "05. Economy", 4),
+        (6, "06. Science", 2),
+        (7, "07. Current", 9),
+    ]
+
+    manifest = {
+        "source_pdf": "sample.pdf",
+        "subjects": {"Reasoning": [], "Maths": [], "General Knowledge": []},
+    }
+    zip_path = tmp_path / "cce_splits.zip"
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        for folder, specs in (
+            ("Reasoning", reasoning_specs),
+            ("Maths", maths_specs),
+            ("General Knowledge", gk_specs),
+        ):
+            for ch_num, ch_name, q_cnt in specs:
+                json_name = f"{ch_num:02d}_ch.json"
+                manifest["subjects"][folder].append(
+                    {
+                        "chapter_number": ch_num,
+                        "chapter_name": ch_name,
+                        "json_file": json_name,
+                        "total_questions": q_cnt,
+                        "with_answer": q_cnt,
+                    }
+                )
+                payload = {
+                    "subject": folder,
+                    "chapter_number": ch_num,
+                    "chapter": ch_name,
+                    "total_questions": q_cnt,
+                    "questions": _make_qs(ch_name, q_cnt),
+                }
+                zf.writestr(f"{folder}/{json_name}", _json.dumps(payload))
+        zf.writestr("manifest.json", _json.dumps(manifest))
+
+    summary = import_cce_chapters.import_chapters_from_zip(zip_path)
+    # Reasoning: 23 -> 28, Maths: 22 -> 23, GK: 7 -> 14 (total 65)
+    assert summary["chapters"] == 65
+
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+    data = vortex_app.load_cce_chapter_data()
+    by_subj = {}
+    for p in data["papers"]:
+        by_subj.setdefault(p["subject_slug"], []).append(p)
+
+    r_titles = [p["title"] for p in by_subj["reasoning"]]
+    assert len(r_titles) == 28
+    assert r_titles[12:20] == [
+        "13. Analogy-1",
+        "14. Analogy-2",
+        "15. Jumbling",
+        "16. Alpha Number Symbol-1",
+        "17. Alpha Number Symbol-2",
+        "18. ReasonCh16",
+        "19. ReasonCh17",
+        "20. Alphabet-1",
+    ]
+    assert r_titles[20] == "21. Alphabet-2"
+    assert r_titles[25:28] == [
+        "26. Data Sufficiency-1",
+        "27. Data Sufficiency-2",
+        "28. Data Sufficiency-3",
+    ]
+
+    m_titles = [p["title"] for p in by_subj["maths"]]
+    assert len(m_titles) == 23
+    assert m_titles[4:9] == [
+        "05. Profit Loss-1",
+        "06. Profit Loss-2",
+        "07. Simple Interest",
+        "08. MathsCh7",
+        "09. Mishran",
+    ]
+
+    gk_titles = [p["title"] for p in by_subj["general-knowledge"]]
+    assert gk_titles == [
+        "01. History-1",
+        "02. History-2",
+        "03. Culture",
+        "04. Geography-1",
+        "05. Geography-2",
+        "06. Polity-1",
+        "07. Polity-2",
+        "08. Economy-1",
+        "09. Economy-2",
+        "10. Science",
+        "11. Current-1",
+        "12. Current-2",
+        "13. Current-3",
+        "14. Current-4",
+    ]
+
+    # Verify question counts and timers (40s for Reasoning/Maths, 20s for GK) and sequential Q numbering 1..N
+    gk_by_title = {p["title"]: p for p in by_subj["general-knowledge"]}
+    assert [len(gk_by_title[f"1{i}. Current-{i}"]["questions"]) for i in range(1, 5)] == [3, 2, 2, 2]
+    assert [q["number"] for q in gk_by_title["11. Current-1"]["questions"]] == [1, 2, 3]
+    assert [q["number"] for q in gk_by_title["12. Current-2"]["questions"]] == [1, 2]
+    assert gk_by_title["11. Current-1"]["duration_seconds"] == 60
+    assert gk_by_title["06. Polity-1"]["duration_seconds"] == 60
+    assert gk_by_title["07. Polity-2"]["duration_seconds"] == 40
+    assert all(p["is_pro"] is True for p in data["papers"])
+
+    r_analogy_1 = next(p for p in by_subj["reasoning"] if p["title"] == "13. Analogy-1")
+    assert len(r_analogy_1["questions"]) == 3
+    assert r_analogy_1["duration_seconds"] == 120
+
+
+def test_vortex_stats_hierarchical_folder_scoping():
+    """Spin Performance widget & /api/vortex-stats scope dynamically to every folder level."""
+    import json as _json
+    import re as _re
+
+    def _paper(pid: int, series: str, subject_slug: str = "", subject_label: str = "") -> dict:
+        doc = {
+            "id": pid,
+            "series": series,
+            "display_num": 1,
+            "title": f"{series} {pid}",
+            "date": "28/09/2026",
+            "time": "5:00 PM - 7:00 PM",
+            "duration_minutes": 30,
+            "question_count": 20,
+            "sections": [subject_label or "General"],
+            "questions": [
+                {
+                    "number": 1,
+                    "section": subject_label or "General",
+                    "text": "Q1",
+                    "options": [{"id": 1, "text": "A", "images": []}],
+                    "correct_option": 1,
+                }
+            ],
+        }
+        if series == "cce_chapter":
+            doc["subject_slug"] = subject_slug
+            doc["subject_label"] = subject_label
+            doc["chapter_number"] = 1
+            doc["is_pro"] = True
+        return doc
+
+    db.save_series_dataset("cce", {"papers": [_paper(1, "cce"), _paper(2, "cce")]})
+    db.save_series_dataset(
+        "cce_chapter",
+        {
+            "papers": [
+                _paper(2001, "cce_chapter", "reasoning", "Reasoning"),
+                _paper(2002, "cce_chapter", "reasoning", "Reasoning"),
+                _paper(2003, "cce_chapter", "reasoning", "Reasoning"),
+                _paper(2029, "cce_chapter", "maths", "Maths"),
+                _paper(2030, "cce_chapter", "maths", "Maths"),
+                _paper(2080, "cce_chapter", "general-knowledge", "General Knowledge"),
+            ]
+        },
+    )
+    db.save_series_dataset("gpsc", {"papers": [_paper(101, "gpsc")]})
+    db.save_series_dataset("civil", {"papers": []})
+    db.save_series_dataset("gpsc_civil", {"papers": []})
+    vortex_app._DATA_CACHE = None
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+    vortex_app._GPSC_DATA_CACHE = None
+    vortex_app._CIVIL_DATA_CACHE = None
+    vortex_app._GPSC_CIVIL_DATA_CACHE = None
+
+    user = db.create_user("Folder Scope User", "folders@example.com", "Password123", phone="9876500444")
+    uid = user["id"]
+    db.save_attempt_submission(
+        uid,
+        1,
+        {"1": 1},
+        [],
+        {"score": 80.0, "max_score": 100.0, "correct": 80, "wrong": 0, "unanswered": 20},
+    )
+    db.save_attempt_submission(
+        uid,
+        2001,
+        {"1": 1},
+        [],
+        {"score": 15.0, "max_score": 20.0, "correct": 16, "wrong": 4, "unanswered": 0},
+    )
+    db.save_attempt_submission(
+        uid,
+        2029,
+        {"1": 1},
+        [],
+        {"score": 5.0, "max_score": 10.0, "correct": 6, "wrong": 4, "unanswered": 10},
+    )
+    db.save_attempt_submission(
+        uid,
+        101,
+        {"1": 1},
+        [],
+        {"score": 20.0, "max_score": 100.0, "correct": 20, "wrong": 0, "unanswered": 80},
+    )
+
+    anon = vortex_app.app.test_client()
+    assert anon.get("/api/vortex-stats?series=cce").get_json()["total_available_tests"] == 8
+    assert anon.get("/api/vortex-stats?series=cce_full").get_json()["total_available_tests"] == 2
+    assert anon.get("/api/vortex-stats?series=cce_chapter").get_json()["total_available_tests"] == 6
+    assert (
+        anon.get("/api/vortex-stats?series=cce_chapter&subject=reasoning").get_json()[
+            "total_available_tests"
+        ]
+        == 3
+    )
+
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "folders@example.com", "password": "Password123"},
+    )
+
+    def _extract_ids(html: str) -> list[int]:
+        match = _re.search(r"data-paper-ids='([^']*)'", html)
+        assert match is not None
+        return _json.loads(match.group(1)) if match.group(1) else []
+
+    # 1. Homepage -> Overall across all folders (2 + 6 + 1 = 9) & CCE card shows 8 total tests
+    home_html = client.get("/").get_data(as_text=True)
+    assert 'data-series=""' in home_html
+    assert '<strong id="folderCompletedCount">0</strong>/8' in home_html
+    assert 'aria-valuemax="8"' in home_html
+    assert "[1, 2, 2001, 2002, 2003, 2029, 2030, 2080]" in home_html
+    overall = client.get("/api/vortex-stats").get_json()
+    assert overall["total_available_tests"] == 9
+    assert overall["tests_attended"] == 4
+
+    # 2. CCE Test Series Hub -> BOTH folders combined (2 Full Length + 6 Chapter Tests = 8)
+    cce_hub_html = client.get("/cce-test-series").get_data(as_text=True)
+    assert 'data-series="cce"' in cce_hub_html
+    assert "0 / 8 completed" in cce_hub_html
+    assert set(_extract_ids(cce_hub_html)) == {1, 2, 2001, 2002, 2003, 2029, 2030, 2080}
+    cce_stats = client.get("/api/vortex-stats?series=cce").get_json()
+    assert cce_stats["total_available_tests"] == 8
+    assert cce_stats["tests_attended"] == 3
+    assert cce_stats["total_correct"] == 102
+    assert cce_stats["total_wrong"] == 8
+
+    # 3. CCE Full Length Test -> ONLY Full Length papers (2)
+    full_html = client.get("/cce-test-series/full-length").get_data(as_text=True)
+    assert 'data-series="cce_full"' in full_html
+    assert "CCE Full Length Test Summary" in full_html
+    assert _extract_ids(full_html) == [1, 2]
+    full_stats = client.get("/api/vortex-stats?series=cce_full").get_json()
+    assert full_stats["series_label"] == "CCE Full Length Test"
+    assert full_stats["total_available_tests"] == 2
+    assert full_stats["tests_attended"] == 1
+    assert full_stats["overall_accuracy"] == 100.0
+
+    # 4. CCE Chapter Test Hub -> ALL 5 subject folders combined (6 chapters)
+    chap_hub_html = client.get("/cce-test-series/chapter-test").get_data(as_text=True)
+    assert 'data-series="cce_chapter"' in chap_hub_html
+    assert 'data-subject=""' in chap_hub_html
+    assert set(_extract_ids(chap_hub_html)) == {2001, 2002, 2003, 2029, 2030, 2080}
+    chap_stats = client.get("/api/vortex-stats?series=cce_chapter").get_json()
+    assert chap_stats["series_label"] == "CCE Chapter Test"
+    assert chap_stats["total_available_tests"] == 6
+    assert chap_stats["tests_attended"] == 2
+    assert chap_stats["total_correct"] == 22
+    assert chap_stats["total_wrong"] == 8
+
+    # 5. Individual Subject Folders -> ONLY that subject's chapters
+    reason_html = client.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert 'data-series="cce_chapter"' in reason_html
+    assert 'data-subject="reasoning"' in reason_html
+    assert "Reasoning Chapter Tests Summary" in reason_html
+    assert _extract_ids(reason_html) == [2001, 2002, 2003]
+    reason_stats = client.get("/api/vortex-stats?series=cce_chapter&subject=reasoning").get_json()
+    assert reason_stats["series_label"] == "Reasoning Chapter Tests"
+    assert reason_stats["subject"] == "reasoning"
+    assert reason_stats["total_available_tests"] == 3
+    assert reason_stats["tests_attended"] == 1
+    assert reason_stats["total_correct"] == 16
+    assert reason_stats["total_wrong"] == 4
+    assert reason_stats["overall_accuracy"] == 80.0
+
+    maths_html = client.get("/cce-test-series/chapter-test/maths").get_data(as_text=True)
+    assert 'data-subject="maths"' in maths_html
+    assert "Maths Chapter Tests Summary" in maths_html
+    assert _extract_ids(maths_html) == [2029, 2030]
+    maths_stats = client.get("/api/vortex-stats?series=cce_chapter&subject=maths").get_json()
+    assert maths_stats["total_available_tests"] == 2
+    assert maths_stats["tests_attended"] == 1
+    assert maths_stats["overall_accuracy"] == 60.0
+
+    gk_stats = client.get("/api/vortex-stats?series=cce_chapter&subject=general-knowledge").get_json()
+    assert gk_stats["series_label"] == "General Knowledge Chapter Tests"
+    assert gk_stats["total_available_tests"] == 1
+    assert gk_stats["tests_attended"] == 0
+
+

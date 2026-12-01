@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Chapter Test (CCE 2026 PYQs) · The Vortex' }}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=12">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=13">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -24,20 +24,30 @@
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
       <a class="back-folders-link" href="{{ url_for('series_page') }}">← Back to CCE Test Series</a>
-      <span class="series-progress-pill">{{ subjects|length }} Subject Folders</span>
+      <span class="series-progress-pill" id="cceChapterHubProgressPill">{% if total_chapter_tests|default(0) > 0 %}0 / {{ total_chapter_tests }} completed{% else %}{{ subjects|length }} Subject Folders{% endif %}</span>
     </div>
 
     <section class="papers-section series-papers-section">
       <div class="papers-heading">
         <div class="series-heading-copy">
-          <p class="eyebrow">GSSSB · CCE CHAPTER TEST (CCE 2026 PYQs)</p>
+          <p class="eyebrow">GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)</p>
           <h2>Subject-Wise Chapter Folders</h2>
         </div>
       </div>
 
+      {% if total_chapter_tests|default(0) > 0 and not is_pro_user %}
+      <div class="chapter-pro-banner" role="note">
+        <div class="chapter-pro-banner-copy">
+          <strong>🔒 Pro Mode Folder</strong>
+          <span>CCE Chapter-Wise Practice Tests ({{ total_chapter_tests }} chapters across {{ subjects|length }} subjects) require Pro Mode (₹99 · {{ pro_plan_days }} days).</span>
+        </div>
+        <a class="button button-primary admin-btn-sm" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
+      </div>
+      {% endif %}
+
       <div class="folders-grid folders-grid--cols-3 cce-chapter-grid">
         {% for subj in subjects %}
-        <article class="series-folder-card">
+        <article class="series-folder-card{% if subj.is_pro_locked and not is_pro_user %} series-folder-card--locked{% endif %}" data-subject-slug="{{ subj.slug }}">
           <div class="folder-bg-decor" aria-hidden="true">
             <span class="folder-blob folder-blob-top"></span>
             <span class="folder-blob folder-blob-bottom"></span>
@@ -45,7 +55,12 @@
 
           <div class="folder-main-row">
             <div class="folder-copy">
-              <span class="folder-badge">{{ subj.badge }}</span>
+              <div class="folder-badge-row">
+                <span class="folder-badge">{{ subj.badge }}</span>
+                {% if subj.is_pro_locked and not is_pro_user %}
+                <span class="folder-pro-pill">🔒 PRO ₹99</span>
+                {% endif %}
+              </div>
               <h3 class="folder-title">{{ subj.title }}<br><span class="folder-title-sub">{{ subj.subtitle }}</span></h3>
             </div>
 
@@ -166,9 +181,9 @@
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
               <span class="folder-progress-label">Progress</span>
-              <span class="folder-progress-value"><strong>0</strong>/0 tests</span>
+              <span class="folder-progress-value"><strong class="chap-subj-completed">0</strong>/{{ subj.paper_count|default(0) }} tests</span>
             </div>
-            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ subj.paper_count|default(0) }}" aria-valuenow="0">
               <span class="folder-progress-fill" style="width: 0%;"></span>
             </div>
           </div>
@@ -181,6 +196,56 @@
       </div>
     </section>
   </main>
+
+  <script>
+    (function () {
+      const userId = Number('{{ current_user.id if current_user else 0 }}');
+      const serverAttempted = new Set({{ (attempted_ids|default([])) | tojson }});
+      const subjectPaperMap = {
+        {% for subj in subjects %}
+        {{ subj.slug|tojson }}: {{ (subj.paper_ids|default([])) | tojson }}{% if not loop.last %},{% endif %}
+        {% endfor %}
+      };
+      let totalTests = 0;
+      let totalDone = 0;
+
+      Object.entries(subjectPaperMap).forEach(([slug, ids]) => {
+        let doneCount = 0;
+        ids.forEach((id) => {
+          let done = serverAttempted.has(id);
+          if (!done) {
+            try {
+              const raw = localStorage.getItem(`the-vortex-u${userId}-paper-${id}`);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && (parsed.result || parsed.started)) done = true;
+              }
+            } catch (_) {}
+          }
+          if (done) doneCount++;
+        });
+        totalTests += ids.length;
+        totalDone += doneCount;
+
+        const card = document.querySelector(`.series-folder-card[data-subject-slug="${slug}"]`);
+        if (!card) return;
+        const countEl = card.querySelector('.chap-subj-completed');
+        const barEl = card.querySelector('.folder-progress-track');
+        const fillEl = card.querySelector('.folder-progress-fill');
+        if (countEl) countEl.textContent = doneCount;
+        if (barEl) barEl.setAttribute('aria-valuenow', String(doneCount));
+        if (fillEl) {
+          const pct = ids.length ? Math.round((doneCount / ids.length) * 100) : 0;
+          fillEl.style.width = `${pct}%`;
+        }
+      });
+
+      const topPill = document.getElementById('cceChapterHubProgressPill');
+      if (topPill && totalTests > 0) {
+        topPill.textContent = `${totalDone} / ${totalTests} completed`;
+      }
+    })();
+  </script>
 
   {% include '_vortex_widget.html' %}
 </body>

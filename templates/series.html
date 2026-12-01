@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Test Series · The Vortex' }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=13">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -40,22 +40,34 @@
           {% endif %}
         </div>
         {% if papers %}
-        <label class="search-wrap"><span class="sr-only">Search papers</span><input id="paperSearch" type="search" placeholder="Search paper number…"></label>
+        <label class="search-wrap"><span class="sr-only">Search {{ 'chapters' if series_key == 'cce_chapter' else 'papers' }}</span><input id="paperSearch" type="search" placeholder="{{ 'Search chapter name or number…' if series_key == 'cce_chapter' else 'Search paper number…' }}"></label>
         {% endif %}
       </div>
+
+      {% if series_key == 'cce_chapter' and papers and not is_pro_user %}
+      <div class="chapter-pro-banner" role="note">
+        <div class="chapter-pro-banner-copy">
+          <strong>🔒 Pro Mode Required</strong>
+          <span>This CCE Chapter Test folder is part of Pro Mode (₹99 · {{ pro_plan_days }} days). Upgrade to unlock all chapters.</span>
+        </div>
+        <a class="button button-primary admin-btn-sm" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
+      </div>
+      {% endif %}
 
       {% if papers %}
       <div class="papers-grid" id="papersGrid">
         {% for paper in papers %}
         <a
-          class="paper-box"
+          class="paper-box{% if series_key == 'cce_chapter' %} paper-box--chapter{% endif %}"
           href="{{ url_for('test_page', paper_id=paper.id) }}"
           data-paper-id="{{ paper.id }}"
-          data-search="paper {{ paper.display_num }} {{ '%02d'|format(paper.display_num) }}"
+          data-search="{{ (paper.title|lower ~ ' chapter ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) if series_key == 'cce_chapter' else ('paper ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) }}"
           style="--box-bg: {{ paper.bg_color }}; --box-ink: {{ paper.text_color }};"
         >
-          <span class="paper-box-title">Paper {{ paper.display_num }}</span>
-          {% if series_key in ('civil', 'gpsc', 'gpsc_civil') %}
+          <span class="paper-box-title">{{ paper.title if series_key == 'cce_chapter' else ('Paper ' ~ paper.display_num) }}</span>
+          {% if series_key == 'cce_chapter' %}
+          <span class="paper-box-sub">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
+          {% elif series_key in ('civil', 'gpsc', 'gpsc_civil') %}
           <span class="paper-box-sub">{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Min</span>
           {% endif %}
           {% if paper.is_pro_paper and not is_pro_user %}
@@ -72,13 +84,13 @@
         <p>{{ empty_message or 'Papers for this test series will be added soon.' }}</p>
       </div>
       {% endif %}
-      <p id="noPapers" class="empty-search" hidden>No papers match that search.</p>
+      <p id="noPapers" class="empty-search" hidden>{{ 'No chapters match that search.' if series_key == 'cce_chapter' else 'No papers match that search.' }}</p>
     </section>
 
     {% if papers %}
     <section class="notice-row">
       <span class="notice-icon">i</span>
-      <p><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
+      <p><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif series_key == 'cce_chapter' %} All {{ paper_count }} chapters contain CCE 2026 previous-year questions ({{ question_count }} questions total).{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
     </section>
     {% endif %}
   </main>
