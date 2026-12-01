@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>{{ page_title or 'CCE Chapter Test (CCE 2026 PYQs) · The Vortex' }}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=12">
+</head>
+<body class="home-page">
+  <header class="site-header">
+    <div class="header-inner">
+      {% include '_header_brand.html' %}
+      <div class="header-user-bar">
+        {% if not is_pro_user %}
+        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
+        {% endif %}
+        {% include '_header_user_menu.html' %}
+      </div>
+    </div>
+  </header>
+
+  <main class="home-wrap series-wrap">
+    <div class="series-topbar">
+      <a class="back-folders-link" href="{{ url_for('series_page') }}">← Back to CCE Test Series</a>
+      <span class="series-progress-pill">{{ subjects|length }} Subject Folders</span>
+    </div>
+
+    <section class="papers-section series-papers-section">
+      <div class="papers-heading">
+        <div class="series-heading-copy">
+          <p class="eyebrow">GSSSB · CCE CHAPTER TEST (CCE 2026 PYQs)</p>
+          <h2>Subject-Wise Chapter Folders</h2>
+        </div>
+      </div>
+
+      <div class="folders-grid folders-grid--cols-3 cce-chapter-grid">
+        {% for subj in subjects %}
+        <article class="series-folder-card">
+          <div class="folder-bg-decor" aria-hidden="true">
+            <span class="folder-blob folder-blob-top"></span>
+            <span class="folder-blob folder-blob-bottom"></span>
+          </div>
+
+          <div class="folder-main-row">
+            <div class="folder-copy">
+              <span class="folder-badge">{{ subj.badge }}</span>
+              <h3 class="folder-title">{{ subj.title }}<br><span class="folder-title-sub">{{ subj.subtitle }}</span></h3>
+            </div>
+
+            <div class="folder-art" aria-hidden="true">
+              {% if subj.slug == 'reasoning' %}
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="chapReasonGrad" x1="35" y1="22" x2="170" y2="162" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
+                  </linearGradient>
+                  <filter id="chapReasonDrop" x="18" y="8" width="176" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+                <circle cx="102" cy="94" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="30" cy="48" r="5" fill="#32b96d" />
+                <g filter="url(#chapReasonDrop)">
+                  <rect x="44" y="24" width="118" height="128" rx="18" fill="url(#chapReasonGrad)" />
+                  <rect x="52" y="32" width="102" height="112" rx="13" fill="#ffffff" />
+                  <circle cx="80" cy="68" r="14" fill="#dcfce7" stroke="#10b981" stroke-width="3" />
+                  <circle cx="126" cy="68" r="14" fill="#dcfce7" stroke="#0f9f59" stroke-width="3" />
+                  <circle cx="103" cy="112" r="14" fill="#10b981" />
+                  <path d="M92 74L98 98M114 74L108 98M94 68H112" stroke="#0f9f59" stroke-width="3" stroke-linecap="round" />
+                  <path d="M98 112L102 116L110 107" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                </g>
+              </svg>
+              {% elif subj.slug == 'maths' %}
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="chapMathGrad" x1="35" y1="22" x2="170" y2="162" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
+                  </linearGradient>
+                  <filter id="chapMathDrop" x="18" y="8" width="176" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+                <circle cx="100" cy="94" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="168" cy="46" r="5" fill="#32b96d" />
+                <g filter="url(#chapMathDrop)">
+                  <rect x="44" y="24" width="118" height="128" rx="18" fill="url(#chapMathGrad)" />
+                  <rect x="52" y="32" width="102" height="112" rx="13" fill="#ffffff" />
+                  <g fill="#0b162c" font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-weight="800">
+                    <text x="64" y="66" font-size="16" fill="#0f9f59">a² + b² = c²</text>
+                    <text x="66" y="94" font-size="18">∑ π √x %</text>
+                    <text x="66" y="122" font-size="15" fill="#334155">÷ × − + =</text>
+                  </g>
+                </g>
+              </svg>
+              {% elif subj.slug == 'gujarati' %}
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="chapGujGrad" x1="35" y1="22" x2="170" y2="162" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
+                  </linearGradient>
+                  <filter id="chapGujDrop" x="18" y="8" width="176" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+                <circle cx="102" cy="94" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="32" cy="140" r="5" fill="#32b96d" />
+                <g filter="url(#chapGujDrop)">
+                  <rect x="44" y="24" width="118" height="128" rx="18" fill="url(#chapGujGrad)" />
+                  <rect x="52" y="32" width="102" height="112" rx="13" fill="#ffffff" />
+                  <text x="103" y="84" text-anchor="middle" fill="#0f9f59" font-family="system-ui,-apple-system,'Noto Sans Gujarati',Arial,sans-serif" font-size="30" font-weight="800">ક ખ ગ</text>
+                  <rect x="68" y="102" width="70" height="8" rx="4" fill="#cbd5e1" />
+                  <rect x="78" y="118" width="50" height="8" rx="4" fill="#bbf7d0" />
+                </g>
+              </svg>
+              {% elif subj.slug == 'english' %}
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="chapEngGrad" x1="35" y1="22" x2="170" y2="162" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
+                  </linearGradient>
+                  <filter id="chapEngDrop" x="18" y="8" width="176" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+                <circle cx="102" cy="94" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="170" cy="138" r="5" fill="#32b96d" />
+                <g filter="url(#chapEngDrop)">
+                  <rect x="44" y="24" width="118" height="128" rx="18" fill="url(#chapEngGrad)" />
+                  <rect x="52" y="32" width="102" height="112" rx="13" fill="#ffffff" />
+                  <text x="103" y="84" text-anchor="middle" fill="#0f9f59" font-family="system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="30" font-weight="900">A B C</text>
+                  <rect x="66" y="102" width="74" height="8" rx="4" fill="#cbd5e1" />
+                  <rect x="76" y="118" width="54" height="8" rx="4" fill="#bbf7d0" />
+                </g>
+              </svg>
+              {% else %}
+              <svg viewBox="0 0 210 185" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="chapGkGrad" x1="35" y1="22" x2="170" y2="162" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#35d07f" />
+                    <stop offset="100%" stop-color="#0f9f59" />
+                  </linearGradient>
+                  <filter id="chapGkDrop" x="18" y="8" width="176" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                    <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#0f7a43" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+                <circle cx="102" cy="94" r="64" fill="#c7f3d5" opacity="0.65" />
+                <circle cx="34" cy="48" r="5" fill="#32b96d" />
+                <g filter="url(#chapGkDrop)">
+                  <rect x="44" y="24" width="118" height="128" rx="18" fill="url(#chapGkGrad)" />
+                  <rect x="52" y="32" width="102" height="112" rx="13" fill="#ffffff" />
+                  <circle cx="103" cy="88" r="34" fill="#dcfce7" stroke="#0f9f59" stroke-width="3.5" />
+                  <ellipse cx="103" cy="88" rx="16" ry="34" stroke="#0f9f59" stroke-width="2.5" />
+                  <path d="M71 88H135M75 72H131M75 104H131" stroke="#0f9f59" stroke-width="2.2" />
+                </g>
+              </svg>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="folder-progress-block">
+            <div class="folder-progress-meta">
+              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-value"><strong>0</strong>/0 tests</span>
+            </div>
+            <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+              <span class="folder-progress-fill" style="width: 0%;"></span>
+            </div>
+          </div>
+
+          <div class="folder-action-row">
+            <a class="folder-continue-btn" href="{{ url_for('cce_chapter_subject_page', subject_slug=subj.slug) }}">Continue <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+  </main>
+
+  {% include '_vortex_widget.html' %}
+</body>
+</html>

@@ -4720,6 +4720,7 @@ body.result-mode .test-title-block small {
 .fb-status-pill--reviewed{background:#dcfce7;color:#166534}
 .fb-rating-pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;background:#fef3c7;color:#92400e}
 .cce-hub-grid{max-width:960px;margin-top:8px}
+.cce-chapter-grid{margin-top:8px}
 .cce-empty-folder-box{margin-top:12px}
 .folder-title-sub{display:inline-block;margin-top:4px;font-size:.68em;font-weight:800;letter-spacing:.01em;color:#0f7a43}
 

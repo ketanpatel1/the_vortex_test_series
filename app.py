@@ -1135,9 +1135,72 @@ def cce_full_length_page():
     )
 
 
+CCE_CHAPTER_SUBJECTS: tuple[dict[str, str], ...] = (
+    {
+        "slug": "reasoning",
+        "badge": "CCE 2026 PYQs",
+        "title": "REASONING",
+        "subtitle": "Chapter-wise Practice",
+        "eyebrow": "GSSSB · CCE CHAPTER TEST · REASONING (CCE 2026 PYQS)",
+        "label": "Reasoning",
+    },
+    {
+        "slug": "maths",
+        "badge": "CCE 2026 PYQs",
+        "title": "MATHS",
+        "subtitle": "Chapter-wise Practice",
+        "eyebrow": "GSSSB · CCE CHAPTER TEST · MATHS (CCE 2026 PYQS)",
+        "label": "Maths",
+    },
+    {
+        "slug": "gujarati",
+        "badge": "CCE 2026 PYQs",
+        "title": "GUJARATI",
+        "subtitle": "Chapter-wise Practice",
+        "eyebrow": "GSSSB · CCE CHAPTER TEST · GUJARATI (CCE 2026 PYQS)",
+        "label": "Gujarati",
+    },
+    {
+        "slug": "english",
+        "badge": "CCE 2026 PYQs",
+        "title": "ENGLISH",
+        "subtitle": "Chapter-wise Practice",
+        "eyebrow": "GSSSB · CCE CHAPTER TEST · ENGLISH (CCE 2026 PYQS)",
+        "label": "English",
+    },
+    {
+        "slug": "general-knowledge",
+        "badge": "CCE 2026 PYQs",
+        "title": "GENERAL KNOWLEDGE",
+        "subtitle": "Chapter-wise Practice",
+        "eyebrow": "GSSSB · CCE CHAPTER TEST · GENERAL KNOWLEDGE (CCE 2026 PYQS)",
+        "label": "General Knowledge",
+    },
+)
+CCE_CHAPTER_SUBJECT_MAP: dict[str, dict[str, str]] = {
+    item["slug"]: item for item in CCE_CHAPTER_SUBJECTS
+}
+
+
 @app.get("/cce-test-series/chapter-test")
 def cce_chapter_test_page():
-    """Render the CCE Chapter Test folder (currently empty)."""
+    """Render the CCE Chapter Test hub containing the 5 subject folders."""
+    return render_template(
+        "cce_chapter_hub.html",
+        subjects=CCE_CHAPTER_SUBJECTS,
+        papers=[],
+        series_key="cce",
+        page_title="CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
+    )
+
+
+@app.get("/cce-test-series/chapter-test/<subject_slug>")
+def cce_chapter_subject_page(subject_slug: str):
+    """Render an individual CCE Chapter Test subject folder (currently empty)."""
+    subj = CCE_CHAPTER_SUBJECT_MAP.get((subject_slug or "").strip().lower())
+    if subj is None:
+        abort(404)
+    label = subj["label"]
     return render_template(
         "series.html",
         papers=[],
@@ -1148,14 +1211,14 @@ def cce_chapter_test_page():
         marks_wrong=MARKS_PER_WRONG,
         attempted_ids=[],
         series_key="cce",
-        page_title="CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
-        series_eyebrow="GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)",
-        series_heading="CCE Chapter Test (CCE 2026 PYQs)",
+        page_title=f"{label} · CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
+        series_eyebrow=subj["eyebrow"],
+        series_heading=f"{label} Chapter Tests",
         show_difficulty_legend=False,
-        back_url=url_for("series_page"),
-        back_label="← Back to CCE Test Series",
-        empty_title="CCE Chapter Test (CCE 2026 PYQs) is empty",
-        empty_message="Chapter-wise practice tests will be added here soon.",
+        back_url=url_for("cce_chapter_test_page"),
+        back_label="← Back to CCE Chapter Test",
+        empty_title=f"{label} chapter tests coming soon",
+        empty_message=f"Chapter-wise {label} tests (CCE 2026 PYQs) will be added here soon.",
     )
 
 

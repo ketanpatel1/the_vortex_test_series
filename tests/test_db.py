@@ -1737,10 +1737,25 @@ def test_cce_two_subfolders_full_length_and_chapter_test():
     paper_html = anon.get("/test/1").get_data(as_text=True)
     assert 'href="/cce-test-series/full-length"' in paper_html
 
-    # CCE Chapter Test folder is currently empty
+    # CCE Chapter Test folder contains 5 subject folders
     chap_resp = anon.get("/cce-test-series/chapter-test")
     assert chap_resp.status_code == 200
     chap_html = chap_resp.get_data(as_text=True)
     assert 'href="/cce-test-series"' in chap_html
-    assert 'class="paper-box"' not in chap_html
-    assert "CCE Chapter Test (CCE 2026 PYQs) is empty" in chap_html
+    assert "folders-grid--cols-3" in chap_html
+    for slug, heading in (
+        ("reasoning", "REASONING"),
+        ("maths", "MATHS"),
+        ("gujarati", "GUJARATI"),
+        ("english", "ENGLISH"),
+        ("general-knowledge", "GENERAL KNOWLEDGE"),
+    ):
+        assert heading in chap_html
+        assert f'href="/cce-test-series/chapter-test/{slug}"' in chap_html
+        sub_resp = anon.get(f"/cce-test-series/chapter-test/{slug}")
+        assert sub_resp.status_code == 200
+        sub_html = sub_resp.get_data(as_text=True)
+        assert 'href="/cce-test-series/chapter-test"' in sub_html
+        assert 'class="paper-box"' not in sub_html
+
+    assert anon.get("/cce-test-series/chapter-test/unknown-subject").status_code == 404
