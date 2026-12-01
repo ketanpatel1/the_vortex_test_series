@@ -351,7 +351,7 @@ def _paper_shift_info(paper: dict) -> dict:
         "bg_color": bg_color,
         "text_color": text_color,
         "series": "cce",
-        "series_url": "/cce-test-series",
+        "series_url": "/cce-test-series/full-length",
         "series_label": "CCE TEST SERIES",
     }
 
@@ -1096,6 +1096,23 @@ def home():
 
 @app.get("/cce-test-series")
 def series_page():
+    """Render the CCE Test Series hub with Full Length Test and Chapter Test folders."""
+    data = load_data()
+    papers = _build_paper_summaries(data)
+    attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
+    return render_template(
+        "cce_hub.html",
+        papers=papers,
+        paper_count=data["paper_count"],
+        attempted_ids=attempted_ids,
+        series_key="cce",
+        page_title="CCE Test Series · The Vortex",
+    )
+
+
+@app.get("/cce-test-series/full-length")
+def cce_full_length_page():
+    """Render all CCE Full Length Test papers."""
     data = load_data()
     papers = _build_paper_summaries(data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
@@ -1109,10 +1126,36 @@ def series_page():
         marks_wrong=MARKS_PER_WRONG,
         attempted_ids=attempted_ids,
         series_key="cce",
-        page_title="CCE Test Series · The Vortex",
-        series_eyebrow="GSSSB · CCE TEST SERIES (EASY TO HARD)",
+        page_title="CCE Full Length Test (CCE 2026 PYQs) · The Vortex",
+        series_eyebrow="GSSSB · CCE FULL LENGTH TEST (CCE 2026 PYQS · EASY TO HARD)",
         series_heading=f"All {data['paper_count']} test papers",
         show_difficulty_legend=True,
+        back_url=url_for("series_page"),
+        back_label="← Back to CCE Test Series",
+    )
+
+
+@app.get("/cce-test-series/chapter-test")
+def cce_chapter_test_page():
+    """Render the CCE Chapter Test folder (currently empty)."""
+    return render_template(
+        "series.html",
+        papers=[],
+        paper_count=0,
+        question_count=0,
+        sections=[],
+        marks_correct=MARKS_PER_CORRECT,
+        marks_wrong=MARKS_PER_WRONG,
+        attempted_ids=[],
+        series_key="cce",
+        page_title="CCE Chapter Test (CCE 2026 PYQs) · The Vortex",
+        series_eyebrow="GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)",
+        series_heading="CCE Chapter Test (CCE 2026 PYQs)",
+        show_difficulty_legend=False,
+        back_url=url_for("series_page"),
+        back_label="← Back to CCE Test Series",
+        empty_title="CCE Chapter Test (CCE 2026 PYQs) is empty",
+        empty_message="Chapter-wise practice tests will be added here soon.",
     )
 
 

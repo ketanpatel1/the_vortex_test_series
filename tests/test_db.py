@@ -1702,3 +1702,45 @@ def test_feedback_page_submission_and_admin_management():
     assert admin_client.delete("/api/admin/feedback/999999").status_code == 404
     remaining = admin_client.get("/api/admin/feedback").get_json()["feedbacks"]
     assert all(f["id"] != guest_fb["id"] for f in remaining)
+
+
+def test_cce_two_subfolders_full_length_and_chapter_test():
+    anon = vortex_app.app.test_client()
+
+    # Homepage still points CCE card to /cce-test-series
+    home_html = anon.get("/").get_data(as_text=True)
+    assert 'href="/cce-test-series"' in home_html
+
+    # /cce-test-series renders the 2 folder cards matching homepage style
+    hub_resp = anon.get("/cce-test-series")
+    assert hub_resp.status_code == 200
+    hub_html = hub_resp.get_data(as_text=True)
+    assert "CCE FULL LENGTH TEST" in hub_html
+    assert "CCE CHAPTER TEST" in hub_html
+    assert "(CCE 2026 PYQs)" in hub_html
+    assert 'href="/cce-test-series/full-length"' in hub_html
+    assert 'href="/cce-test-series/chapter-test"' in hub_html
+    assert "folders-grid--cols-2" in hub_html
+    assert 'href="/test/1"' not in hub_html
+
+    # CCE Full Length Test holds all existing CCE papers + difficulty legend
+    full_resp = anon.get("/cce-test-series/full-length")
+    assert full_resp.status_code == 200
+    full_html = full_resp.get_data(as_text=True)
+    assert "(CCE 2026 PYQS" in full_html
+    assert 'href="/cce-test-series"' in full_html
+    assert 'href="/test/1"' in full_html
+    assert "Paper 1" in full_html
+    assert "Scoring scheme:" in full_html
+
+    # Opening a CCE full-length paper points back links to /cce-test-series/full-length
+    paper_html = anon.get("/test/1").get_data(as_text=True)
+    assert 'href="/cce-test-series/full-length"' in paper_html
+
+    # CCE Chapter Test folder is currently empty
+    chap_resp = anon.get("/cce-test-series/chapter-test")
+    assert chap_resp.status_code == 200
+    chap_html = chap_resp.get_data(as_text=True)
+    assert 'href="/cce-test-series"' in chap_html
+    assert 'class="paper-box"' not in chap_html
+    assert "CCE Chapter Test (CCE 2026 PYQs) is empty" in chap_html

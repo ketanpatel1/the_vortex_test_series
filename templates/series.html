@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Test Series · The Vortex' }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -22,7 +22,7 @@
 
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
-      <a class="back-folders-link" href="/">← Back to homepage</a>
+      <a class="back-folders-link" href="{{ back_url or '/' }}">{{ back_label or '← Back to homepage' }}</a>
       <span class="series-progress-pill" id="seriesProgressPill">0 / {{ paper_count }} completed</span>
     </div>
 
@@ -39,9 +39,12 @@
           </div>
           {% endif %}
         </div>
+        {% if papers %}
         <label class="search-wrap"><span class="sr-only">Search papers</span><input id="paperSearch" type="search" placeholder="Search paper number…"></label>
+        {% endif %}
       </div>
 
+      {% if papers %}
       <div class="papers-grid" id="papersGrid">
         {% for paper in papers %}
         <a
@@ -63,16 +66,21 @@
         </a>
         {% endfor %}
       </div>
-      {% if not papers %}
-      <p class="empty-search">Papers for this test series will be added soon.</p>
+      {% else %}
+      <div class="updates-empty cce-empty-folder-box">
+        <strong>{{ empty_title or 'No tests added yet' }}</strong>
+        <p>{{ empty_message or 'Papers for this test series will be added soon.' }}</p>
+      </div>
       {% endif %}
       <p id="noPapers" class="empty-search" hidden>No papers match that search.</p>
     </section>
 
+    {% if papers %}
     <section class="notice-row">
       <span class="notice-icon">i</span>
       <p><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
     </section>
+    {% endif %}
   </main>
 
   <script>
@@ -123,13 +131,15 @@
       }
     }
 
-    const initialQuery = new URLSearchParams(window.location.search).get('q') || '';
-    if (initialQuery) {
-      searchBox.value = initialQuery;
-      applyPaperSearch(false);
-    }
+    if (searchBox) {
+      const initialQuery = new URLSearchParams(window.location.search).get('q') || '';
+      if (initialQuery) {
+        searchBox.value = initialQuery;
+        applyPaperSearch(false);
+      }
 
-    searchBox.addEventListener('input', () => applyPaperSearch(true));
+      searchBox.addEventListener('input', () => applyPaperSearch(true));
+    }
   </script>
   {% include '_vortex_widget.html' %}
 </body>
