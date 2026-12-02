@@ -27,13 +27,13 @@ def _extract_csrf(html: str) -> str:
 def mock_mongodb():
     """Provide an isolated in-memory MongoDB client for every test."""
     vortex_app._LOGIN_FAILURES.clear()
-    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+    vortex_app._clear_all_paper_caches()
     client = mongomock.MongoClient()
     db.set_client(client, db_name="vortex_test_suite")
     db.init_db()
     yield client
     db.reset_client()
-    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+    vortex_app._clear_all_paper_caches()
     vortex_app._LOGIN_FAILURES.clear()
 
 
@@ -1728,6 +1728,34 @@ def test_feedback_page_submission_and_admin_management():
 
 
 def test_cce_two_subfolders_full_length_and_chapter_test():
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "title": "Paper 1",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 120,
+                    "question_count": 1,
+                    "is_pro": False,
+                    "sections": ["English"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "English",
+                            "text": "Q1",
+                            "options": [{"id": i, "text": f"Opt {i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 1,
+                            "correct_options": [1],
+                            "stem_images": [],
+                        }
+                    ],
+                }
+            ]
+        },
+    )
     anon = vortex_app.app.test_client()
 
     # Homepage still points CCE card to /cce-test-series
@@ -3518,6 +3546,155 @@ def test_admin_edit_questions_and_upload_images_from_papers_and_admin():
     assert paper_api["question_count"] == 2
     assert paper_api["questions"][0]["stem_images"] == [stem_path]
     assert paper_api["questions"][1]["stem_images"] == [stem_path]
+
+
+def test_performance_projection_single_paper_init_and_static_gzip(monkeypatch):
+    import gzip as _gzip
+
+    # 1. init_db skips redundant _ensure_indexes passes once stamped in settings
+    marker = db.get_db()["settings"].find_one({"_id": "vortex_schema_init"})
+    assert marker is not None and marker["version"] >= db.SCHEMA_INDEX_VERSION
+
+    ensure_calls = 0
+    orig_ensure = db._ensure_indexes
+
+    def _counting_ensure(database):
+        nonlocal ensure_calls
+        ensure_calls += 1
+        orig_ensure(database)
+
+    monkeypatch.setattr(db, "_ensure_indexes", _counting_ensure)
+    db.init_db()
+    assert ensure_calls == 0
+    db.init_db(force=True)
+    assert ensure_calls == 1
+
+    # Seed sample CCE and CCE Chapter papers directly in DB and clear all RAM caches
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "series": "cce",
+                    "title": "Paper 1",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 120,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Q1",
+                            "options": [{"id": i, "text": f"Opt {i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 1,
+                            "correct_options": [1],
+                            "stem_images": [],
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    db.save_series_dataset(
+        "cce_chapter",
+        {
+            "papers": [
+                {
+                    "id": 9401,
+                    "series": "cce_chapter",
+                    "subject_slug": "reasoning",
+                    "subject_label": "Reasoning",
+                    "chapter_number": 1,
+                    "display_num": 1,
+                    "title": "01. Series",
+                    "date": "CCE 2026 PYQs",
+                    "time": "40s/Q",
+                    "duration_minutes": 1,
+                    "duration_seconds": 40,
+                    "is_pro": True,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "1, 2, 3, ? (CCE 25-09-2026 SHIFT 1)",
+                            "options": [{"id": i, "text": str(i), "images": []} for i in range(1, 5)],
+                            "correct_option": 4,
+                            "correct_options": [4],
+                            "stem_images": [],
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    # 2. Homepage, folder routes, stats API, and single-paper view never download full series datasets
+    def _fail_full_load(series):
+        raise AssertionError(f"Full series load unexpectedly called for {series}")
+
+    monkeypatch.setattr(db, "get_series_dataset", _fail_full_load)
+
+    anon = vortex_app.app.test_client()
+    assert anon.get("/").status_code == 200
+    assert anon.get("/cce-test-series").status_code == 200
+    assert anon.get("/cce-test-series/full-length").status_code == 200
+    assert anon.get("/cce-test-series/chapter-test").status_code == 200
+    assert anon.get("/cce-test-series/chapter-test/reasoning").status_code == 200
+    stats_resp = anon.get("/api/vortex-stats")
+    assert stats_resp.status_code == 200
+    assert stats_resp.get_json()["total_available_tests"] == 2
+
+    # 3. Single paper lookup fetches and normalizes one paper without downloading full dataset
+    assert anon.get("/test/1").status_code == 200
+    chap_paper = vortex_app.get_paper(9401)
+    assert chap_paper is not None
+    assert "(CCE" not in chap_paper["questions"][0]["text"]
+
+    # Toggling Pro via Admin invalidates summary & per-paper caches immediately
+    db.create_user("Perf Admin", "perfadmin@example.com", "Password123", role="admin", phone="9876500999")
+    adm = vortex_app.app.test_client()
+    csrf = _extract_csrf(adm.get("/login").get_data(as_text=True))
+    adm.post("/login", data={"csrf_token": csrf, "identifier": "perfadmin@example.com", "password": "Password123"})
+    toggle_res = adm.post("/api/admin/papers/9401/pro", json={"is_pro": False})
+    assert toggle_res.status_code == 200
+    assert anon.get("/test/9401").status_code == 200
+    assert adm.get("/papers").status_code == 200
+
+    # 4. Static Cache-Control headers & stdlib gzip compression when not on Vercel
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+
+    css_plain = anon.get("/static/style.css?v=15")
+    assert css_plain.status_code == 200
+    assert css_plain.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert "Content-Encoding" not in css_plain.headers
+    css_plain_bytes = css_plain.data
+    css_plain.close()
+
+    css_unver = anon.get("/static/style.css")
+    assert css_unver.status_code == 200
+    assert "max-age=3600" in css_unver.headers["Cache-Control"]
+    css_unver.close()
+
+    css_gz = anon.get("/static/style.css?v=15", headers={"Accept-Encoding": "gzip"})
+    assert css_gz.status_code == 200
+    assert css_gz.headers.get("Content-Encoding") == "gzip"
+    assert "accept-encoding" in (css_gz.headers.get("Vary") or "").lower()
+    assert len(css_gz.data) < len(css_plain_bytes)
+    assert _gzip.decompress(css_gz.data) == css_plain_bytes
+    css_gz.close()
+
+    home_plain = anon.get("/")
+    home_gz = anon.get("/", headers={"Accept-Encoding": "gzip"})
+    assert home_gz.headers.get("Content-Encoding") == "gzip"
+    assert len(home_gz.data) < len(home_plain.data)
+    assert _gzip.decompress(home_gz.data) == home_plain.data
+
 
 
 

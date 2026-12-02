@@ -657,6 +657,31 @@ def _get_timeout_ms() -> int:
         return DEFAULT_TIMEOUT_MS
 
 
+_CACHE_EPOCH = 0
+_METADATA_EPOCH = 0
+_QUOTES_SEEDED_DBS: set[str] = set()
+
+
+def get_cache_epoch() -> int:
+    """Return monotonic generation counter for paper dataset caches."""
+    return _CACHE_EPOCH
+
+
+def get_metadata_epoch() -> int:
+    """Return monotonic generation counter for homepage metadata caches."""
+    return _METADATA_EPOCH
+
+
+def _bump_cache_epoch() -> None:
+    global _CACHE_EPOCH
+    _CACHE_EPOCH += 1
+
+
+def _bump_metadata_epoch() -> None:
+    global _METADATA_EPOCH
+    _METADATA_EPOCH += 1
+
+
 def get_client() -> MongoClient:
     """Return the shared MongoClient instance, creating it lazily if needed."""
     global _client
@@ -667,6 +692,7 @@ def get_client() -> MongoClient:
             uri,
             serverSelectionTimeoutMS=timeout_ms,
             connectTimeoutMS=timeout_ms,
+            compressors="zlib",
         )
     return _client
 
@@ -676,6 +702,9 @@ def set_client(client: MongoClient | None, db_name: str | None = None) -> None:
     global _client, _db_name_override
     _client = client
     _db_name_override = db_name
+    _QUOTES_SEEDED_DBS.clear()
+    _bump_cache_epoch()
+    _bump_metadata_epoch()
 
 
 def reset_client() -> None:
@@ -685,6 +714,9 @@ def reset_client() -> None:
         _client.close()
     _client = None
     _db_name_override = None
+    _QUOTES_SEEDED_DBS.clear()
+    _bump_cache_epoch()
+    _bump_metadata_epoch()
 
 
 def get_db() -> Database:
@@ -783,11 +815,27 @@ def _ensure_indexes(database: Database) -> None:
     feedbacks.create_index([("status", ASCENDING), ("id", ASCENDING)])
 
 
-def init_db() -> None:
-    """Initialize MongoDB collections and indexes."""
+SCHEMA_INDEX_VERSION = 2
+_SCHEMA_INIT_DOC_ID = "vortex_schema_init"
+
+
+def init_db(force: bool = False) -> None:
+    """Initialize MongoDB collections and indexes, skipping redundant passes once stamped."""
     try:
         database = get_db()
+        if not force:
+            marker = database["settings"].find_one(
+                {"_id": _SCHEMA_INIT_DOC_ID},
+                {"_id": 0, "version": 1},
+            )
+            if marker and int(marker.get("version") or 0) >= SCHEMA_INDEX_VERSION:
+                return
         _ensure_indexes(database)
+        database["settings"].update_one(
+            {"_id": _SCHEMA_INIT_DOC_ID},
+            {"$set": {"version": SCHEMA_INDEX_VERSION}},
+            upsert=True,
+        )
     except PyMongoError as exc:
         logger.error("mongodb_init_failed: %s", exc, exc_info=True)
         raise DatabaseError("Failed to initialize MongoDB database") from exc
@@ -1607,6 +1655,97 @@ def get_or_create_secret_key() -> str:
     return str(stored["value"]) if stored and stored.get("value") else new_key
 
 
+KNOWN_SERIES_KEYS: tuple[str, ...] = (
+    "cce",
+    "cce_chapter",
+    "civil",
+    "gpsc",
+    "gpsc_civil",
+)
+_PAPER_SUMMARY_PROJECTION: dict[str, int] = {"_id": 0, "questions": 0}
+
+
+def _fill_missing_question_counts(
+    database: Database, docs: list[dict[str, Any]]
+) -> None:
+    """Populate question_count via a targeted query only for docs missing it."""
+    missing_ids = [
+        int(doc["id"])
+        for doc in docs
+        if doc.get("question_count") is None and doc.get("id") is not None
+    ]
+    if not missing_ids:
+        return
+    counts_by_id: dict[int, int] = {}
+    for row in database["papers"].find(
+        {"id": {"$in": missing_ids}},
+        {"_id": 0, "id": 1, "questions": 1},
+    ):
+        counts_by_id[int(row["id"])] = len(row.get("questions") or [])
+    for doc in docs:
+        if doc.get("question_count") is None and doc.get("id") is not None:
+            doc["question_count"] = counts_by_id.get(int(doc["id"]), 0)
+
+
+def get_series_summaries(series: str) -> dict[str, Any]:
+    """Load paper metadata for one series without downloading question arrays."""
+    database = get_db()
+    raw_docs = list(
+        database["papers"]
+        .find({"_series_key": series}, {**_PAPER_SUMMARY_PROJECTION, "_series_key": 0})
+        .sort("id", ASCENDING)
+    )
+    _fill_missing_question_counts(database, raw_docs)
+    for doc in raw_docs:
+        doc["question_count"] = int(doc.get("question_count") or 0)
+    return {
+        "paper_count": len(raw_docs),
+        "question_count": sum(doc["question_count"] for doc in raw_docs),
+        "papers": raw_docs,
+    }
+
+
+def get_all_paper_summaries() -> dict[str, dict[str, Any]]:
+    """Fetch metadata for all series in one projected query (excluding questions)."""
+    database = get_db()
+    raw_docs = list(
+        database["papers"]
+        .find({}, _PAPER_SUMMARY_PROJECTION)
+        .sort([("_series_key", ASCENDING), ("id", ASCENDING)])
+    )
+    _fill_missing_question_counts(database, raw_docs)
+    grouped: dict[str, list[dict[str, Any]]] = {k: [] for k in KNOWN_SERIES_KEYS}
+    for doc in raw_docs:
+        series_key = (
+            str(doc.pop("_series_key", None) or doc.get("series") or "cce")
+            .strip()
+            .lower()
+        )
+        doc["question_count"] = int(doc.get("question_count") or 0)
+        grouped.setdefault(series_key, []).append(doc)
+    return {
+        series_key: {
+            "paper_count": len(plist),
+            "question_count": sum(p["question_count"] for p in plist),
+            "papers": plist,
+        }
+        for series_key, plist in grouped.items()
+    }
+
+
+def get_paper_by_id(paper_id: int) -> tuple[dict[str, Any], str] | None:
+    """Fetch a single full paper document and its series key by numeric ID."""
+    database = get_db()
+    doc = database["papers"].find_one({"id": int(paper_id)})
+    if doc is None:
+        return None
+    series_key = (
+        str(doc.get("_series_key") or doc.get("series") or "cce").strip().lower()
+    )
+    clean_paper = {k: v for k, v in doc.items() if k not in ("_id", "_series_key")}
+    return clean_paper, series_key
+
+
 def get_series_dataset(series: str) -> dict[str, Any]:
     """Load a full test-series dataset from MongoDB without altering question data."""
     database = get_db()
@@ -1654,6 +1793,7 @@ def save_series_dataset(series: str, data: dict[str, Any]) -> None:
         )
     else:
         database["papers"].delete_many({"_series_key": series})
+    _bump_cache_epoch()
 
 
 def save_image_binary(
@@ -1698,6 +1838,8 @@ def set_paper_pro_status(paper_id: int, is_pro: bool) -> bool:
         {"id": int(paper_id)},
         {"$set": {"is_pro": bool(is_pro)}},
     )
+    if res.matched_count > 0:
+        _bump_cache_epoch()
     return res.matched_count > 0
 
 
@@ -1890,6 +2032,7 @@ def create_update(
         "expires_at": expires_dt.isoformat(),
     }
     database["updates"].insert_one(doc)
+    _bump_metadata_epoch()
     return _doc_to_update(doc, now=now_dt)  # type: ignore[return-value]
 
 
@@ -1919,6 +2062,8 @@ def delete_update(update_id: int) -> bool:
     """Delete a portal/paper update by its integer ID."""
     database = get_db()
     res = database["updates"].delete_one({"id": int(update_id)})
+    if res.deleted_count > 0:
+        _bump_metadata_epoch()
     return res.deleted_count > 0
 
 
@@ -1948,8 +2093,11 @@ def _doc_to_quote(doc: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def _ensure_default_quotes(database: Database) -> None:
     """Seed the initial hero quotes once when the quotes collection has never been populated."""
+    if database.name in _QUOTES_SEEDED_DBS:
+        return
     marker = database["counters"].find_one({"_id": "quotes_seeded"})
     if marker is not None:
+        _QUOTES_SEEDED_DBS.add(database.name)
         return
     quotes_col = database["quotes"]
     if quotes_col.count_documents({}, limit=1) == 0:
@@ -1970,6 +2118,7 @@ def _ensure_default_quotes(database: Database) -> None:
         {"$set": {"seeded": True}},
         upsert=True,
     )
+    _QUOTES_SEEDED_DBS.add(database.name)
 
 
 def _quote_norm_key(text: str) -> str:
@@ -2015,6 +2164,7 @@ def create_quote(text: str, created_by: str = "Admin") -> dict[str, Any]:
         "updated_at": now_iso,
     }
     database["quotes"].insert_one(doc)
+    _bump_metadata_epoch()
     return _doc_to_quote(doc)  # type: ignore[return-value]
 
 
@@ -2032,6 +2182,8 @@ def update_quote(quote_id: int, text: str) -> dict[str, Any] | None:
         {"$set": {"text": clean_text, "updated_at": _utc_now()}},
         return_document=ReturnDocument.AFTER,
     )
+    if updated is not None:
+        _bump_metadata_epoch()
     return _doc_to_quote(updated)
 
 
@@ -2040,6 +2192,8 @@ def delete_quote(quote_id: int) -> bool:
     database = get_db()
     _ensure_default_quotes(database)
     res = database["quotes"].delete_one({"id": int(quote_id)})
+    if res.deleted_count > 0:
+        _bump_metadata_epoch()
     return res.deleted_count > 0
 
 
@@ -2089,6 +2243,7 @@ def set_homepage_visibility(updates: dict[str, Any]) -> dict[str, bool]:
         {"$set": clean},
         upsert=True,
     )
+    _bump_metadata_epoch()
     return get_homepage_visibility()
 
 
@@ -2883,6 +3038,7 @@ def sync_papers_and_images_from_json(
         "by_series": final_by_series,
     }
     _record_json_sync_event(database, kind="sync", entry=sync_entry)
+    _bump_cache_epoch()
 
     return {
         "synced_at": synced_at,

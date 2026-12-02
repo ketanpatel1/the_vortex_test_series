@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import hmac
 import json
@@ -211,11 +212,54 @@ def _clear_login_failures(identifier: str) -> None:
     _LOGIN_FAILURES.pop(_client_login_key(identifier), None)
 
 
+_COMPRESSIBLE_MIME_TYPES = frozenset(
+    {
+        "application/json",
+        "application/javascript",
+        "text/javascript",
+        "image/svg+xml",
+    }
+)
+
+
+def _is_compressible_mimetype(mimetype: str) -> bool:
+    mt = (mimetype or "").split(";")[0].strip().lower()
+    return mt.startswith("text/") or mt in _COMPRESSIBLE_MIME_TYPES
+
+
 @app.after_request
 def _apply_security_headers(response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.path.startswith("/static/"):
+        if request.args.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif not request.path.startswith("/static/images/"):
+            response.headers["Cache-Control"] = "public, max-age=3600"
+    if (
+        not (os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+        and 200 <= response.status_code < 300
+        and "Content-Encoding" not in response.headers
+        and "gzip" in (request.headers.get("Accept-Encoding") or "").lower()
+        and _is_compressible_mimetype(response.mimetype or "")
+    ):
+        orig_stream = response.response if response.direct_passthrough else None
+        response.direct_passthrough = False
+        body = response.get_data()
+        if orig_stream is not None and hasattr(orig_stream, "close"):
+            orig_stream.close()
+        if len(body) >= 1024:
+            compressed = gzip.compress(body, compresslevel=6)
+            if len(compressed) < len(body):
+                response.set_data(compressed)
+                response.headers["Content-Encoding"] = "gzip"
+                response.headers["Content-Length"] = str(len(compressed))
+                vary = response.headers.get("Vary", "")
+                if "accept-encoding" not in vary.lower():
+                    response.headers["Vary"] = (
+                        f"{vary}, Accept-Encoding" if vary else "Accept-Encoding"
+                    )
     return response
 
 _DB_INITIALIZED = False
@@ -241,6 +285,22 @@ _CCE_CHAPTER_DATA_CACHE: dict | None = None
 _CIVIL_DATA_CACHE: dict | None = None
 _GPSC_DATA_CACHE: dict | None = None
 _GPSC_CIVIL_DATA_CACHE: dict | None = None
+_SERIES_SUMMARIES_CACHE: dict[str, tuple[int, dict]] = {}
+_ALL_SUMMARIES_EPOCH: int | None = None
+_PAPER_BY_ID_CACHE: dict[int, tuple[int, dict]] = {}
+
+
+def _clean_paper_questions(paper: dict, series_key: str) -> dict:
+    """Apply series-specific question normalization without mutating the source dict."""
+    p_copy = dict(paper)
+    raw_questions = paper.get("questions") or []
+    if series_key == "cce":
+        p_copy["questions"] = db.format_questions_list_tables(raw_questions)
+    elif series_key == "cce_chapter":
+        p_copy["questions"] = db.clean_cce_chapter_questions(raw_questions)
+    else:
+        p_copy["questions"] = raw_questions
+    return p_copy
 
 
 def load_data() -> dict:
@@ -248,12 +308,7 @@ def load_data() -> dict:
     if _DATA_CACHE is not None:
         return _DATA_CACHE
     data = db.get_series_dataset("cce")
-    papers = []
-    for paper in data.get("papers", []):
-        p_copy = dict(paper)
-        p_copy["questions"] = db.format_questions_list_tables(paper.get("questions") or [])
-        papers.append(p_copy)
-    data["papers"] = papers
+    data["papers"] = [_clean_paper_questions(p, "cce") for p in data.get("papers", [])]
     _DATA_CACHE = data
     return _DATA_CACHE
 
@@ -263,12 +318,9 @@ def load_cce_chapter_data() -> dict:
     if _CCE_CHAPTER_DATA_CACHE is not None:
         return _CCE_CHAPTER_DATA_CACHE
     data = db.get_series_dataset("cce_chapter")
-    papers = []
-    for paper in data.get("papers", []):
-        p_copy = dict(paper)
-        p_copy["questions"] = db.clean_cce_chapter_questions(paper.get("questions") or [])
-        papers.append(p_copy)
-    data["papers"] = papers
+    data["papers"] = [
+        _clean_paper_questions(p, "cce_chapter") for p in data.get("papers", [])
+    ]
     _CCE_CHAPTER_DATA_CACHE = data
     return _CCE_CHAPTER_DATA_CACHE
 
@@ -297,10 +349,46 @@ def load_gpsc_civil_data() -> dict:
     return _GPSC_CIVIL_DATA_CACHE
 
 
+def load_all_summaries() -> dict[str, dict]:
+    """Return cached metadata summaries (excluding questions) for all test series."""
+    global _ALL_SUMMARIES_EPOCH
+    epoch = db.get_cache_epoch()
+    if _ALL_SUMMARIES_EPOCH == epoch and all(
+        s in _SERIES_SUMMARIES_CACHE and _SERIES_SUMMARIES_CACHE[s][0] == epoch
+        for s in db.KNOWN_SERIES_KEYS
+    ):
+        return {s: _SERIES_SUMMARIES_CACHE[s][1] for s in db.KNOWN_SERIES_KEYS}
+    summaries = db.get_all_paper_summaries()
+    for s, ds in summaries.items():
+        _SERIES_SUMMARIES_CACHE[s] = (epoch, ds)
+    _ALL_SUMMARIES_EPOCH = epoch
+    return summaries
+
+
+def load_series_summaries(series: str) -> dict:
+    """Return cached metadata summary (excluding questions) for a single test series."""
+    epoch = db.get_cache_epoch()
+    cached = _SERIES_SUMMARIES_CACHE.get(series)
+    if cached is not None and cached[0] == epoch:
+        return cached[1]
+    ds = db.get_series_summaries(series)
+    _SERIES_SUMMARIES_CACHE[series] = (epoch, ds)
+    return ds
+
+
+def _invalidate_derived_caches() -> None:
+    """Reset summary and per-paper lookup caches after dataset mutations."""
+    global _ALL_SUMMARIES_EPOCH
+    _ALL_SUMMARIES_EPOCH = None
+    _SERIES_SUMMARIES_CACHE.clear()
+    _PAPER_BY_ID_CACHE.clear()
+
+
 def _save_data(data: dict, series: str = "cce") -> None:
     """Persist updated papers dataset to MongoDB and refresh in-memory cache."""
     global _DATA_CACHE, _CCE_CHAPTER_DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
     db.save_series_dataset(series, data)
+    _invalidate_derived_caches()
     if series == "cce_chapter":
         _CCE_CHAPTER_DATA_CACHE = data
     elif series == "civil":
@@ -314,18 +402,30 @@ def _save_data(data: dict, series: str = "cce") -> None:
 
 
 def get_paper(paper_id: int) -> dict | None:
-    for loader in (
-        load_data,
-        load_cce_chapter_data,
-        load_civil_data,
-        load_gpsc_data,
-        load_gpsc_civil_data,
+    """Return one normalized paper by ID without downloading full datasets."""
+    epoch = db.get_cache_epoch()
+    cached = _PAPER_BY_ID_CACHE.get(paper_id)
+    if cached is not None and cached[0] == epoch:
+        return cached[1]
+    for cache_dict in (
+        _DATA_CACHE,
+        _CCE_CHAPTER_DATA_CACHE,
+        _CIVIL_DATA_CACHE,
+        _GPSC_DATA_CACHE,
+        _GPSC_CIVIL_DATA_CACHE,
     ):
-        data = loader()
-        for paper in data.get("papers", []):
-            if paper.get("id") == paper_id:
-                return paper
-    return None
+        if cache_dict is not None:
+            for paper in cache_dict.get("papers", []):
+                if paper.get("id") == paper_id:
+                    _PAPER_BY_ID_CACHE[paper_id] = (epoch, paper)
+                    return paper
+    found = db.get_paper_by_id(paper_id)
+    if found is None:
+        return None
+    raw_paper, series_key = found
+    cleaned = _clean_paper_questions(raw_paper, series_key)
+    _PAPER_BY_ID_CACHE[paper_id] = (epoch, cleaned)
+    return cleaned
 
 
 def _find_paper_and_dataset(paper_id: int) -> tuple[dict | None, dict | None, str]:
@@ -1215,11 +1315,12 @@ def _enrich_update(upd: dict) -> dict:
 
 @app.get("/")
 def home():
-    data = load_data()
-    chapter_data = load_cce_chapter_data()
-    gpsc_data = load_gpsc_data()
-    civil_data = load_civil_data()
-    gpsc_civil_data = load_gpsc_civil_data()
+    all_summaries = load_all_summaries()
+    data = all_summaries["cce"]
+    chapter_data = all_summaries["cce_chapter"]
+    gpsc_data = all_summaries["gpsc"]
+    civil_data = all_summaries["civil"]
+    gpsc_civil_data = all_summaries["gpsc_civil"]
     papers = _build_paper_summaries(data)
     gpsc_papers = _build_paper_summaries(gpsc_data)
     civil_papers = _build_paper_summaries(civil_data)
@@ -1262,9 +1363,10 @@ def home():
 @app.get("/cce-test-series")
 def series_page():
     """Render the CCE Test Series hub with Full Length Test and Chapter Test folders."""
-    data = load_data()
+    all_summaries = load_all_summaries()
+    data = all_summaries["cce"]
     papers = _build_paper_summaries(data)
-    chapter_data = load_cce_chapter_data()
+    chapter_data = all_summaries["cce_chapter"]
     chapter_papers = _build_paper_summaries(chapter_data)
     chapter_is_pro_locked = (
         any(p["is_pro_paper"] for p in chapter_papers) if chapter_papers else True
@@ -1288,7 +1390,7 @@ def series_page():
 @app.get("/cce-test-series/full-length")
 def cce_full_length_page():
     """Render all CCE Full Length Test papers."""
-    data = load_data()
+    data = load_series_summaries("cce")
     papers = _build_paper_summaries(data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     return render_template(
@@ -1361,7 +1463,7 @@ CCE_CHAPTER_SUBJECT_MAP: dict[str, dict[str, str]] = {
 @app.get("/cce-test-series/chapter-test")
 def cce_chapter_test_page():
     """Render the CCE Chapter Test hub containing the 5 subject folders."""
-    chapter_data = load_cce_chapter_data()
+    chapter_data = load_series_summaries("cce_chapter")
     all_chapters = _build_paper_summaries(chapter_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
 
@@ -1400,7 +1502,7 @@ def cce_chapter_subject_page(subject_slug: str):
         abort(404)
     label = subj["label"]
     slug = subj["slug"]
-    chapter_data = load_cce_chapter_data()
+    chapter_data = load_series_summaries("cce_chapter")
     raw_subject_papers = [
         p
         for p in chapter_data.get("papers", [])
@@ -1434,7 +1536,7 @@ def cce_chapter_subject_page(subject_slug: str):
 
 @app.get("/civil-engineering-test")
 def civil_series_page():
-    civil_data = load_civil_data()
+    civil_data = load_series_summaries("civil")
     papers = _build_paper_summaries(civil_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     return render_template(
@@ -1456,7 +1558,7 @@ def civil_series_page():
 
 @app.get("/gpsc-test-series")
 def gpsc_series_page():
-    gpsc_data = load_gpsc_data()
+    gpsc_data = load_series_summaries("gpsc")
     papers = _build_paper_summaries(gpsc_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     return render_template(
@@ -1478,7 +1580,7 @@ def gpsc_series_page():
 
 @app.get("/gpsc-civil-engineering-test")
 def gpsc_civil_series_page():
-    gpsc_data = load_gpsc_civil_data()
+    gpsc_data = load_series_summaries("gpsc_civil")
     papers = _build_paper_summaries(gpsc_data)
     attempted_ids = db.get_user_attempted_paper_ids(g.current_user["id"]) if g.current_user else []
     return render_template(
@@ -1547,22 +1649,23 @@ def test_page(paper_id: int):
 
 
 def _load_all_cce_papers() -> dict[str, Any]:
-    """Return combined CCE Full Length + CCE Chapter Test papers for the CCE Test Series hub."""
+    """Return combined CCE Full Length + CCE Chapter Test summaries for the CCE Test Series hub."""
+    all_summaries = load_all_summaries()
     return {
         "papers": [
-            *load_data().get("papers", []),
-            *load_cce_chapter_data().get("papers", []),
+            *all_summaries["cce"].get("papers", []),
+            *all_summaries["cce_chapter"].get("papers", []),
         ]
     }
 
 
 _SERIES_VORTEX_META = {
     "cce": ("GSSSB CCE Test Series", _load_all_cce_papers),
-    "cce_full": ("CCE Full Length Test", load_data),
-    "cce_chapter": ("CCE Chapter Test", load_cce_chapter_data),
-    "gpsc": ("GPSC Test Series", load_gpsc_data),
-    "civil": ("GSSSB Civil Engineering Test Series", load_civil_data),
-    "gpsc_civil": ("GPSC Civil Engineering Test Series", load_gpsc_civil_data),
+    "cce_full": ("CCE Full Length Test", lambda: load_series_summaries("cce")),
+    "cce_chapter": ("CCE Chapter Test", lambda: load_series_summaries("cce_chapter")),
+    "gpsc": ("GPSC Test Series", lambda: load_series_summaries("gpsc")),
+    "civil": ("GSSSB Civil Engineering Test Series", lambda: load_series_summaries("civil")),
+    "gpsc_civil": ("GPSC Civil Engineering Test Series", lambda: load_series_summaries("gpsc_civil")),
 }
 
 
@@ -1655,12 +1758,10 @@ def vortex_stats_api():
         subject = ""
         series_label = "Overall Performance"
         scoped_paper_ids = None
-        total_available = (
-            len(load_data().get("papers", []))
-            + len(load_cce_chapter_data().get("papers", []))
-            + len(load_gpsc_data().get("papers", []))
-            + len(load_civil_data().get("papers", []))
-            + len(load_gpsc_civil_data().get("papers", []))
+        all_summaries = load_all_summaries()
+        total_available = sum(
+            int(ds.get("paper_count") or len(ds.get("papers", [])))
+            for ds in all_summaries.values()
         )
 
     plan_info = _vortex_plan_summary(g.current_user)
@@ -1900,13 +2001,10 @@ def report_api():
 # ---------------------------------------------------------------------------
 
 def _all_admin_paper_summaries() -> tuple[list[dict], list[str]]:
-    papers = (
-        _build_paper_summaries(load_data())
-        + _build_paper_summaries(load_cce_chapter_data())
-        + _build_paper_summaries(load_gpsc_data())
-        + _build_paper_summaries(load_civil_data())
-        + _build_paper_summaries(load_gpsc_civil_data())
-    )
+    all_summaries = load_all_summaries()
+    papers: list[dict] = []
+    for ds in all_summaries.values():
+        papers.extend(_build_paper_summaries(ds))
     for p in papers:
         p["series"] = (p.get("series") or "cce").strip().lower()
     papers.sort(
@@ -1933,13 +2031,14 @@ def _get_sync_data_dir() -> Path:
 
 
 def _clear_all_paper_caches() -> None:
-    """Clear all in-memory test-series paper caches after bulk DB sync."""
+    """Clear all in-memory test-series paper, summary, and per-paper caches."""
     global _DATA_CACHE, _CCE_CHAPTER_DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
     _DATA_CACHE = None
     _CCE_CHAPTER_DATA_CACHE = None
     _CIVIL_DATA_CACHE = None
     _GPSC_DATA_CACHE = None
     _GPSC_CIVIL_DATA_CACHE = None
+    _invalidate_derived_caches()
 
 
 @app.get("/admin")
@@ -2034,13 +2133,7 @@ def admin_import_json_snapshot():
 @app.get("/api/admin/papers")
 @admin_required
 def admin_list_papers():
-    papers = (
-        _build_paper_summaries(load_data())
-        + _build_paper_summaries(load_cce_chapter_data())
-        + _build_paper_summaries(load_gpsc_data())
-        + _build_paper_summaries(load_civil_data())
-        + _build_paper_summaries(load_gpsc_civil_data())
-    )
+    papers, _ = _all_admin_paper_summaries()
     return jsonify({"papers": papers})
 
 
@@ -2409,14 +2502,12 @@ def admin_delete_report(report_id: int):
 @app.get("/api/admin/attempts")
 @admin_required
 def admin_list_attempts():
-    all_papers = (
-        load_data()["papers"]
-        + load_cce_chapter_data()["papers"]
-        + load_gpsc_data()["papers"]
-        + load_civil_data()["papers"]
-        + load_gpsc_civil_data()["papers"]
-    )
-    paper_titles = {p["id"]: _paper_shift_info(p)["display_title"] for p in all_papers}
+    all_summaries = load_all_summaries()
+    paper_titles = {
+        p["id"]: _paper_shift_info(p)["display_title"]
+        for ds in all_summaries.values()
+        for p in ds.get("papers", [])
+    }
     attempts = db.list_attempts()
     for a in attempts:
         a["paper_title"] = paper_titles.get(a["paper_id"], f"Paper {a['paper_id']}")
@@ -2787,7 +2878,7 @@ def pro_pricing_page():
     """Render the Free vs Pro Mode (₹99 · 99 Days) pricing comparison page."""
     locked_paper = request.args.get("locked_paper")
     locked_type = request.args.get("locked_type")
-    chapter_count = len(load_cce_chapter_data().get("papers", [])) or 93
+    chapter_count = load_series_summaries("cce_chapter")["paper_count"] or 93
     pro_expires_display = (
         _format_joined_date(g.current_user.get("pro_expires_at") or "")
         if g.current_user
@@ -2881,13 +2972,8 @@ def update_profile():
 @admin_required
 def all_papers_page():
     """Render the Admin All Papers browser, dynamic categories, and Pro Mode toggles."""
-    all_raw = (
-        load_data().get("papers", [])
-        + load_cce_chapter_data().get("papers", [])
-        + load_civil_data().get("papers", [])
-        + load_gpsc_data().get("papers", [])
-        + load_gpsc_civil_data().get("papers", [])
-    )
+    all_summaries = load_all_summaries()
+    all_raw = [p for ds in all_summaries.values() for p in ds.get("papers", [])]
     summaries = []
     for paper in all_raw:
         info = _paper_shift_info(paper)
@@ -2956,7 +3042,7 @@ def api_public_paper_questions(paper_id: int):
 @admin_required
 def admin_toggle_paper_pro(paper_id: int):
     """Toggle or set whether a paper belongs to the Pro Mode (₹99) plan."""
-    paper, _, _ = _find_paper_and_dataset(paper_id)
+    paper = get_paper(paper_id)
     if paper is None:
         return jsonify({"error": "Paper not found"}), 404
     payload = request.get_json(silent=True) or {}
@@ -2967,7 +3053,7 @@ def admin_toggle_paper_pro(paper_id: int):
 
     if not db.set_paper_pro_status(paper_id, next_pro):
         return jsonify({"error": "Paper not found"}), 404
-    paper["is_pro"] = next_pro
+    _clear_all_paper_caches()
     return jsonify({"paper_id": paper_id, "is_pro": next_pro})
 
 

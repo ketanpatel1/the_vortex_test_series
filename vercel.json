@@ -5,5 +5,31 @@
       "includeFiles": "{db.py,templates/**,data/*.json}",
       "excludeFiles": "{tests/**,migrate_sqlite_to_mongo.py,create_admin.py,import_cce_chapters.py,data/vortex.db,data/.secret_key}"
     }
-  }
+  },
+  "headers": [
+    {
+      "source": "/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
+      "source": "/static/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
+  ]
 }
