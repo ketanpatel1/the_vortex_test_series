@@ -246,7 +246,14 @@ def load_data() -> dict:
     global _DATA_CACHE
     if _DATA_CACHE is not None:
         return _DATA_CACHE
-    _DATA_CACHE = db.get_series_dataset("cce")
+    data = db.get_series_dataset("cce")
+    papers = []
+    for paper in data.get("papers", []):
+        p_copy = dict(paper)
+        p_copy["questions"] = db.format_questions_list_tables(paper.get("questions") or [])
+        papers.append(p_copy)
+    data["papers"] = papers
+    _DATA_CACHE = data
     return _DATA_CACHE
 
 

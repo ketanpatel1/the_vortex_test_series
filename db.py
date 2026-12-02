@@ -236,6 +236,8 @@ def unwrap_pdf_linebreaks(raw_text: str) -> str:
         if (
             not out
             or out[-1] == ""
+            or ln.startswith("|")
+            or out[-1].startswith("|")
             or _KEEP_BREAK_LINE_RE.match(ln)
             or re.search(r"[:：.?!]$", out[-1])
         ):
@@ -263,8 +265,8 @@ def repair_gujarati_pdf_text(
         txt = pat.sub(repl, txt)
     txt = re.sub(r"[ \t]+([,;])", r"\1", txt)
     if format_blocks:
-        txt = re.sub(r"(?<=[^\n])\s+(સંખ્યા\s*/\s*પ્રતીક\b)", r"\n\1", txt)
-        txt = re.sub(r"(?<=[^\n])\s+(કૂટ\s*\(કોડ\)\s+(?=[A-Z@#*+\-?!\s]{3,}))", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n|])\s+(સંખ્યા\s*/\s*પ્રતીક\b)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n|])\s+(કૂટ\s*\(કોડ\)\s+(?=[A-Z@#*+\-?!\s]{3,}))", r"\n\1", txt)
         txt = re.sub(r"(?<=[^\n])\s+(શરતો\s*[–:\-])", r"\n\1", txt)
         txt = re.sub(r"(?<=[^\n])\s+(\((?:i|ii|iii|iv)\)\s)", r"\n\1", txt)
         txt = re.sub(r"(?<=[^\n])\s+(પ્રશ્ન\s*[:ઃ]\s*)", r"\n\1", txt)
@@ -303,13 +305,152 @@ def strip_cce_exam_shift_tags(raw_text: str) -> str:
     return _CCE_EXAM_TAG_RE.sub(_replace, raw).strip()
 
 
+_CODING_TOP_LBL = (
+    r"(?:સં\s*ખ્ય\s*ા?\s*/\s*પ્ર\s*તી\s*ક|સંખ્યાઓ\s*/\s*પ્રતીકો|સંખ્યા\s*/\s*પ્રતીકો|"
+    r"સંખ્ય\s*/\s*પ્રતીક|અક્ષર\s*/\s*પ્રતીક|મૂળાક્ષર\s*/\s*પ્રતીક|"
+    r"સંખ્યા\s+અને\s+પ્રતીક|મૂળાક્ષર\s+અને\s+પ્રતીક|અક્ષર\s*/\s*સંખ્યા|સંખ્યા\s*/\s*અક્ષર)"
+)
+_CODING_BOT_LBL = r"(?:કોડ\s*\(\s*(?:Code|કૂટ)\s*\)|કૂટ\s*\(\s*કોડ\s*\)|સંકેતો|સંકેત|કોડ|કેડ)"
+_CODING_TOK = r"[A-Z0-9@#$%&*+?!£^=Ω/\\~©€¥₹∆]"
+_CODING_ROW_TOKS = rf"(?:{_CODING_TOK}[ \t]+){{5,}}{_CODING_TOK}"
+_SHARAT_AFTER = r"(?=\s*(?:શરત[ોે](?:\s*[–:\-]|\s*\n|\s*\(i\))|$))"
+_CODING_LABELED_RE = re.compile(
+    rf"(?P<top_lbl>{_CODING_TOP_LBL})(?![\u0a80-\u0aff])\s*(?P<top_vals>{_CODING_ROW_TOKS})\s+"
+    rf"(?P<bot_lbl>{_CODING_BOT_LBL})(?![\u0a80-\u0aff])\s*(?P<bot_vals>{_CODING_ROW_TOKS}){_SHARAT_AFTER}"
+)
+_CODING_UNLABELED_RE = re.compile(
+    rf"(?:(?<=[:.?\n])|(?<=જોઈએ)|(?<=રહેશે)|(?<=હશે)|(?<=કરવો)|^)\s*"
+    rf"(?P<vals>(?:{_CODING_TOK}\s+){{11,}}{_CODING_TOK})\s*"
+    rf"(?=શરત[ોે](?:\s*[–:\-]|\s*\n|\s*\(i\)))"
+)
+_STATS_COL1_HDR = (
+    r"(?:વર્ગ\s*અંતરાલ(?:\s*\([^)]+\))?|દૈનિક\s*વેતન|વેતન\s*\([^)]+\)|"
+    r"વાંચેલા\s*પુસ્તકો|ગુણ\s*\(x\)|ગુણ)"
+)
+_STATS_COL2_HDR = r"(?:આવૃત્તિ(?:\s*\([^)]+\))?|વિદ્યાર્થીઓની\s*સંખ્યા|કામદારોની\s*સંખ્યા)"
+_STATS_HORIZ_RE = re.compile(
+    rf"(?P<h1>{_STATS_COL1_HDR})\s+"
+    rf"(?P<v1>(?:(?:\d+\s*[-–]\s*\d+|\d+(?:\.\d+)?)\s+){{2,}}(?:\d+\s*[-–]\s*\d+|\d+(?:\.\d+)?))\s+"
+    rf"(?P<h2>{_STATS_COL2_HDR})\s+"
+    rf"(?P<v2>(?:(?:\d+(?:\.\d+)?|[a-zA-Z])\s+){{2,}}(?:\d+(?:\.\d+)?|[a-zA-Z]))(?=\s|$)"
+)
+_STATS_VERT_RE = re.compile(
+    rf"(?P<h1>{_STATS_COL1_HDR})\s+(?P<h2>{_STATS_COL2_HDR})\s+"
+    rf"(?P<pairs>(?:(?:\d+\s*-\s*\d+|\d+(?:\.\d+)?)\s+(?:\d+(?:\.\d+)?|[a-z]\b)\s*){{3,}})"
+)
+_PIPE_ROW_LINE_RE = re.compile(r"^\|.+\|\s*$", re.M)
+
+
+def _norm_coding_labels(top_raw: str, bot_raw: str) -> tuple[str, str]:
+    ts = re.sub(r"\s+", "", top_raw)
+    if "અક્ષર" in ts or "મૂળાક્ષર" in ts:
+        tl = "અક્ષર/પ્રતીક" if "પ્રતીક" in ts else "અક્ષર/સંખ્યા"
+    else:
+        tl = "સંખ્યા/પ્રતીક"
+
+    bs = re.sub(r"\s+", "", bot_raw)
+    if "સંકેત" in bs:
+        bl = "સંકેતો"
+    elif "કૂટ" in bs and "કોડ(" not in bs:
+        bl = "કૂટ (કોડ)"
+    else:
+        bl = "કોડ"
+    return tl, bl
+
+
+def format_question_tables(raw_text: str) -> str:
+    """Convert flattened single-line coding or frequency tables into pipe-table blocks cleanly."""
+    txt = str(raw_text or "")
+    if not txt or _PIPE_ROW_LINE_RE.search(txt):
+        return txt
+
+    coding_formatted = False
+    m = _CODING_LABELED_RE.search(txt)
+    if m:
+        r1 = m.group("top_vals").split()
+        r2 = m.group("bot_vals").split()
+        if len(r1) == len(r2) and len(r1) >= 6:
+            tl, bl = _norm_coding_labels(m.group("top_lbl"), m.group("bot_lbl"))
+            tbl = f"\n| {tl} | {' | '.join(r1)} |\n| {bl} | {' | '.join(r2)} |\n"
+            txt = txt[: m.start()].rstrip() + tbl + txt[m.end() :].lstrip()
+            coding_formatted = True
+    else:
+        mb = _CODING_UNLABELED_RE.search(txt)
+        if mb:
+            toks = mb.group("vals").split()
+            if len(toks) % 2 == 0 and len(toks) >= 12:
+                half = len(toks) // 2
+                r1, r2 = toks[:half], toks[half:]
+                if any(not x.isalpha() for x in r1) and all(re.match(r"^[A-Z]$", x) for x in r2):
+                    tl = "અક્ષર/પ્રતીક" if (any(x.isalpha() for x in r1) and not any(x.isdigit() for x in r1)) else "સંખ્યા/પ્રતીક"
+                    tbl = f"\n| {tl} | {' | '.join(r1)} |\n| કોડ | {' | '.join(r2)} |\n"
+                    txt = txt[: mb.start()].rstrip() + tbl + txt[mb.end() :].lstrip()
+                    coding_formatted = True
+
+    if coding_formatted:
+        txt = re.sub(r"(^|\n)શરતે(?=\s*[–:\-]|\s*\n)", r"\1શરતો", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(શરતો\s*[–:\-])", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(\((?:i|ii|iii|iv)\)\s)", r"\n\1", txt)
+        txt = re.sub(
+            rf"(?<=[.?!।])\s+((?:{_CODING_TOK}[ \t]+){{2,}}{_CODING_TOK}(?:\s+(?:માટે|મ\s+ટે)(?=\s|$).*)?)\s*$",
+            r"\n\1",
+            txt,
+        )
+        txt = re.sub(r"(?<=[.?!।])\s+(નીચે\s+આપેલ[^\n]{0,90}(?:કોડ|કૂટ))", r"\n\1", txt)
+        txt = re.sub(r"(?<=\.)\s+(નોંધ\s*[:ઃ])", r"\n\1", txt)
+        return txt.strip()
+
+    mh = _STATS_HORIZ_RE.search(txt)
+    if mh:
+        r1 = re.sub(r"\s*[-–]\s*", "-", mh.group("v1")).split()
+        r2 = mh.group("v2").split()
+        if len(r1) == len(r2) and len(r1) >= 3:
+            rows = [
+                f"| {mh.group('h1').strip()} | {mh.group('h2').strip()} |",
+                "| --- | --- |",
+                *[f"| {a} | {b} |" for a, b in zip(r1, r2)],
+            ]
+            tbl = "\n" + "\n".join(rows) + "\n"
+            return (txt[: mh.start()].rstrip() + tbl + txt[mh.end() :].lstrip()).strip()
+
+    mv = _STATS_VERT_RE.search(txt)
+    if mv:
+        raw_pairs = re.findall(
+            r"(\d+\s*-\s*\d+|\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?|[a-z]\b)", mv.group("pairs")
+        )
+        if len(raw_pairs) >= 3:
+            rows = [
+                f"| {mv.group('h1').strip()} | {mv.group('h2').strip()} |",
+                "| --- | --- |",
+                *[f"| {re.sub(r'\s*-\s*', '-', a)} | {b} |" for a, b in raw_pairs],
+            ]
+            tbl = "\n" + "\n".join(rows) + "\n"
+            return (txt[: mv.start()].rstrip() + tbl + txt[mv.end() :].lstrip()).strip()
+
+    return txt
+
+
+def format_questions_list_tables(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return question copies with stem tables formatted into clean pipe-table blocks."""
+    out: list[dict[str, Any]] = []
+    for q in questions or []:
+        q_copy = dict(q)
+        for fld in ("text", "text_en", "text_gu"):
+            if q_copy.get(fld):
+                q_copy[fld] = format_question_tables(str(q_copy[fld]))
+        out.append(q_copy)
+    return out
+
+
 def clean_cce_chapter_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Strip CCE exam/date/shift metadata and normalize Gujarati/PDF formatting on chapter questions."""
     cleaned_list: list[dict[str, Any]] = []
     for q in questions or []:
         q_copy = dict(q)
         raw_stem = strip_cce_exam_shift_tags(str(q.get("text") or ""))
-        q_copy["text"] = repair_gujarati_pdf_text(raw_stem, format_blocks=True, unwrap_lines=True)
+        q_copy["text"] = format_question_tables(
+            repair_gujarati_pdf_text(raw_stem, format_blocks=True, unwrap_lines=True)
+        )
         q_copy.pop("exam", None)
         cleaned_opts = []
         for opt in q.get("options") or []:

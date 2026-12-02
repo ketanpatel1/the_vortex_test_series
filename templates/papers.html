@@ -113,6 +113,7 @@
     </section>
   </main>
 
+  <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
   <script>
     (() => {
       'use strict';
@@ -271,16 +272,23 @@
 
           const qPreview = document.createElement('span');
           qPreview.className = 'admin-q-preview';
-          qPreview.textContent = q.text || '(Image-based question)';
-          qPreview.title = q.text || '';
+          const previewText = window.VortexQuestionRenderer
+            ? window.VortexQuestionRenderer.plainPreview(q.text)
+            : (q.text || '');
+          qPreview.textContent = previewText || '(Image-based question)';
+          qPreview.title = previewText;
 
           const drawer = document.createElement('div');
           drawer.className = 'admin-q-drawer';
           drawer.hidden = !allExpanded;
 
-          const fullText = document.createElement('p');
+          const fullText = document.createElement('div');
           fullText.className = 'admin-item-text';
-          fullText.textContent = q.text || '(Image-based question)';
+          if (q.text && window.VortexQuestionRenderer) {
+            window.VortexQuestionRenderer.renderRichText(fullText, q.text);
+          } else {
+            fullText.textContent = q.text || '(Image-based question)';
+          }
           drawer.appendChild(fullText);
 
           if (q.stem_images && q.stem_images.length) {

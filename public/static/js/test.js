@@ -48,6 +48,14 @@
     return currentLang === 'gu' ? (q.text_gu || q.text || '') : (q.text_en || q.text || '');
   }
 
+  function renderRichQuestion(targetEl, rawText) {
+    if (window.VortexQuestionRenderer && typeof window.VortexQuestionRenderer.renderRichText === 'function') {
+      window.VortexQuestionRenderer.renderRichText(targetEl, rawText);
+    } else if (targetEl) {
+      targetEl.textContent = rawText;
+    }
+  }
+
   function getOptionText(option) {
     if (!isBilingual) return option.text || '';
     return currentLang === 'gu'
@@ -162,7 +170,7 @@
     el('questionNumber').textContent = `Question ${q.number}`;
     el('questionSection').textContent = q.section || 'General';
     el('sectionName').textContent = q.section || 'General';
-    questionText.textContent = getQuestionText(q);
+    renderRichQuestion(questionText, getQuestionText(q));
     questionMedia.replaceChildren();
     appendImages(questionMedia, q.stem_images);
 
@@ -459,7 +467,7 @@
       if (qDisplayText) {
         const prompt = document.createElement('div');
         prompt.className = 'review-q-text';
-        prompt.textContent = qDisplayText;
+        renderRichQuestion(prompt, qDisplayText);
         card.appendChild(prompt);
       }
       if (q.stem_images?.length) {

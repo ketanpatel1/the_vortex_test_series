@@ -3144,6 +3144,113 @@ def test_chapter_questions_repair_gujarati_formatting_and_option_leaks(tmp_path:
     assert q1["options"][3]["text"] == "5"
 
 
+def test_question_table_formatting_and_renderer(tmp_path: Path):
+    """Verify Coding and Maths Statistics tables format into pipe tables and wire shared DOM renderer."""
+    coding_labeled = (
+        "નીચે આપેલા પ્રશ્નમાં, સંખ્યા/પ્રતીકોને નીચે આપેલા કોડ અને શરતોના આધારે અક્ષરોમાં કોડબદ્ધ કરવામાં આવ્યું છે.\n"
+        "સંખ્ય /પ્રતીક & % # 7 9 2 * 8 @ 3 4 $ + 1 કેડ R N J K G U M Z L Q X A Y D\n"
+        "શરતે – (i) જો પહેલો ઘટક પ્રતીક હોય. (ii) જો પહેલો ઘટક એકી હોય. (iii) જો બીજો વર્ગ હોય. @ 1 4 + 6 માટે સાચો કોડ કયો હશે?"
+    )
+    fmt_coding = db.format_question_tables(coding_labeled)
+    assert "| સંખ્યા/પ્રતીક | & | % | # | 7 | 9 | 2 | * | 8 | @ | 3 | 4 | $ | + | 1 |" in fmt_coding
+    assert "| કોડ | R | N | J | K | G | U | M | Z | L | Q | X | A | Y | D |" in fmt_coding
+    assert "\nશરતો –\n(i) જો પહેલો ઘટક પ્રતીક હોય." in fmt_coding
+    assert "\n@ 1 4 + 6 માટે સાચો કોડ કયો હશે?" in fmt_coding
+    assert db.format_question_tables(fmt_coding) == fmt_coding
+
+    # Cleaning an already pipe-formatted chapter question must keep every | table row intact
+    recleaned = db.clean_cce_chapter_questions([{"number": 1, "text": fmt_coding, "options": []}])
+    assert "| સંખ્યા/પ્રતીક | & | %" in recleaned[0]["text"]
+    assert "\n| કોડ | R | N |" in recleaned[0]["text"]
+    assert "|\nસંખ્યા/પ્રતીક" not in recleaned[0]["text"]
+
+    coding_unlabeled = (
+        "નોંધ: જો કોઈપણ શરત અનુસરવામાં આવતી ન હોય, તો સંબંધિત સંખ્યાઓ/પ્રતીકો માટેના કોડને કોષ્ટકમાં દર્શાવ્યા પ્રમાણે સીધા જ અનુસરવામાં આવવા જોઈએ. "
+        "@ 8 ! 2 # 5 9 & % * 6 $ 7 3 J D H X S Z W A K P U G B Y શરતો:\n(i) શરત"
+    )
+    fmt_unlabeled = db.format_question_tables(coding_unlabeled)
+    assert "| સંખ્યા/પ્રતીક | @ | 8 | ! | 2 | # | 5 | 9 | & | % | * | 6 | $ | 7 | 3 |" in fmt_unlabeled
+    assert "| કોડ | J | D | H | X | S | Z | W | A | K | P | U | G | B | Y |" in fmt_unlabeled
+
+    stats_vert = (
+        "નીચે આપેલા ફેક્ટરીના કામદારોના દૈનિક વેતનોના કોષ્ટક પરથી બહુલક શોધો. "
+        "દૈનિક વેતન કામદારોની સંખ્યા 40-50 6 50-60 10 60-70 18 70-80 12 80-90 4"
+    )
+    fmt_sv = db.format_question_tables(stats_vert)
+    assert "| દૈનિક વેતન | કામદારોની સંખ્યા |\n| --- | --- |\n| 40-50 | 6 |\n" in fmt_sv
+
+    stats_horiz = (
+        "વર્ગ અંતરાલ 0-10 10-20 20-30 30-40 આવૃત્તિ 6 8 10 6 ઉપર આપેલા વિતરણનો સમાંતર મધ્યક કેટલો થશે?"
+    )
+    fmt_sh = db.format_question_tables(stats_horiz)
+    assert "| વર્ગ અંતરાલ | આવૃત્તિ |\n| --- | --- |\n| 0-10 | 6 |\n| 10-20 | 8 |" in fmt_sh
+    assert "ઉપર આપેલા વિતરણનો સમાંતર મધ્યક" in fmt_sh
+
+    series_1d = (
+        "નીચે આપેલી સંખ્યા, પ્રતીક શ્રેણીનો સંદર્ભ લો. "
+        "(ડાબી બાજુ) Z P S Z K @ Y U C & % P B U (જમણી બાજુ) એવા કેટલા અક્ષરો છે?"
+    )
+    assert db.format_question_tables(series_1d) == series_1d
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 9101,
+                    "series": "cce",
+                    "title": "CCE Table Test",
+                    "date": "01/01/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 30,
+                    "question_count": 1,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": coding_unlabeled,
+                            "options": [
+                                {"id": 1, "text": "A"},
+                                {"id": 2, "text": "B"},
+                                {"id": 3, "text": "C"},
+                                {"id": 4, "text": "D"},
+                            ],
+                            "correct_option": 1,
+                            "stem_images": [],
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+    client = vortex_app.app.test_client()
+    test_html = client.get("/test/9101").get_data(as_text=True)
+    assert "question_table.js?v=1" in test_html
+
+    db.create_user("Table Admin", "tableadmin@example.com", "Password123", role="admin", phone="9876500991")
+    admin_client = vortex_app.app.test_client()
+    a_csrf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+    admin_client.post(
+        "/login",
+        data={"csrf_token": a_csrf, "identifier": "tableadmin@example.com", "password": "Password123"},
+    )
+    papers_resp = admin_client.get("/papers")
+    assert papers_resp.status_code == 200
+    assert "question_table.js?v=1" in papers_resp.get_data(as_text=True)
+    admin_resp = admin_client.get("/admin")
+    assert admin_resp.status_code == 200
+    assert "question_table.js?v=1" in admin_resp.get_data(as_text=True)
+
+    api_payload = client.get("/api/paper/9101").get_json()
+    q_api = api_payload["questions"][0]["text"]
+    assert "| સંખ્યા/પ્રતીક | @ | 8 |" in q_api
+    assert "| કોડ | J | D |" in q_api
+
+
+
 
 
 

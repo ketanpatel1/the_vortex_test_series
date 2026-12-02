@@ -610,6 +610,7 @@
     window.VORTEX_CATEGORIES = {{ categories | tojson }};
     window.VORTEX_SYNC_STATUS = {{ (sync_status or {}) | tojson }};
   </script>
+  <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='js/admin.js') }}?v=3"></script>
 </body>
 

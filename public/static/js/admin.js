@@ -1105,8 +1105,11 @@
 
       const prompt = document.createElement('span');
       prompt.className = 'admin-q-preview';
-      prompt.textContent = q.text || '(Image-based question)';
-      prompt.title = q.text || '';
+      const previewText = window.VortexQuestionRenderer
+        ? window.VortexQuestionRenderer.plainPreview(q.text)
+        : (q.text || '');
+      prompt.textContent = previewText || '(Image-based question)';
+      prompt.title = previewText;
 
       const ansSpan = document.createElement('span');
       ansSpan.className = 'admin-ans-pill';
@@ -1119,9 +1122,13 @@
       drawer.className = 'admin-q-drawer';
       drawer.hidden = !allOptsExpanded;
 
-      const fullPrompt = document.createElement('p');
+      const fullPrompt = document.createElement('div');
       fullPrompt.className = 'admin-item-text';
-      fullPrompt.textContent = q.text || '(Image-based question)';
+      if (q.text && window.VortexQuestionRenderer) {
+        window.VortexQuestionRenderer.renderRichText(fullPrompt, q.text);
+      } else {
+        fullPrompt.textContent = q.text || '(Image-based question)';
+      }
 
       const opts = document.createElement('div');
       opts.className = 'admin-opts-preview';

@@ -138,7 +138,9 @@ def _convert_question(raw_q: dict[str, Any], *, number: int, section: str) -> di
             }
             stem = stem[: match.start()].strip()
 
-    stem = db.repair_gujarati_pdf_text(stem, format_blocks=True, unwrap_lines=True)
+    stem = db.format_question_tables(
+        db.repair_gujarati_pdf_text(stem, format_blocks=True, unwrap_lines=True)
+    )
     options = [
         {
             "id": idx,
