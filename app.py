@@ -1184,6 +1184,8 @@ def login_page():
         )
     elif request.args.get("verified") == "1":
         info_message = "Your email is verified! You can now sign in to your account."
+    elif next_url == "/payment":
+        info_message = "Please sign in (or create an account) first to continue to the ₹99 Pro Mode payment page."
 
     return _render_login_view(
         error=error,
@@ -3135,24 +3137,54 @@ def admin_toggle_paper_pro(paper_id: int):
     return jsonify({"paper_id": paper_id, "is_pro": next_pro})
 
 
+def _active_pro_payment_block_message(user: dict | None) -> str | None:
+    """Return an explanation if the user already has an active Pro plan (or admin unlimited access)."""
+    if not _is_user_pro(user):
+        return None
+    if user and user.get("role") == "admin":
+        return "Admin accounts already have full access to all tests without payment."
+    days_left = int((user or {}).get("pro_days_remaining") or 0)
+    expires_display = _format_joined_date((user or {}).get("pro_expires_at") or "")
+    days_label = f"{days_left} day{'s' if days_left != 1 else ''} remaining"
+    if expires_display and expires_display != "—":
+        return (
+            f"Your Pro Mode plan is already active ({days_label}, valid until {expires_display}). "
+            "Payment will open again only after your current plan expires."
+        )
+    return (
+        f"Your Pro Mode plan is already active ({days_label}). "
+        "Payment will open again only after your current plan expires."
+    )
+
+
 @app.get("/payment")
+@login_required
 def payment_page():
-    """Render the ₹100 Razorpay checkout page."""
+    """Render the ₹99 Razorpay checkout page for the signed-in user."""
     _get_csrf_token()
+    active_plan_message = _active_pro_payment_block_message(g.current_user)
     key_id, key_secret = _get_razorpay_keys()
     return render_template(
         "payment.html",
         payment=None,
         razorpay_configured=bool(key_id and key_secret),
         razorpay_key_id=key_id,
+        plan_already_active=bool(active_plan_message),
+        active_plan_message=active_plan_message,
+        pro_expires_display=_format_joined_date((g.current_user or {}).get("pro_expires_at") or ""),
     )
 
 
 @app.post("/api/razorpay/create-order")
+@login_required
 def razorpay_create_order():
-    """Create a ₹100 (10000 paise) Razorpay order for checkout."""
+    """Create a ₹99 (9900 paise) Razorpay order for the signed-in user."""
     if not _verify_csrf():
         return jsonify({"error": "Invalid CSRF token."}), 400
+
+    active_plan_message = _active_pro_payment_block_message(g.current_user)
+    if active_plan_message:
+        return jsonify({"error": active_plan_message}), 409
 
     key_id, key_secret = _get_razorpay_keys()
     if not key_id or not key_secret:
@@ -3185,10 +3217,15 @@ def razorpay_create_order():
 
 
 @app.post("/api/razorpay/verify")
+@login_required
 def razorpay_verify_payment():
-    """Verify Razorpay payment signature and record the ₹100 payment in MongoDB."""
+    """Verify Razorpay payment signature, record payment in MongoDB, and unlock Pro Mode."""
     if not _verify_csrf():
         return jsonify({"error": "Invalid CSRF token."}), 400
+
+    active_plan_message = _active_pro_payment_block_message(g.current_user)
+    if active_plan_message:
+        return jsonify({"error": active_plan_message}), 409
 
     key_id, key_secret = _get_razorpay_keys()
     if not key_id or not key_secret:

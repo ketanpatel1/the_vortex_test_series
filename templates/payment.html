@@ -20,6 +20,21 @@
 
   <main class="auth-wrap">
     <section class="auth-card">
+      {% if plan_already_active %}
+      <div id="activePlanSection">
+        <div class="payment-success-box" role="status">
+          <div class="payment-success-icon" aria-hidden="true">✓</div>
+          <span class="eyebrow">PRO MODE ALREADY ACTIVE</span>
+          <h1>Your Pro Plan is Active</h1>
+          <p>{{ active_plan_message }}</p>
+        </div>
+
+        <div class="payment-actions" style="display:flex;gap:10px;flex-direction:column;">
+          <a href="{{ url_for('profile_page') }}" class="auth-submit-btn" style="text-align:center;text-decoration:none;display:block;">View Plan in My Profile →</a>
+          <a href="{{ url_for('home') }}" class="button button-outline" style="text-align:center;text-decoration:none;display:block;">Back to Home</a>
+        </div>
+      </div>
+      {% else %}
       <div id="checkoutSection">
         <div class="auth-head">
           <span class="eyebrow">RAZORPAY SECURE CHECKOUT</span>
@@ -35,9 +50,9 @@
           <span class="payment-currency-badge">INR</span>
         </div>
 
-        {% if not current_user %}
+        {% if current_user %}
         <div class="auth-info" role="note">
-          <a href="{{ url_for('login_page', next=url_for('payment_page')) }}" style="text-decoration:underline;font-weight:700;">Sign in</a> first so the {{ pro_plan_days }}-day Pro Mode unlocks on your account automatically after payment.
+          Upgrading account: <strong>{{ current_user.email }}</strong> — Pro Mode will unlock automatically for {{ pro_plan_days }} days after payment.
         </div>
         {% endif %}
 
@@ -109,6 +124,7 @@
           <a href="{{ url_for('home') }}" class="auth-submit-btn" style="text-align:center;text-decoration:none;display:block;">Back to Home →</a>
         </div>
       </div>
+      {% endif %}
 
       <div class="auth-footer">
         <a href="{{ url_for('home') }}">← Back to homepage</a>
@@ -116,6 +132,7 @@
     </section>
   </main>
 
+  {% if not plan_already_active %}
   <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
   <script>
     const payBtn = document.getElementById('payNowBtn');
@@ -231,5 +248,6 @@
       });
     }
   </script>
+  {% endif %}
 </body>
 </html>

@@ -449,11 +449,42 @@ def test_payment_100_rupees_header_and_checkout(monkeypatch):
     assert "₹99" in pro_html
     assert "20 Easy &amp; Medium Papers" in pro_html
 
+    # Opening /payment without logging in must redirect to /login?next=/payment first,
+    # and Razorpay API calls must reject unauthenticated requests with 401.
+    anon_pay = client.get("/payment", follow_redirects=False)
+    assert anon_pay.status_code == 302
+    assert "/login" in anon_pay.headers["Location"]
+    assert "next=/payment" in anon_pay.headers["Location"]
+
+    login_redirect_html = client.get(anon_pay.headers["Location"]).get_data(as_text=True)
+    assert "sign in" in login_redirect_html.lower()
+    assert "Pro Mode payment" in login_redirect_html
+
+    assert client.post("/api/razorpay/create-order", json={"payer_name": "Anon"}).status_code == 401
+    assert client.post("/api/razorpay/verify", json={"razorpay_order_id": "x"}).status_code == 401
+
+    # Sign in and return directly to /payment
+    user = db.create_user("Ketan Patel", "ketanpay@example.com", "Password123", phone="9876500111")
+    login_csrf = _extract_csrf(login_redirect_html)
+    login_res = client.post(
+        "/login",
+        data={
+            "csrf_token": login_csrf,
+            "identifier": "ketanpay@example.com",
+            "password": "Password123",
+            "next": "/payment",
+        },
+        follow_redirects=False,
+    )
+    assert login_res.status_code == 302
+    assert login_res.headers["Location"].endswith("/payment")
+
     pay_page = client.get("/payment")
     assert pay_page.status_code == 200
     pay_html = pay_page.get_data(as_text=True)
     assert "Pay ₹99 with Razorpay" in pay_html
     assert "checkout.razorpay.com/v1/checkout.js" in pay_html
+    assert "ketanpay@example.com" in pay_html
     csrf = _extract_csrf(pay_html)
 
     mock_order_client.order.create.return_value = {
@@ -486,7 +517,7 @@ def test_payment_100_rupees_header_and_checkout(monkeypatch):
     )
     assert bad_verify.status_code == 400
 
-    # Valid HMAC-SHA256 signature succeeds and saves to MongoDB
+    # Valid HMAC-SHA256 signature succeeds, saves to MongoDB, and unlocks Pro on user
     valid_sig = hmac.new(
         b"secret_test_123456",
         b"order_test_001|pay_test_001",
@@ -506,9 +537,39 @@ def test_payment_100_rupees_header_and_checkout(monkeypatch):
     verify_data = good_verify.get_json()
     assert verify_data["status"] == "success"
     assert verify_data["message"] == "Successful Payment!"
+    assert verify_data["pro_unlocked"] is True
     assert verify_data["payment"]["amount"] == "99.00"
     assert verify_data["payment"]["razorpay_payment_id"] == "pay_test_001"
     assert verify_data["payment"]["razorpay_order_id"] == "order_test_001"
+    assert db.get_user_by_id(user["id"])["is_pro"] is True
+
+    # While Pro plan is active, /payment hides checkout and Razorpay APIs reject repeat payment (409)
+    active_pay_html = client.get("/payment").get_data(as_text=True)
+    assert "Your Pro Plan is Active" in active_pay_html
+    assert "Pay ₹99 with Razorpay" not in active_pay_html
+    assert 'id="razorpayForm"' not in active_pay_html
+
+    dup_order = client.post(
+        "/api/razorpay/create-order",
+        headers={"X-CSRF-Token": csrf},
+        json={"payer_name": "Ketan Patel"},
+    )
+    assert dup_order.status_code == 409
+    assert "already active" in dup_order.get_json()["error"].lower()
+
+    dup_verify = client.post(
+        "/api/razorpay/verify",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "razorpay_order_id": "order_test_002",
+            "razorpay_payment_id": "pay_test_002",
+            "razorpay_signature": "any_sig",
+            "payer_name": "Ketan Patel",
+        },
+    )
+    assert dup_verify.status_code == 409
+    assert "/payment" not in client.get("/profile").get_data(as_text=True)
+    assert "/payment" not in client.get("/pro").get_data(as_text=True)
 
 
 def test_papers_dataset_and_binary_images_in_mongodb():
@@ -889,7 +950,15 @@ def test_pro_plan_99_days_expiry_and_renewal(monkeypatch):
     assert pro_user["pro_days_remaining"] == 99
     assert pro_user["pro_expires_at"] is not None
     assert client.get("/api/paper/40").status_code == 200
-    assert "99 days left" in client.get("/profile").get_data(as_text=True)
+    profile_html = client.get("/profile").get_data(as_text=True)
+    assert "99 days left" in profile_html
+    assert "Pay ₹99 with Razorpay" not in client.get("/payment").get_data(as_text=True)
+    active_csrf = _extract_csrf(profile_html)
+    assert client.post(
+        "/api/razorpay/create-order",
+        headers={"X-CSRF-Token": active_csrf},
+        json={"payer_name": "Paid Student"},
+    ).status_code == 409
 
     active_vortex = client.get("/api/vortex-stats").get_json()
     assert active_vortex["plan_label"] == "Pro Plan Validity"

@@ -68,7 +68,9 @@
           <div>
             <h2>Payments</h2>
           </div>
-          <a href="{{ url_for('payment_page') }}" class="button button-outline admin-btn-sm">Pay ₹100</a>
+          {% if not is_pro_user %}
+          <a href="{{ url_for('payment_page') }}" class="button button-outline admin-btn-sm">{{ 'Renew ₹99 →' if current_user.pro_expired else 'Pay ₹99' }}</a>
+          {% endif %}
         </div>
         <div class="admin-list">
           {% for p in payments %}
