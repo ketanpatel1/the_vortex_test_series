@@ -31,6 +31,299 @@ VALID_ROLES = ("user", "admin")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PRO_PLAN_DAYS = 99
 UPDATE_TTL_HOURS = 24
+_CHAPTER_PREFIX_RE = re.compile(r"^(\d+\.\s*)(.*)$")
+_BILINGUAL_GU_TITLE_RE = re.compile(r"^(.+?)\s*\(([^()]*[\u0a80-\u0aff][^()]*)\)(-\d+)?\s*$")
+_CHAPTER_SPLIT_SUFFIX_RE = re.compile(r"^(.+?)(-\d+)$")
+CCE_CHAPTER_GU_NAME_MAP: dict[str, dict[str, str]] = {
+    "reasoning": {
+        "coding decoding": "કોડિંગ-ડિકોડિંગ",
+        "conditional coding": "શરતી કોડિંગ",
+        "blood relation": "લોહીનો સંબંધ",
+        "comparison": "તુલના",
+        "direction distance": "દિશા અને અંતર",
+        "clock": "ઘડિયાળ",
+        "calendar": "કેલેન્ડર",
+        "syllogs": "સિલોગ્સ (વિધાન અને તારણ)",
+        "order n ranking": "ક્રમ અને સ્થાન",
+        "series": "શ્રેણી",
+        "sabdo no tarkik krm": "શબ્દોનો તાર્કિક ક્રમ",
+        "dictionary": "શબ્દકોશ ક્રમ",
+        "meaningful words": "અર્થપૂર્ણ શબ્દો",
+        "alpha number symbol": "મૂળાક્ષર, અંક અને ચિહ્ન",
+        "alphabet": "મૂળાક્ષર શ્રેણી",
+        "jumbling": "શબ્દ ગોઠવણી",
+        "analogy": "સામ્યતા",
+        "data sufficiency": "માહિતીની પર્યાપ્તતા",
+        "sign interchange": "ચિહ્ન અદલાબદલી",
+        "approx": "અંદાજિત મૂલ્ય",
+        "seating": "બેઠક વ્યવસ્થા",
+        "puzzle": "કોયડા (પઝલ)",
+        "address": "સરનામા ચકાસણી",
+    },
+    "maths": {
+        "simplification": "સાદું રૂપ",
+        "lcm hcf": "લ.સા.અ. અને ગુ.સા.અ.",
+        "percentage": "ટકાવારી",
+        "partnership": "ભાગીદારી",
+        "profit loss": "નફો-ખોટ",
+        "simple interest": "સાદું વ્યાજ",
+        "compound interest": "ચક્રવૃદ્ધિ વ્યાજ",
+        "ratio": "ગુણોત્તર અને પ્રમાણ",
+        "mishran": "મિશ્રણ",
+        "age related": "ઉંમર સંબંધિત પ્રશ્નો",
+        "time and work": "સમય અને કાર્ય",
+        "pipe & cistern": "નળ અને ટાંકી",
+        "speed distance & time": "સમય, ઝડપ અને અંતર",
+        "train": "ટ્રેન",
+        "boat and stream": "હોડી અને પ્રવાહ",
+        "mean median mode": "મધ્યક, મધ્યસ્થ અને બહુલક",
+        "bij ganit": "બીજગણિત",
+        "area": "ક્ષેત્રફળ",
+        "volume": "ઘનફળ",
+        "yam bhumiti": "યામભૂમિતિ",
+        "trigonometry": "ત્રિકોણમિતિ",
+        "antar n unchai": "અંતર અને ઊંચાઈ",
+    },
+    "gujarati": {
+        "rudhiprayog": "રૂઢિપ્રયોગ",
+        "kahevat": "કહેવત",
+        "samas": "સમાસ",
+        "chhand": "છંદ",
+        "alankar": "અલંકાર",
+        "shabdasamuh mate ek shabd": "શબ્દસમૂહ માટે એક શબ્દ",
+        "jodni shuddhi": "જોડણી શુદ્ધિ",
+        "sandhi": "સંધિ જોડો કે છોડો",
+        "samanarthi shabd": "સમાનાર્થી શબ્દ",
+        "viruddharthi shabd": "વિરુદ્ધાર્થી શબ્દ",
+        "vibhakti": "વિભક્તિ",
+        "dhvani": "ધ્વનિ",
+        "shabdakosh kram": "શબ્દકોશના ક્રમમાં ગોઠવણી",
+        "vakya parivartan": "વાક્ય પરિવર્તન",
+        "bhashantar": "ભાષાંતર",
+    },
+    "general-knowledge": {
+        "history": "ઇતિહાસ",
+        "culture": "સાંસ્કૃતિક વારસો",
+        "geography": "ભૂગોળ",
+        "polity": "રાજ્યવ્યવસ્થા",
+        "economy": "અર્થશાસ્ત્ર",
+        "science": "વિજ્ઞાન",
+        "current": "વર્તમાન પ્રવાહો",
+    },
+}
+GUJARATI_CHAPTER_NAME_MAP: dict[str, str] = CCE_CHAPTER_GU_NAME_MAP["gujarati"]
+
+
+def split_cce_chapter_title(
+    raw_title: str,
+    *,
+    explicit_gu: str = "",
+    subject_slug: str = "",
+) -> tuple[str, str]:
+    """Return (english_title, gujarati_title) for bilingual or translated CCE chapter titles."""
+    raw = str(raw_title or "").strip()
+    slug = str(subject_slug or "").strip().lower()
+    m_prefix = _CHAPTER_PREFIX_RE.match(raw)
+    prefix = m_prefix.group(1) if m_prefix else ""
+    body = m_prefix.group(2).strip() if m_prefix else raw
+
+    m_gu = _BILINGUAL_GU_TITLE_RE.match(body)
+    if m_gu:
+        part_suffix = m_gu.group(3) or ""
+        en_body = f"{m_gu.group(1).strip()}{part_suffix}"
+        gu_from_paren = f"{m_gu.group(2).strip()}{part_suffix}"
+    else:
+        en_body = body
+        gu_from_paren = ""
+
+    title_en = f"{prefix}{en_body}"
+    if slug == "english":
+        return title_en, ""
+
+    gu_clean = str(explicit_gu or "").strip()
+    if gu_clean:
+        if _CHAPTER_PREFIX_RE.match(gu_clean):
+            title_gu = gu_clean
+        else:
+            title_gu = f"{prefix}{gu_clean}"
+    elif gu_from_paren:
+        title_gu = f"{prefix}{gu_from_paren}"
+    else:
+        subject_map = CCE_CHAPTER_GU_NAME_MAP.get(slug, {})
+        m_split = _CHAPTER_SPLIT_SUFFIX_RE.match(en_body)
+        base_lookup = (m_split.group(1) if m_split else en_body).strip()
+        split_sfx = m_split.group(2) if m_split else ""
+        gu_core = subject_map.get(re.sub(r"\s+", " ", base_lookup).lower(), "")
+        title_gu = f"{prefix}{gu_core}{split_sfx}" if gu_core else ""
+
+    return title_en, title_gu
+
+
+_CCE_EXAM_TAG_RE = re.compile(
+    r"(?P<pre_nl>\r?\n)?[ \t]*\(\s*(?P<inner>(?:(?:CCE|CC\s*E)\b[^()]{2,60}|\d{1,2}\s*[-/]\s*\d{1,2}\s*[-/]\s*(?:20\d{2}\s*)?SHIFT\b[^()]{0,30}))\)(?P<post_spaces>[ \t]*)(?P<post_nl>\r?\n)?",
+    re.I | re.S,
+)
+_LEAKED_OPT_TRAILER_RE = re.compile(
+    r"\s+\d{1,3}\s*(?:\.|\s+(?=['\"‘“\u0a80-\u0aff])).*?\(A\).*\(B\).*\(C\).*\(D\).*$",
+    re.S,
+)
+_KEEP_BREAK_LINE_RE = re.compile(
+    r"^(?:[0-9]+[.)\s]|[A-Z]\s+[A-Z]|[\(\[]?(?:i|ii|iii|iv|I|II|P|Q|R|S|1|2|3|4|A|B|C|D)[\)\].:]|સંખ્યા|કૂટ|શરત|પ્રશ્ન|વિધાન|તારણ|નિષ્કર્ષ|નોંધ|Note|Statement|Conclusion|[-•*@#$%&+?!])",
+    re.I,
+)
+_GU_LIGATURE_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Join whitespace inserted inside a word before Gujarati dependent signs / anusvara / virama
+    (re.compile(r"([\u0a85-\u0ab9\u0ab3\u0ae0])\s+([\u0a81-\u0a83\u0abc\u0abe-\u0acd\u0ae2\u0ae3]+)"), r"\1\2"),
+    # Normalize PDF font-split independent vowels and broken combined vowel signs
+    (re.compile(r"\u0a85\u0ac7"), "\u0a8f"),   # અે -> એ
+    (re.compile(r"\u0a85\u0acb"), "\u0a93"),   # અો -> ઓ
+    (re.compile(r"\u0a86\u0abe"), "\u0a86"),   # આા -> આ
+    (re.compile(r"\u0abe\u0acb"), "\u0acb"),   # ાો -> ો
+    (re.compile(r"\u0abe\u0acc"), "\u0acc"),   # ાૌ -> ૌ
+    (re.compile(r"\u0a8f\u0ac7"), "\u0a8f"),   # એે -> એ
+    (re.compile(r"\u0a8f\u0acb"), "\u0a93"),   # એો -> ઓ
+    (re.compile(r"ઓા"), "આ"),
+    (re.compile(r"ઓે"), "એ"),
+    # Common Gujarati PDF OCR fixes for math/question phrases preserved when source has images
+    (re.compile(r"સાદ\s*ું\s*રૂપ\s*આા?પાો|સાદું\s+રૂપ\s+આપાો"), "સાદું રૂપ આપો"),
+    (re.compile(r"ન\s*ું\s+મૂલ્ય?\s+શાોધાો|ન\s*ું\s+મૂલ્\s+શાોધાો"), "નું મૂલ્ય શોધો"),
+    (re.compile(r"ન\s*ું\s+મૂલ્\s+કોટલ\s*ું\s+છો\s*\?"), "નું મૂલ્ય કેટલું છે?"),
+    (re.compile(r"કોટલ\s*ું\s+છો"), "કેટલું છે"),
+    (re.compile(r"શાોધાો(?![\u0a80-\u0aff])"), "શોધો"),
+    (re.compile(r"આાપાો(?![\u0a80-\u0aff])"), "આપો"),
+    (re.compile(r"મૂલ્(?![\u0a80-\u0aff\u0aaf])"), "મૂલ્ય"),
+    (re.compile(r"સુંખ્યાઆાો"), "સંખ્યાઓ"),
+    (re.compile(r"પદાવનલ"), "પદાવલિ"),
+    (re.compile(r"આભિવ્યક્તિ"), "અભિવ્યક્તિ"),
+    (re.compile(r"આપૂણાાંક"), "અપૂર્ણાંક"),
+    (re.compile(r"આાવૃત્ત"), "આવૃત્ત"),
+    (re.compile(r"ઉચચત"), "ઉચિત"),
+    (re.compile(r"દશાણવો|દશાણવાો"), "દર્શાવો"),
+    (re.compile(r"હાોય(?![\u0a80-\u0aff])"), "હોય"),
+    (re.compile(r"તાો(?![\u0a80-\u0aff])"), "તો"),
+    (re.compile(r"જ્ાું(?![\u0a80-\u0aff])"), "જ્યાં"),
+    (re.compile(r"આનો(?![\u0a80-\u0aff])"), "અને"),
+    (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ક(?![\u0a80-\u0aff])"), "એક"),
+    (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ને(?![\u0a80-\u0aff])"), "અને"),
+    (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ન(?![\u0a80-\u0aff])"), "અને"),
+    (re.compile(r"(?<![\u0a80-\u0aff])છ\s*\.(?=\s|$)"), "છે."),
+    (re.compile(r"(?<![\u0a80-\u0aff])છ\s*\?(?=\s|$)"), "છે?"),
+    (re.compile(r"(?<![\u0a80-\u0aff])શ\s*ું\s+છ(?=\s*\?)"), "શું છે"),
+)
+
+
+def strip_leaked_option_trailer(raw_text: str) -> str:
+    """Trim an accidentally appended next question block '(N) ... (A)...(B)...(C)...(D)...' from an option."""
+    raw = str(raw_text or "")
+    if "(A)" in raw and "(B)" in raw and "(C)" in raw and "(D)" in raw:
+        cleaned = _LEAKED_OPT_TRAILER_RE.sub("", raw).strip()
+        if cleaned:
+            return cleaned
+    return raw
+
+
+def unwrap_pdf_linebreaks(raw_text: str) -> str:
+    """Join hard-wrapped mid-sentence PDF linebreaks while keeping sentence, table, and item breaks."""
+    lines = [ln.strip() for ln in str(raw_text or "").splitlines()]
+    if len(lines) <= 1:
+        return str(raw_text or "")
+    out: list[str] = []
+    for ln in lines:
+        if not ln:
+            if out and out[-1] != "":
+                out.append("")
+            continue
+        if (
+            not out
+            or out[-1] == ""
+            or _KEEP_BREAK_LINE_RE.match(ln)
+            or re.search(r"[:：.?!]$", out[-1])
+        ):
+            out.append(ln)
+        else:
+            out[-1] = f"{out[-1]} {ln}"
+    return "\n".join(out).strip()
+
+
+def repair_gujarati_pdf_text(
+    raw_text: str,
+    *,
+    format_blocks: bool = True,
+    unwrap_lines: bool = False,
+) -> str:
+    """Repair PDF-extracted Gujarati matra spacing, split ligatures, and optional structured blocks."""
+    txt = str(raw_text or "")
+    if not txt:
+        return txt
+    if unwrap_lines:
+        txt = unwrap_pdf_linebreaks(txt)
+    for _ in range(3):
+        txt = _GU_LIGATURE_FIXES[0][0].sub(_GU_LIGATURE_FIXES[0][1], txt)
+    for pat, repl in _GU_LIGATURE_FIXES[1:]:
+        txt = pat.sub(repl, txt)
+    txt = re.sub(r"[ \t]+([,;])", r"\1", txt)
+    if format_blocks:
+        txt = re.sub(r"(?<=[^\n])\s+(સંખ્યા\s*/\s*પ્રતીક\b)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(કૂટ\s*\(કોડ\)\s+(?=[A-Z@#*+\-?!\s]{3,}))", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(શરતો\s*[–:\-])", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(\((?:i|ii|iii|iv)\)\s)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(પ્રશ્ન\s*[:ઃ]\s*)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(વિધાનો?\s*[:ઃ]\s*)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(તારણો?\s*(?:\((?:I|II)\))?\s*[:ઃ]|નિષ્કર્ષો?\s*[:ઃ])", r"\n\1", txt)
+        txt = re.sub(r"(?<=[.:ઃ?])\s+(\((?:I|II)\)\s*:?)", r"\n\1", txt)
+        txt = re.sub(r"(?<=[^\n])\s+(વિધાન\s+(?:I|II|1|2)\s*[:\-])", r"\n\1", txt)
+        txt = re.sub(r"(?<=\.)\s+([0-9@#$%&*+?!A-Z](?:\s+[0-9@#$%&*+?!A-Z]){3,})\s*$", r"\n\1", txt)
+    return txt.strip()
+
+
+def strip_cce_exam_shift_tags(raw_text: str) -> str:
+    """Remove trailing or inline parenthesized exam/date/shift tags like (CCE 21-09-2026 SHIFT 2)."""
+    raw = str(raw_text or "")
+    if not raw:
+        return raw
+
+    def _replace(match: re.Match[str]) -> str:
+        inner = match.group("inner") or ""
+        if not (re.search(r"(?:\bSHIFT\b|SHIFT\s*\d)", inner, re.I) and re.search(r"\d", inner)):
+            return match.group(0)
+        pre_nl = match.group("pre_nl") or ""
+        post_nl = match.group("post_nl") or ""
+        before = raw[: match.start()]
+        after = raw[match.end() :]
+        if pre_nl and post_nl:
+            return post_nl
+        if pre_nl:
+            return pre_nl if after else ""
+        if post_nl:
+            return post_nl
+        if before and after and after[0] not in ".?!,:;":
+            return " "
+        return ""
+
+    return _CCE_EXAM_TAG_RE.sub(_replace, raw).strip()
+
+
+def clean_cce_chapter_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip CCE exam/date/shift metadata and normalize Gujarati/PDF formatting on chapter questions."""
+    cleaned_list: list[dict[str, Any]] = []
+    for q in questions or []:
+        q_copy = dict(q)
+        raw_stem = strip_cce_exam_shift_tags(str(q.get("text") or ""))
+        q_copy["text"] = repair_gujarati_pdf_text(raw_stem, format_blocks=True, unwrap_lines=True)
+        q_copy.pop("exam", None)
+        cleaned_opts = []
+        for opt in q.get("options") or []:
+            opt_copy = dict(opt)
+            if "text" in opt_copy:
+                raw_opt = strip_cce_exam_shift_tags(str(opt_copy.get("text") or ""))
+                raw_opt = strip_leaked_option_trailer(raw_opt)
+                opt_copy["text"] = repair_gujarati_pdf_text(raw_opt, format_blocks=False)
+            cleaned_opts.append(opt_copy)
+        q_copy["options"] = cleaned_opts
+        cleaned_list.append(q_copy)
+    return cleaned_list
+
+
 DEFAULT_HERO_QUOTES: tuple[str, ...] = (
     "Every mistake you make in a test series is one less mistake you will make on exam day.",
     "Treat every mock test like the final exam, so the final exam feels like just another mock test.",
@@ -40,13 +333,13 @@ DEFAULT_HERO_QUOTES: tuple[str, ...] = (
     "Don't stop. No matter how hard the storm is. If you persist, the day will come when you say: I'm so glad I didn't give up.",
 )
 HOMEPAGE_BOX_DEFS: tuple[dict[str, str], ...] = (
-    {"key": "cce", "label": "GSSSB — CCE Test Series", "category": "Test Series Card"},
-    {"key": "gpsc", "label": "GPSC — GPSC Test Series", "category": "Test Series Card"},
-    {"key": "civil", "label": "GSSSB — Civil Engineering Test", "category": "Test Series Card"},
-    {"key": "gpsc_civil", "label": "GPSC — Civil Engineering Test", "category": "Test Series Card"},
-    {"key": "hero_box", "label": "Hero Motivational Quotes Banner", "category": "Homepage Section"},
-    {"key": "updates_box", "label": "Latest Updates Box", "category": "Homepage Section"},
-    {"key": "footer_box", "label": "Bottom Contact & Policy Panel", "category": "Homepage Section"},
+    {"key": "cce", "label": "GSSSB — CCE Test Series", "category": "Test Series Card", "url": "/cce-test-series"},
+    {"key": "gpsc", "label": "GPSC — GPSC Test Series", "category": "Test Series Card", "url": "/gpsc-test-series"},
+    {"key": "civil", "label": "GSSSB — Civil Engineering Test", "category": "Test Series Card", "url": "/civil-engineering-test"},
+    {"key": "gpsc_civil", "label": "GPSC — Civil Engineering Test", "category": "Test Series Card", "url": "/gpsc-civil-engineering-test"},
+    {"key": "hero_box", "label": "Hero Motivational Quotes Banner", "category": "Homepage Section", "url": ""},
+    {"key": "updates_box", "label": "Latest Updates Box", "category": "Homepage Section", "url": ""},
+    {"key": "footer_box", "label": "Bottom Contact & Policy Panel", "category": "Homepage Section", "url": ""},
 )
 HOMEPAGE_BOX_KEYS: tuple[str, ...] = tuple(item["key"] for item in HOMEPAGE_BOX_DEFS)
 FOOTER_SECTION_LABELS: dict[str, str] = {
@@ -1624,6 +1917,7 @@ def get_homepage_boxes_config() -> list[dict[str, Any]]:
             "key": item["key"],
             "label": item["label"],
             "category": item["category"],
+            "url": item.get("url", ""),
             "visible": vis[item["key"]],
         }
         for item in HOMEPAGE_BOX_DEFS

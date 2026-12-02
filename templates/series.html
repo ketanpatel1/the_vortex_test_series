@@ -12,8 +12,9 @@
     <div class="header-inner">
       {% include '_header_brand.html' %}
       <div class="header-user-bar">
+        {% include '_header_lang_toggle.html' %}
         {% if not is_pro_user %}
-        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
+        <a class="header-pill-btn header-pay-btn" data-i18n="pro_btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
         {% endif %}
         {% include '_header_user_menu.html' %}
       </div>
@@ -22,35 +23,37 @@
 
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
-      <a class="back-folders-link" href="{{ back_url or '/' }}">{{ back_label or '← Back to homepage' }}</a>
-      <span class="series-progress-pill" id="seriesProgressPill">0 / {{ paper_count }} completed</span>
+      {% set _back_i18n = 'back_cce_chap' if back_url == '/cce-test-series/chapter-test' else ('back_cce_hub' if back_url == '/cce-test-series' else 'back_home') %}
+      <a class="back-folders-link" href="{{ back_url or '/' }}" data-i18n="{{ _back_i18n }}">{{ back_label or '← Back to homepage' }}</a>
+      <span class="series-progress-pill" id="seriesProgressPill" data-done="0" data-total="{{ paper_count }}">0 / {{ paper_count }} completed</span>
     </div>
 
     <section class="papers-section series-papers-section">
       <div class="papers-heading">
         <div class="series-heading-copy">
           <p class="eyebrow">{{ series_eyebrow }}</p>
-          <h2>{{ series_heading }}</h2>
+          {% set _heading_key = vortex_series_key if (vortex_series_key is defined and vortex_series_key) else (('subj_' ~ vortex_subject) if (vortex_subject is defined and vortex_subject) else series_key) %}
+          <h2 id="seriesHeadingText" data-heading-key="{{ _heading_key }}" data-paper-count="{{ paper_count }}">{{ series_heading }}</h2>
           {% if show_difficulty_legend %}
           <div class="difficulty-legend" aria-label="Shift difficulty color scale">
-            <span class="diff-tag diff-easy">Easy</span>
+            <span class="diff-tag diff-easy" data-i18n="diff_easy">Easy</span>
             <span class="diff-bar" aria-hidden="true"></span>
-            <span class="diff-tag diff-hard">Hard</span>
+            <span class="diff-tag diff-hard" data-i18n="diff_hard">Hard</span>
           </div>
           {% endif %}
         </div>
         {% if papers %}
-        <label class="search-wrap"><span class="sr-only">Search {{ 'chapters' if series_key == 'cce_chapter' else 'papers' }}</span><input id="paperSearch" type="search" placeholder="{{ 'Search chapter name or number…' if series_key == 'cce_chapter' else 'Search paper number…' }}"></label>
+        <label class="search-wrap"><span class="sr-only">Search {{ 'chapters' if series_key == 'cce_chapter' else 'papers' }}</span><input id="paperSearch" type="search" data-is-chapter="{{ '1' if series_key == 'cce_chapter' else '0' }}" placeholder="{{ 'Search chapter name or number…' if series_key == 'cce_chapter' else 'Search paper number…' }}"></label>
         {% endif %}
       </div>
 
       {% if series_key == 'cce_chapter' and papers and not is_pro_user %}
       <div class="chapter-pro-banner" role="note">
         <div class="chapter-pro-banner-copy">
-          <strong>🔒 Pro Mode Required</strong>
-          <span>This CCE Chapter Test folder is part of Pro Mode (₹99 · {{ pro_plan_days }} days). Upgrade to unlock all chapters.</span>
+          <strong data-i18n="chap_pro_req_title">🔒 Pro Mode Required</strong>
+          <span id="seriesProBannerText" data-pro-days="{{ pro_plan_days }}">This CCE Chapter Test folder is part of Pro Mode (₹99 · {{ pro_plan_days }} days). Upgrade to unlock all chapters.</span>
         </div>
-        <a class="button button-primary admin-btn-sm" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
+        <a class="button button-primary admin-btn-sm" data-i18n="unlock_pro_btn" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
       </div>
       {% endif %}
 
@@ -61,14 +64,15 @@
           class="paper-box{% if series_key == 'cce_chapter' %} paper-box--chapter{% endif %}"
           href="{{ url_for('test_page', paper_id=paper.id) }}"
           data-paper-id="{{ paper.id }}"
-          data-search="{{ (paper.title|lower ~ ' chapter ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) if series_key == 'cce_chapter' else ('paper ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) }}"
+          data-locked="{{ '1' if (paper.is_pro_paper and not is_pro_user) else '0' }}"
+          data-search="{{ (paper.title|lower ~ (' ' ~ paper.title_gu|lower if paper.title_gu else '') ~ ' chapter ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) if series_key == 'cce_chapter' else ('paper ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) }}"
           style="--box-bg: {{ paper.bg_color }}; --box-ink: {{ paper.text_color }};"
         >
-          <span class="paper-box-title">{{ paper.title if series_key == 'cce_chapter' else ('Paper ' ~ paper.display_num) }}</span>
+          <span class="paper-box-title"{% if series_key == 'cce_chapter' and paper.title_gu %} data-title-gu="{{ paper.title_gu }}"{% endif %}>{{ paper.title if series_key == 'cce_chapter' else ('Paper ' ~ paper.display_num) }}</span>
           {% if series_key == 'cce_chapter' %}
-          <span class="paper-box-sub">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
+          <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-gu="{{ paper.duration_display_gu|default('') }}">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
           {% elif series_key in ('civil', 'gpsc', 'gpsc_civil') %}
-          <span class="paper-box-sub">{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Min</span>
+          <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-min="{{ paper.duration_minutes }}">{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Min</span>
           {% endif %}
           {% if paper.is_pro_paper and not is_pro_user %}
           <span class="paper-box-status">🔒 PRO ₹99</span>
@@ -84,13 +88,13 @@
         <p>{{ empty_message or 'Papers for this test series will be added soon.' }}</p>
       </div>
       {% endif %}
-      <p id="noPapers" class="empty-search" hidden>{{ 'No chapters match that search.' if series_key == 'cce_chapter' else 'No papers match that search.' }}</p>
+      <p id="noPapers" class="empty-search" data-i18n="{{ 'empty_search_chapters' if series_key == 'cce_chapter' else 'empty_search_papers' }}" hidden>{{ 'No chapters match that search.' if series_key == 'cce_chapter' else 'No papers match that search.' }}</p>
     </section>
 
     {% if papers %}
     <section class="notice-row">
       <span class="notice-icon">i</span>
-      <p><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif series_key == 'cce_chapter' %} All {{ paper_count }} chapters contain CCE 2026 previous-year questions ({{ question_count }} questions total).{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
+      <p id="seriesNoticeText" data-marks-correct="{{ marks_correct }}" data-marks-wrong="{{ marks_wrong }}" data-paper-count="{{ paper_count }}" data-question-count="{{ question_count }}" data-sections-count="{{ sections|length }}" data-series-key="{{ series_key }}" data-has-legend="{{ '1' if show_difficulty_legend else '0' }}"><strong>Scoring scheme:</strong> +{{ marks_correct }} for a correct answer and {{ marks_wrong }} negative marking for a wrong answer.{% if show_difficulty_legend %} Papers are arranged from Easy (Paper 1) to Hard (Paper {{ paper_count }}) based on shift average marks.{% elif series_key == 'cce_chapter' %} All {{ paper_count }} chapters contain CCE 2026 previous-year questions ({{ question_count }} questions total).{% elif papers %} Questions are organized part-wise across {{ sections|length }} sections ({{ question_count }} questions, 180 minutes).{% endif %}</p>
     </section>
     {% endif %}
   </main>
@@ -122,7 +126,12 @@
         if (statusEl) statusEl.textContent = 'View Answer →';
       }
     });
-    document.getElementById('seriesProgressPill').textContent = `${completed} / ${boxes.length} completed`;
+    const seriesPillEl = document.getElementById('seriesProgressPill');
+    if (seriesPillEl) {
+      seriesPillEl.dataset.done = String(completed);
+      seriesPillEl.dataset.total = String(boxes.length);
+      seriesPillEl.textContent = `${completed} / ${boxes.length} completed`;
+    }
 
     function applyPaperSearch(syncUrl = true) {
       const term = searchBox.value.trim().toLowerCase();
@@ -153,6 +162,7 @@
       searchBox.addEventListener('input', () => applyPaperSearch(true));
     }
   </script>
+  {% include '_folder_lang_script.html' %}
   {% include '_vortex_widget.html' %}
 </body>
 </html>

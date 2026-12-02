@@ -1,0 +1,280 @@
+<script>
+  (function () {
+    const LANG_KEY = 'the-vortex-home-lang';
+    let currentLang = 'en';
+    try {
+      if (localStorage.getItem(LANG_KEY) === 'gu') currentLang = 'gu';
+    } catch (_) {}
+
+    const DICT = {
+      en: {
+        pro_btn: 'Pro ₹99',
+        menu_login: 'Login',
+        menu_profile: 'My Profile',
+        menu_admin: 'Admin Panel',
+        menu_logout: 'Logout',
+        progress: 'Progress',
+        tests_unit: 'tests',
+        subject_folders_unit: 'subject folders',
+        continue_btn: 'Continue',
+        pro_pill: '🔒 PRO',
+        unlock_pro_btn: 'Unlock Pro ₹99 →',
+        back_home: '← Back to homepage',
+        back_cce_hub: '← Back to CCE Test Series',
+        back_cce_chap: '← Back to CCE Chapter Test',
+        cce_hub_eyebrow: 'GSSSB · CCE TEST SERIES',
+        cce_hub_heading: 'CCE Test Series Folders',
+        folder_cce_full: 'CCE FULL LENGTH TEST',
+        folder_cce_chapter: 'CCE CHAPTER TEST',
+        chap_hub_eyebrow: 'GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)',
+        chap_hub_heading: 'Subject-Wise Chapter Folders',
+        chap_pro_folder_title: '🔒 Pro Mode Folder',
+        chap_pro_req_title: '🔒 Pro Mode Required',
+        chap_sub_practice: 'Chapter-wise Practice',
+        subj_reasoning: 'REASONING',
+        subj_maths: 'MATHS',
+        subj_gujarati: 'GUJARATI',
+        subj_english: 'ENGLISH',
+        'subj_general-knowledge': 'GENERAL KNOWLEDGE',
+        diff_easy: 'Easy',
+        diff_hard: 'Hard',
+        empty_search_papers: 'No papers match that search.',
+        empty_search_chapters: 'No chapters match that search.',
+      },
+      gu: {
+        pro_btn: 'પ્રો ₹99',
+        menu_login: 'લૉગિન',
+        menu_profile: 'મારી પ્રોફાઇલ',
+        menu_admin: 'એડમિન પેનલ',
+        menu_logout: 'લૉગઆઉટ',
+        progress: 'પ્રગતિ',
+        tests_unit: 'ટેસ્ટ',
+        subject_folders_unit: 'વિષય ફોલ્ડર્સ',
+        continue_btn: 'આગળ વધો',
+        pro_pill: '🔒 પ્રો ₹99',
+        unlock_pro_btn: 'પ્રો ₹99 અનલૉક કરો →',
+        back_home: '← હોમપેજ પર પાછા જાઓ',
+        back_cce_hub: '← CCE ટેસ્ટ સિરીઝ પર પાછા જાઓ',
+        back_cce_chap: '← CCE ચેપ્ટર ટેસ્ટ પર પાછા જાઓ',
+        cce_hub_eyebrow: 'GSSSB · CCE ટેસ્ટ સિરીઝ',
+        cce_hub_heading: 'CCE ટેસ્ટ સિરીઝ ફોલ્ડર્સ',
+        folder_cce_full: 'CCE ફુલ લેન્થ ટેસ્ટ',
+        folder_cce_chapter: 'CCE ચેપ્ટર ટેસ્ટ',
+        chap_hub_eyebrow: 'GSSSB · CCE ચેપ્ટર ટેસ્ટ (CCE 2026 PYQs)',
+        chap_hub_heading: 'વિષય મુજબ ચેપ્ટર ફોલ્ડર્સ',
+        chap_pro_folder_title: '🔒 પ્રો મોડ ફોલ્ડર',
+        chap_pro_req_title: '🔒 પ્રો મોડ જરૂરી છે',
+        chap_sub_practice: 'ચેપ્ટર-વાઇઝ પ્રેક્ટિસ',
+        subj_reasoning: 'રીઝનિંગ (REASONING)',
+        subj_maths: 'ગણિત (MATHS)',
+        subj_gujarati: 'ગુજરાતી (GUJARATI)',
+        subj_english: 'અંગ્રેજી (ENGLISH)',
+        'subj_general-knowledge': 'સામાન્ય જ્ઞાન (GK)',
+        diff_easy: 'સરળ',
+        diff_hard: 'અઘરું',
+        empty_search_papers: 'આ શોધ મુજબ કોઈ પેપર મળ્યું નથી.',
+        empty_search_chapters: 'આ શોધ મુજબ કોઈ ચેપ્ટર મળ્યું નથી.',
+      },
+    };
+
+    const SERIES_HEADINGS_GU = {
+      cce_full: (n) => `બધા ${n} ટેસ્ટ પેપર્સ`,
+      gpsc: () => 'GPSC ટેસ્ટ સિરીઝ',
+      civil: () => 'સિવિલ એન્જિનિયરિંગ ટેસ્ટ સિરીઝ',
+      gpsc_civil: () => 'GPSC સિવિલ એન્જિનિયરિંગ ટેસ્ટ સિરીઝ',
+      'subj_reasoning': () => 'રીઝનિંગ ચેપ્ટર ટેસ્ટ્સ',
+      'subj_maths': () => 'ગણિત (Maths) ચેપ્ટર ટેસ્ટ્સ',
+      'subj_gujarati': () => 'ગુજરાતી ચેપ્ટર ટેસ્ટ્સ',
+      'subj_english': () => 'અંગ્રેજી (English) ચેપ્ટર ટેસ્ટ્સ',
+      'subj_general-knowledge': () => 'સામાન્ય જ્ઞાન (GK) ચેપ્ટર ટેસ્ટ્સ',
+    };
+
+    function applyDynamicFolderStrings(lang) {
+      const isGu = lang === 'gu';
+
+      // Static data-i18n nodes (preserving original English fallback on first run)
+      const dict = DICT[lang] || DICT.en;
+      document.querySelectorAll('[data-i18n]').forEach((node) => {
+        const key = node.dataset.i18n;
+        if (node.dataset.enText === undefined) {
+          node.dataset.enText = node.textContent;
+        }
+        if (isGu) {
+          if (key && dict[key] !== undefined) {
+            node.textContent = dict[key];
+          }
+        } else {
+          node.textContent = node.dataset.enText || (key && dict[key]) || node.textContent;
+        }
+      });
+
+      // Trailing unit text inside folder-progress-value (keeps plain "0/N tests" in raw HTML)
+      document.querySelectorAll('[data-unit-key]').forEach((node) => {
+        const last = node.lastChild;
+        if (!last || last.nodeType !== 3) return;
+        if (node.dataset.enSuffix === undefined) {
+          node.dataset.enSuffix = last.nodeValue;
+        }
+        const key = node.dataset.unitKey;
+        const translatedUnit = (DICT.gu && DICT.gu[key]) || '';
+        last.nodeValue = isGu && translatedUnit
+          ? node.dataset.enSuffix.replace(/tests|subject folders/, translatedUnit)
+          : node.dataset.enSuffix;
+      });
+
+      // CCE Hub progress pill
+      const hubPill = document.getElementById('cceHubProgressPill');
+      if (hubPill && hubPill.dataset.total !== undefined) {
+        const done = hubPill.dataset.done || '0';
+        const total = hubPill.dataset.total || '0';
+        hubPill.textContent = isGu ? `${done} / ${total} પૂર્ણ` : `${done} / ${total} completed`;
+      }
+
+      // CCE Chapter Hub progress pill + banner
+      const chapPill = document.getElementById('cceChapterHubProgressPill');
+      if (chapPill) {
+        const totalTests = Number(chapPill.dataset.total || 0);
+        if (totalTests > 0) {
+          const done = chapPill.dataset.done || '0';
+          chapPill.textContent = isGu ? `${done} / ${totalTests} પૂર્ણ` : `${done} / ${totalTests} completed`;
+        } else {
+          const subjs = chapPill.dataset.subjectsCount || '5';
+          chapPill.textContent = isGu ? `${subjs} વિષય ફોલ્ડર્સ` : `${subjs} Subject Folders`;
+        }
+      }
+
+      const chapBanner = document.getElementById('chapHubBannerText');
+      if (chapBanner) {
+        const t = chapBanner.dataset.totalChapters || '0';
+        const s = chapBanner.dataset.subjectsCount || '5';
+        const d = chapBanner.dataset.proDays || '99';
+        chapBanner.textContent = isGu
+          ? `CCE ચેપ્ટર-વાઇઝ પ્રેક્ટિસ ટેસ્ટ (${s} વિષયોમાં કુલ ${t} ચેપ્ટર) માટે પ્રો મોડ (₹99 · ${d} દિવસ) જરૂરી છે.`
+          : `CCE Chapter-Wise Practice Tests (${t} chapters across ${s} subjects) require Pro Mode (₹99 · ${d} days).`;
+      }
+
+      // Series page progress pill, heading, search, pro banner, paper boxes, & scoring notice
+      const seriesPill = document.getElementById('seriesProgressPill');
+      if (seriesPill && seriesPill.dataset.total !== undefined) {
+        const done = seriesPill.dataset.done || '0';
+        const total = seriesPill.dataset.total || '0';
+        seriesPill.textContent = isGu ? `${done} / ${total} પૂર્ણ` : `${done} / ${total} completed`;
+      }
+
+      const seriesHeadingEl = document.getElementById('seriesHeadingText');
+      if (seriesHeadingEl) {
+        if (!seriesHeadingEl.dataset.enText) {
+          seriesHeadingEl.dataset.enText = seriesHeadingEl.textContent;
+        }
+        if (isGu) {
+          const viewKey = seriesHeadingEl.dataset.headingKey || '';
+          const cnt = seriesHeadingEl.dataset.paperCount || '0';
+          const fn = SERIES_HEADINGS_GU[viewKey];
+          seriesHeadingEl.textContent = fn ? fn(cnt) : seriesHeadingEl.dataset.enText;
+        } else {
+          seriesHeadingEl.textContent = seriesHeadingEl.dataset.enText;
+        }
+      }
+
+      const paperSearch = document.getElementById('paperSearch');
+      if (paperSearch) {
+        const isChap = paperSearch.dataset.isChapter === '1';
+        paperSearch.placeholder = isGu
+          ? (isChap ? 'ચેપ્ટરનું નામ કે નંબર શોધો…' : 'પેપર નંબર શોધો…')
+          : (isChap ? 'Search chapter name or number…' : 'Search paper number…');
+      }
+
+      const seriesBanner = document.getElementById('seriesProBannerText');
+      if (seriesBanner) {
+        const d = seriesBanner.dataset.proDays || '99';
+        seriesBanner.textContent = isGu
+          ? `આ CCE ચેપ્ટર ટેસ્ટ ફોલ્ડર પ્રો મોડ (₹99 · ${d} દિવસ) નો ભાગ છે. બધા ચેપ્ટર અનલૉક કરવા અપગ્રેડ કરો.`
+          : `This CCE Chapter Test folder is part of Pro Mode (₹99 · ${d} days). Upgrade to unlock all chapters.`;
+      }
+
+      document.querySelectorAll('#papersGrid .paper-box').forEach((box) => {
+        const titleEl = box.querySelector('.paper-box-title');
+        if (titleEl && titleEl.dataset.titleGu) {
+          if (titleEl.dataset.enText === undefined) {
+            titleEl.dataset.enText = titleEl.textContent;
+          }
+          titleEl.textContent = isGu ? titleEl.dataset.titleGu : titleEl.dataset.enText;
+        }
+        const statusEl = box.querySelector('.paper-box-status');
+        if (statusEl) {
+          if (statusEl.dataset.enText === undefined) {
+            statusEl.dataset.enText = statusEl.textContent;
+          }
+          if (box.classList.contains('is-completed')) {
+            statusEl.textContent = isGu ? 'જવાબ જુઓ →' : 'View Answer →';
+          } else if (box.dataset.locked === '1') {
+            statusEl.textContent = isGu ? '🔒 પ્રો ₹99' : statusEl.dataset.enText;
+          } else {
+            statusEl.textContent = isGu ? 'શરૂ કરો →' : 'Start →';
+          }
+        }
+        const subEl = box.querySelector('.paper-box-sub');
+        if (subEl && subEl.dataset.enText === undefined) {
+          subEl.dataset.enText = subEl.textContent;
+        }
+        if (subEl) {
+          if (isGu) {
+            const q = subEl.dataset.qCount || '0';
+            const durGu = subEl.dataset.durGu || '';
+            const durMin = subEl.dataset.durMin || '';
+            subEl.textContent = durGu
+              ? `${q} પ્રશ્નો · ${durGu}`
+              : (durMin ? `${q} પ્રશ્નો · ${durMin} મિનિટ` : subEl.dataset.enText);
+          } else {
+            subEl.textContent = subEl.dataset.enText;
+          }
+        }
+      });
+
+      const noticeEl = document.getElementById('seriesNoticeText');
+      if (noticeEl) {
+        if (!noticeEl.dataset.enHtml) {
+          noticeEl.dataset.enHtml = noticeEl.innerHTML;
+        }
+        if (isGu) {
+          const mc = noticeEl.dataset.marksCorrect || '1';
+          const mw = noticeEl.dataset.marksWrong || '-0.25';
+          const pc = noticeEl.dataset.paperCount || '0';
+          const qc = noticeEl.dataset.questionCount || '0';
+          const sc = noticeEl.dataset.sectionsCount || '0';
+          const sk = noticeEl.dataset.seriesKey || '';
+          const hasLegend = noticeEl.dataset.hasLegend === '1';
+          let extra = '';
+          if (hasLegend) {
+            extra = ` શિફ્ટના સરેરાશ ગુણના આધારે પેપરો સરળ (પેપર 1) થી અઘરા (પેપર ${pc}) ક્રમમાં ગોઠવાયેલા છે.`;
+          } else if (sk === 'cce_chapter') {
+            extra = ` બધા ${pc} ચેપ્ટરમાં CCE 2026 ના અગાઉના વર્ષના પ્રશ્નો (કુલ ${qc} પ્રશ્નો) સામેલ છે.`;
+          } else {
+            extra = ` પ્રશ્નો ${sc} વિભાગોમાં વહેંચાયેલા છે (${qc} પ્રશ્નો, 180 મિનિટ).`;
+          }
+          noticeEl.innerHTML = `<strong>ગુણ પદ્ધતિ:</strong> દરેક સાચા જવાબ માટે +${mc} ગુણ અને ખોટા જવાબ માટે ${mw} નેગેટિવ માર્કિંગ છે.${extra}`;
+        } else {
+          noticeEl.innerHTML = noticeEl.dataset.enHtml;
+        }
+      }
+    }
+
+    function setFolderLanguage(lang, { persist = true } = {}) {
+      currentLang = lang === 'gu' ? 'gu' : 'en';
+      if (persist) {
+        try { localStorage.setItem(LANG_KEY, currentLang); } catch (_) {}
+      }
+      document.documentElement.lang = currentLang;
+      document.querySelectorAll('#homeLangToggle .header-lang-btn[data-lang]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.lang === currentLang);
+      });
+      applyDynamicFolderStrings(currentLang);
+      window.dispatchEvent(new CustomEvent('vortex:langchange', { detail: { lang: currentLang } }));
+    }
+
+    document.querySelectorAll('#homeLangToggle .header-lang-btn[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => setFolderLanguage(btn.dataset.lang));
+    });
+    setFolderLanguage(currentLang, { persist: false });
+  })();
+</script>

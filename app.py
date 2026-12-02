@@ -254,7 +254,14 @@ def load_cce_chapter_data() -> dict:
     global _CCE_CHAPTER_DATA_CACHE
     if _CCE_CHAPTER_DATA_CACHE is not None:
         return _CCE_CHAPTER_DATA_CACHE
-    _CCE_CHAPTER_DATA_CACHE = db.get_series_dataset("cce_chapter")
+    data = db.get_series_dataset("cce_chapter")
+    papers = []
+    for paper in data.get("papers", []):
+        p_copy = dict(paper)
+        p_copy["questions"] = db.clean_cce_chapter_questions(paper.get("questions") or [])
+        papers.append(p_copy)
+    data["papers"] = papers
+    _CCE_CHAPTER_DATA_CACHE = data
     return _CCE_CHAPTER_DATA_CACHE
 
 
@@ -333,9 +340,16 @@ def _paper_shift_info(paper: dict) -> dict:
         display_num = int(paper.get("display_num") or paper.get("chapter_number") or 1)
         subject_slug = (paper.get("subject_slug") or "").strip().lower()
         subject_label = str(paper.get("subject_label") or "CCE Chapter Test").strip()
+        raw_title = paper.get("title") or f"Chapter {display_num}"
+        clean_title, title_gu = db.split_cce_chapter_title(
+            raw_title,
+            explicit_gu=str(paper.get("title_gu") or ""),
+            subject_slug=subject_slug,
+        )
         return {
             "display_num": display_num,
-            "display_title": paper.get("title") or f"Chapter {display_num}",
+            "display_title": clean_title,
+            "display_title_gu": title_gu,
             "avg_marks": 0.0,
             "bg_color": "#dcfce7",
             "text_color": "#14532d",
@@ -428,12 +442,14 @@ def _build_paper_summaries(data: dict) -> list[dict]:
             "id": paper["id"],
             "display_num": info["display_num"],
             "title": info["display_title"],
+            "title_gu": info.get("display_title_gu", ""),
             "date": paper["date"],
             "time": paper["time"],
             "question_count": paper["question_count"],
             "duration_minutes": paper["duration_minutes"],
             "duration_seconds": dur["duration_seconds"],
             "duration_display": dur["duration_short"],
+            "duration_display_gu": dur["duration_label_gu"],
             "avg_marks": info["avg_marks"],
             "bg_color": info["bg_color"],
             "text_color": info["text_color"],

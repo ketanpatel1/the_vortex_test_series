@@ -589,6 +589,17 @@
       const actions = document.createElement('div');
       actions.className = 'admin-item-actions';
 
+      if (box.url) {
+        const openLink = document.createElement('a');
+        openLink.className = 'button button-soft admin-btn-sm';
+        openLink.href = box.url;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener noreferrer';
+        openLink.title = `Open ${box.label || box.key}`;
+        openLink.textContent = 'Open →';
+        actions.appendChild(openLink);
+      }
+
       const toggleBtn = document.createElement('button');
       toggleBtn.type = 'button';
       toggleBtn.className = box.visible ? 'button button-outline admin-btn-sm' : 'button button-primary admin-btn-sm';

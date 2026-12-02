@@ -1359,6 +1359,18 @@ def test_admin_can_hide_and_unhide_homepage_boxes():
     assert 'id="adminBoxesList"' in admin_html
     assert 'id="showAllBoxesBtn"' in admin_html
 
+    boxes_cfg = admin_client.get("/api/admin/homepage-boxes").get_json()["boxes"]
+    box_urls = {b["key"]: b.get("url", "") for b in boxes_cfg}
+    assert box_urls == {
+        "cce": "/cce-test-series",
+        "gpsc": "/gpsc-test-series",
+        "civil": "/civil-engineering-test",
+        "gpsc_civil": "/gpsc-civil-engineering-test",
+        "hero_box": "",
+        "updates_box": "",
+        "footer_box": "",
+    }
+
     # Validation checks
     assert admin_client.put("/api/admin/homepage-boxes", json={}).status_code == 400
     assert admin_client.put("/api/admin/homepage-boxes", json={"key": "invalid", "visible": False}).status_code == 400
@@ -1373,6 +1385,15 @@ def test_admin_can_hide_and_unhide_homepage_boxes():
     assert 'href="/cce-test-series"' not in home_no_cce
     assert "folders-grid--cols-3" in home_no_cce
     assert 'href="/gpsc-test-series"' in home_no_cce
+
+    # Even while CCE box is hidden on homepage, Admin can open it directly via its box URL
+    hidden_cce_res = admin_client.get(box_urls["cce"])
+    assert hidden_cce_res.status_code == 200
+    hidden_cce_html = hidden_cce_res.get_data(as_text=True)
+    assert "CCE FULL LENGTH TEST" in hidden_cce_html
+    assert "CCE CHAPTER TEST" in hidden_cce_html
+    assert admin_client.get("/cce-test-series/full-length").status_code == 200
+    assert admin_client.get("/cce-test-series/chapter-test").status_code == 200
 
     # Hide gpsc, civil, updates_box -> only gpsc_civil card + hero remain
     res2 = admin_client.put(
@@ -2159,31 +2180,63 @@ def test_cce_chapter_splits_for_reasoning_maths_and_gk(mock_mongodb, tmp_path):
 
     r_titles = [p["title"] for p in by_subj["reasoning"]]
     assert len(r_titles) == 28
-    assert r_titles[12:20] == [
-        "13. Analogy-1",
-        "14. Analogy-2",
-        "15. Jumbling",
-        "16. Alpha Number Symbol-1",
-        "17. Alpha Number Symbol-2",
-        "18. ReasonCh16",
-        "19. ReasonCh17",
-        "20. Alphabet-1",
+    # Coding-Decoding first (orig 3, 4), Blood (2), Comparison (8), Direction (5), Clock (7), Calendar (6), Syllogs (12), Order (9), Series (1)
+    assert r_titles[:10] == [
+        "01. ReasonCh3",
+        "02. ReasonCh4",
+        "03. ReasonCh2",
+        "04. ReasonCh8",
+        "05. ReasonCh5",
+        "06. ReasonCh7",
+        "07. ReasonCh6",
+        "08. ReasonCh12",
+        "09. ReasonCh9",
+        "10. ReasonCh1",
     ]
-    assert r_titles[20] == "21. Alphabet-2"
-    assert r_titles[25:28] == [
-        "26. Data Sufficiency-1",
-        "27. Data Sufficiency-2",
-        "28. Data Sufficiency-3",
+    assert r_titles[13:23] == [
+        "14. Alpha Number Symbol-1",
+        "15. Alpha Number Symbol-2",
+        "16. Alphabet-1",
+        "17. Alphabet-2",
+        "18. Jumbling",
+        "19. Analogy-1",
+        "20. Analogy-2",
+        "21. Data Sufficiency-1",
+        "22. Data Sufficiency-2",
+        "23. Data Sufficiency-3",
+    ]
+    assert r_titles[23:] == [
+        "24. ReasonCh17",
+        "25. ReasonCh16",
+        "26. ReasonCh10",
+        "27. ReasonCh11",
+        "28. ReasonCh22",
     ]
 
     m_titles = [p["title"] for p in by_subj["maths"]]
     assert len(m_titles) == 23
-    assert m_titles[4:9] == [
+    # PDF order: Simplification (1), LcmHcf (2), Percentage (4), Partnership (10), Profit Loss-1/2 (5), SI (6), CI (7), Ratio (3), Mishran (8), Age (9), ..., Mean (18), BijGanit (19), Area (16), Vol (17), YamBhumiti (22), Trig (20), Height (21)
+    assert m_titles[:11] == [
+        "01. MathsCh1",
+        "02. MathsCh2",
+        "03. MathsCh4",
+        "04. MathsCh10",
         "05. Profit Loss-1",
         "06. Profit Loss-2",
         "07. Simple Interest",
         "08. MathsCh7",
-        "09. Mishran",
+        "09. MathsCh3",
+        "10. Mishran",
+        "11. MathsCh9",
+    ]
+    assert m_titles[16:] == [
+        "17. MathsCh18",
+        "18. MathsCh19",
+        "19. MathsCh16",
+        "20. MathsCh17",
+        "21. MathsCh22",
+        "22. MathsCh20",
+        "23. MathsCh21",
     ]
 
     gk_titles = [p["title"] for p in by_subj["general-knowledge"]]
@@ -2214,7 +2267,7 @@ def test_cce_chapter_splits_for_reasoning_maths_and_gk(mock_mongodb, tmp_path):
     assert gk_by_title["07. Polity-2"]["duration_seconds"] == 40
     assert all(p["is_pro"] is True for p in data["papers"])
 
-    r_analogy_1 = next(p for p in by_subj["reasoning"] if p["title"] == "13. Analogy-1")
+    r_analogy_1 = next(p for p in by_subj["reasoning"] if p["title"] == "19. Analogy-1")
     assert len(r_analogy_1["questions"]) == 3
     assert r_analogy_1["duration_seconds"] == 120
 
@@ -2593,6 +2646,506 @@ def test_admin_json_export_and_idempotent_sync(monkeypatch, tmp_path: Path):
         assert admin_client.post("/api/admin/sync/export-json").status_code == 503
     finally:
         vortex_app.app.config.pop("VORTEX_SYNC_DATA_DIR", None)
+
+
+def test_folder_pages_include_language_toggle():
+    """All folder pages render the synced English/Gujarati toggle and folder translations."""
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "series": "cce",
+                    "display_num": 1,
+                    "title": "Paper 1",
+                    "date": "28/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 120,
+                    "duration_seconds": 7200,
+                    "question_count": 1,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Sample Q1",
+                            "options": [{"id": 1, "text": "A", "images": []}],
+                            "correct_option": 1,
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    db.save_series_dataset(
+        "cce_chapter",
+        {
+            "papers": [
+                {
+                    "id": 9101,
+                    "series": "cce_chapter",
+                    "display_num": 1,
+                    "title": "01. Coding Decoding",
+                    "date": "28/09/2026",
+                    "time": "5:00 PM - 7:00 PM",
+                    "duration_minutes": 1,
+                    "duration_seconds": 60,
+                    "question_count": 1,
+                    "sections": ["Reasoning"],
+                    "subject_slug": "reasoning",
+                    "subject_label": "Reasoning",
+                    "chapter_number": 1,
+                    "is_pro": True,
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Sample question",
+                            "options": [{"id": 1, "text": "A", "images": []}],
+                            "correct_option": 1,
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._DATA_CACHE = None
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    client = vortex_app.app.test_client()
+    folder_routes = [
+        "/cce-test-series",
+        "/cce-test-series/full-length",
+        "/cce-test-series/chapter-test",
+        "/cce-test-series/chapter-test/reasoning",
+        "/gpsc-test-series",
+        "/civil-engineering-test",
+        "/gpsc-civil-engineering-test",
+    ]
+    for path in folder_routes:
+        resp = client.get(path)
+        assert resp.status_code == 200, path
+        html = resp.get_data(as_text=True)
+        assert 'id="homeLangToggle"' in html, path
+        assert 'data-lang="en"' in html and ">English</button>" in html, path
+        assert 'data-lang="gu"' in html and ">ગુજરાતી</button>" in html, path
+        assert "the-vortex-home-lang" in html, path
+        assert "vortex:langchange" in html, path
+        assert "પ્રગતિ" in html and "આગળ વધો" in html, path
+
+        # Toggle appears inside .header-user-bar before Pro button and user menu
+        toggle_pos = html.index('id="homeLangToggle"')
+        pricing_pos = html.index('href="/pro"')
+        user_menu_pos = html.index('class="user-badge user-login-badge"')
+        assert toggle_pos < pricing_pos < user_menu_pos, path
+
+    hub_html = client.get("/cce-test-series").get_data(as_text=True)
+    assert "CCE Test Series Folders" in hub_html
+    assert "CCE FULL LENGTH TEST" in hub_html
+    assert "CCE CHAPTER TEST" in hub_html
+    assert "CCE ફુલ લેન્થ ટેસ્ટ" in hub_html
+
+    chap_hub_html = client.get("/cce-test-series/chapter-test").get_data(as_text=True)
+    assert "Subject-Wise Chapter Folders" in chap_hub_html
+    assert "Pro Mode Folder" in chap_hub_html
+    assert "વિષય મુજબ ચેપ્ટર ફોલ્ડર્સ" in chap_hub_html
+
+    full_html = client.get("/cce-test-series/full-length").get_data(as_text=True)
+    assert "← Back to CCE Test Series" in full_html
+    assert "Scoring scheme:" in full_html
+
+    reason_html = client.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert "← Back to CCE Chapter Test" in reason_html
+    assert "01. Coding Decoding" in reason_html
+    assert 'data-dur-gu="' in reason_html
+    assert 'data-q-count="1"' in reason_html
+    assert 'data-locked="1"' in reason_html
+    assert "🔒 PRO ₹99" in reason_html
+    assert "🔒 પ્રો ₹99" in reason_html
+
+
+def test_gujarati_chapter_folder_english_default_and_gujarati_toggle(tmp_path: Path):
+    """Gujarati chapters show English titles by default and expose Gujarati names for toggle."""
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+
+    # 1. Helper splits bilingual titles, fills known Gujarati names, and keeps English parens intact
+    assert db.split_cce_chapter_title(
+        "01. Rudhiprayog (રૂઢિપ્રયોગ)", subject_slug="gujarati"
+    ) == ("01. Rudhiprayog", "01. રૂઢિપ્રયોગ")
+    assert db.split_cce_chapter_title(
+        "08. Sandhi (સંધિ જોડો કે છોડો)", subject_slug="gujarati"
+    ) == ("08. Sandhi", "08. સંધિ જોડો કે છોડો")
+    assert db.split_cce_chapter_title("01. Kahevat", subject_slug="gujarati") == (
+        "01. Kahevat",
+        "01. કહેવત",
+    )
+    assert db.split_cce_chapter_title(
+        "02. Active-Passive (Voice)", subject_slug="english"
+    ) == ("02. Active-Passive (Voice)", "")
+
+    # 2. Zip importer stores clean English `title` + separate `title_gu`
+    zip_path = tmp_path / "gu_chapters.zip"
+    manifest = {
+        "subjects": {
+            "Gujarati": [
+                {
+                    "chapter_number": 2,
+                    "chapter_name": "02. Rudhiprayog (રૂઢિપ્રયોગ)",
+                    "json_file": "02_Rudhiprayog.json",
+                },
+                {
+                    "chapter_number": 1,
+                    "chapter_name": "01. Kahevat (કહેવત)",
+                    "json_file": "01_Kahevat.json",
+                },
+            ]
+        }
+    }
+    def _gu_ch(num: int, name: str):
+        return {
+            "subject": "Gujarati",
+            "chapter_number": num,
+            "chapter": name,
+            "questions": [
+                {
+                    "qno": 1,
+                    "question": f"Sample Q {num}",
+                    "options": {"A": "A", "B": "B", "C": "C", "D": "D"},
+                    "answer": "A",
+                }
+            ],
+        }
+
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+        zf.writestr(
+            "Gujarati/02_Rudhiprayog.json",
+            _json.dumps(_gu_ch(2, "02. Rudhiprayog (રૂઢિપ્રયોગ)")),
+        )
+        zf.writestr(
+            "Gujarati/01_Kahevat.json",
+            _json.dumps(_gu_ch(1, "01. Kahevat (કહેવત)")),
+        )
+
+    import_cce_chapters.import_chapters_from_zip(zip_path)
+    dataset = db.get_series_dataset("cce_chapter")
+    titles = {p["title"]: p.get("title_gu") for p in dataset["papers"]}
+    assert titles == {
+        "01. Rudhiprayog": "01. રૂઢિપ્રયોગ",
+        "02. Kahevat": "02. કહેવત",
+    }
+
+    # 3. Also append a legacy un-migrated bilingual record without title_gu to prove runtime fallback
+    dataset["papers"].append(
+        {
+            "id": 2999,
+            "series": "cce_chapter",
+            "subject_slug": "gujarati",
+            "subject_label": "Gujarati",
+            "chapter_number": 3,
+            "display_num": 3,
+            "title": "03. Samas (સમાસ)",
+            "date": "CCE 2026 PYQs",
+            "time": "Gujarati · Chapter 3",
+            "duration_seconds": 20,
+            "duration_minutes": 1,
+            "question_count": 1,
+            "is_pro": True,
+            "sections": ["Gujarati"],
+            "questions": [
+                {
+                    "number": 1,
+                    "section": "Gujarati",
+                    "text": "Sample Q 3",
+                    "options": [{"id": 1, "text": "A", "images": []}],
+                    "correct_option": 1,
+                }
+            ],
+        }
+    )
+    db.save_series_dataset("cce_chapter", dataset)
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    client = vortex_app.app.test_client()
+    gu_html = client.get("/cce-test-series/chapter-test/gujarati").get_data(as_text=True)
+    for en_name, gu_name in (
+        ("01. Rudhiprayog", "01. રૂઢિપ્રયોગ"),
+        ("02. Kahevat", "02. કહેવત"),
+        ("03. Samas", "03. સમાસ"),
+    ):
+        assert f">{en_name}<" in gu_html, en_name
+        assert f'data-title-gu="{gu_name}"' in gu_html, gu_name
+    assert "(રૂઢિપ્રયોગ)" not in gu_html
+    assert "(કહેવત)" not in gu_html
+    assert "(સમાસ)" not in gu_html
+    assert "titleEl.dataset.titleGu" in gu_html
+
+
+def test_reasoning_maths_gk_gujarati_toggle_keeps_english_untouched():
+    """Reasoning, Maths, GK chapters translate to Gujarati while English folder stays unchanged."""
+    def _chap_doc(pid: int, slug: str, label: str, num: int, title: str, extra_gu: str = "") -> dict:
+        doc = {
+            "id": pid,
+            "series": "cce_chapter",
+            "subject_slug": slug,
+            "subject_label": label,
+            "chapter_number": num,
+            "display_num": num,
+            "title": title,
+            "date": "CCE 2026 PYQs",
+            "time": f"{label} · Chapter {num}",
+            "duration_seconds": 40,
+            "duration_minutes": 1,
+            "question_count": 1,
+            "is_pro": True,
+            "sections": [label],
+            "questions": [
+                {
+                    "number": 1,
+                    "section": label,
+                    "text": f"Q {num}",
+                    "options": [{"id": 1, "text": "A", "images": []}],
+                    "correct_option": 1,
+                }
+            ],
+        }
+        if extra_gu:
+            doc["title_gu"] = extra_gu
+        return doc
+
+    db.save_series_dataset(
+        "cce_chapter",
+        {
+            "papers": [
+                _chap_doc(3001, "reasoning", "Reasoning", 1, "01. Coding Decoding"),
+                _chap_doc(3002, "reasoning", "Reasoning", 21, "21. Data Sufficiency-1"),
+                _chap_doc(3003, "reasoning", "Reasoning", 28, "28. Address"),
+                _chap_doc(3011, "maths", "Maths", 1, "01. Simplification"),
+                _chap_doc(3012, "maths", "Maths", 5, "05. Profit Loss-1"),
+                _chap_doc(3013, "maths", "Maths", 10, "10. Mishran"),
+                _chap_doc(3014, "maths", "Maths", 23, "23. Antar N Unchai"),
+                _chap_doc(3021, "general-knowledge", "General Knowledge", 1, "01. History-1"),
+                _chap_doc(3022, "general-knowledge", "General Knowledge", 3, "03. Culture"),
+                _chap_doc(3023, "general-knowledge", "General Knowledge", 11, "11. Current-1"),
+                _chap_doc(3031, "english", "English", 2, "02. Active-Passive (Voice)", extra_gu="ShouldIgnore"),
+                _chap_doc(3032, "english", "English", 4, "04. Article"),
+            ]
+        },
+    )
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    client = vortex_app.app.test_client()
+
+    r_html = client.get("/cce-test-series/chapter-test/reasoning").get_data(as_text=True)
+    assert 'data-title-gu="01. કોડિંગ-ડિકોડિંગ"' in r_html
+    assert 'data-title-gu="21. માહિતીની પર્યાપ્તતા-1"' in r_html
+    assert 'data-title-gu="28. સરનામા ચકાસણી"' in r_html
+    assert ">01. Coding Decoding<" in r_html
+
+    m_html = client.get("/cce-test-series/chapter-test/maths").get_data(as_text=True)
+    assert 'data-title-gu="01. સાદું રૂપ"' in m_html
+    assert 'data-title-gu="05. નફો-ખોટ-1"' in m_html
+    assert 'data-title-gu="10. મિશ્રણ"' in m_html
+    assert 'data-title-gu="23. અંતર અને ઊંચાઈ"' in m_html
+    assert ">01. Simplification<" in m_html
+
+    gk_html = client.get("/cce-test-series/chapter-test/general-knowledge").get_data(as_text=True)
+    assert 'data-title-gu="01. ઇતિહાસ-1"' in gk_html
+    assert 'data-title-gu="03. સાંસ્કૃતિક વારસો"' in gk_html
+    assert 'data-title-gu="11. વર્તમાન પ્રવાહો-1"' in gk_html
+    assert ">01. History-1<" in gk_html
+
+    en_html = client.get("/cce-test-series/chapter-test/english").get_data(as_text=True)
+    assert ">02. Active-Passive (Voice)<" in en_html
+    assert ">04. Article<" in en_html
+    assert 'data-title-gu="' not in en_html
+    assert "ShouldIgnore" not in en_html
+
+
+def test_chapter_questions_strip_cce_date_shift_tags(tmp_path: Path):
+    """Strip (CCE ... date ... SHIFT ...) tags from chapter stems/options without breaking notes."""
+    import json as _json
+    import zipfile as _zipfile
+    import import_cce_chapters
+
+    # 1. Direct stripper checks across single-line, multi-line, OCR-split, inline-note, and safe text
+    assert (
+        db.strip_cce_exam_shift_tags("What is code for 'V'? (CCE 21-09-2026 SHIFT 2)")
+        == "What is code for 'V'?"
+    )
+    assert (
+        db.strip_cce_exam_shift_tags("Question line?\n(CCE\n23-09-2026 SHIFT 1)")
+        == "Question line?"
+    )
+    assert (
+        db.strip_cce_exam_shift_tags("A person who collects stamps (CC E 26 -09-2026\nSHIFT 2)")
+        == "A person who collects stamps"
+    )
+    assert (
+        db.strip_cce_exam_shift_tags("Which direction? (CCE 2026 16-09-SHIFT 3)\n9 1 5 % 2")
+        == "Which direction?\n9 1 5 % 2"
+    )
+    assert (
+        db.strip_cce_exam_shift_tags("Turn left? (CCE 19-09-2026 SHIFT 1) (All turns are 90 deg)")
+        == "Turn left? (All turns are 90 deg)"
+    )
+    assert (
+        db.strip_cce_exam_shift_tags("Praveg (Acceleration) definition (CCE 20-09-2026 SHIFT 2)")
+        == "Praveg (Acceleration) definition"
+    )
+
+    # 2. Importer strips tags from question & inline options and omits `exam`
+    zip_path = tmp_path / "tag_strip.zip"
+    manifest = {
+        "subjects": {
+            "Reasoning": [
+                {
+                    "chapter_number": 1,
+                    "chapter_name": "01. Coding Decoding",
+                    "json_file": "01_Coding.json",
+                }
+            ]
+        }
+    }
+    ch_json = {
+        "subject": "Reasoning",
+        "chapter_number": 1,
+        "chapter": "01. Coding Decoding",
+        "questions": [
+            {
+                "qno": 1,
+                "question": "Find the code for A? (CCE 21-09-2026 SHIFT 2)",
+                "options": {
+                    "A": "10",
+                    "B": "20",
+                    "C": "30",
+                    "D": "40 (CCE 21-09-2026 SHIFT 2)",
+                },
+                "answer": "A",
+                "exam": "CCE 21-09-2026 SHIFT 2",
+            }
+        ],
+    }
+    with _zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", _json.dumps(manifest))
+        zf.writestr("Reasoning/01_Coding.json", _json.dumps(ch_json))
+
+    import_cce_chapters.import_chapters_from_zip(zip_path)
+    saved_ds = db.get_series_dataset("cce_chapter")
+    q_saved = saved_ds["papers"][0]["questions"][0]
+    assert q_saved["text"] == "Find the code for A?"
+    assert q_saved["options"][3]["text"] == "40"
+    assert "exam" not in q_saved
+
+    # 3. Runtime loader also strips legacy un-cleaned DB rows when serving /api/paper/<id>
+    saved_ds["papers"][0]["questions"].append(
+        {
+            "number": 2,
+            "section": "Reasoning",
+            "text": "Legacy row? (CCE 22-09-2026 SHIFT 1)\n(Note: keep)",
+            "options": [{"id": 1, "text": "Yes", "images": []}],
+            "correct_option": 1,
+            "exam": "CCE 22-09-2026 SHIFT 1",
+        }
+    )
+    db.save_series_dataset("cce_chapter", saved_ds)
+    vortex_app._CCE_CHAPTER_DATA_CACHE = None
+
+    admin_user = db.create_user(
+        "Tag Admin", "tagadmin@example.com", "Password123", phone="9876509988", role="admin"
+    )
+    client = vortex_app.app.test_client()
+    with client.session_transaction() as sess:
+        sess["user_id"] = admin_user["id"]
+        sess["role"] = "admin"
+
+    payload = client.get(f"/api/paper/{saved_ds['papers'][0]['id']}").get_json()
+    q2 = payload["questions"][1]
+    assert q2["text"] == "Legacy row?\n(Note: keep)"
+    assert "exam" not in q2
+
+
+def test_chapter_questions_repair_gujarati_formatting_and_option_leaks(tmp_path: Path):
+    """Verify Gujarati matra/OCR repair, PDF line unwrapping, and leaked Option-4 stripping end-to-end."""
+    import json
+    import zipfile
+    import import_cce_chapters
+
+    broken = "એ ક\nચોક્કસ કૂટ ભ ષ મ ાં 'A'\nલખવ મ ાં આાવે છ .\nપ્રશ્ન : જવાબ\nશું છે ?"
+    repaired = db.repair_gujarati_pdf_text(broken, format_blocks=True, unwrap_lines=True)
+    assert "એક ચોક્કસ" in repaired
+    assert "માં 'A' લખવ માં આવે છે." in repaired
+    assert "\nપ્રશ્ન : જવાબ શું છે ?" in repaired
+
+    unwrapped = db.unwrap_pdf_linebreaks(
+        "આ વાક્ય અધૂરું\nઅહીં પૂરું થાય છે.\nશરતો –\n(i) પ્રથમ શરત\n(ii) બીજી શરત"
+    )
+    assert unwrapped == "આ વાક્ય અધૂરું અહીં પૂરું થાય છે.\nશરતો –\n(i) પ્રથમ શરત\n(ii) બીજી શરત"
+
+    stripped = db.strip_leaked_option_trailer(
+        "15\n51. બીજો પ્રશ્ન અહીં જોડાઈ ગયો\n(A) 10\n(B) 12\n(C) 14\n(D) 16"
+    )
+    assert stripped == "15"
+
+    zip_path = tmp_path / "cce_chapters_clean_test.zip"
+    manifest = {
+        "subjects": {
+            "Reasoning": [
+                {
+                    "chapter_number": 1,
+                    "chapter_name": "Coding Decoding",
+                    "json_file": "01_coding_decoding.json",
+                    "question_count": 1,
+                }
+            ]
+        }
+    }
+    chapter_payload = {
+        "questions": [
+            {
+                "question_number": 1,
+                "question": "એ ક કૂટ મ ાં 'JIBE'\nએ ને 'VIBE' લખવ મ ાં આાવે છ . (CCE 21-09-2026 SHIFT 2)",
+                "options": {
+                    "A": "9",
+                    "B": "8",
+                    "C": "2",
+                    "D": "5\n2. લીક થયેલો પ્રશ્ન (A) 1 (B) 2 (C) 3 (D) 4",
+                },
+                "answer": "D",
+                "exam": "CCE 21-09-2026 SHIFT 2",
+            }
+        ]
+    }
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+        zf.writestr("Reasoning/01_coding_decoding.json", json.dumps(chapter_payload))
+
+    import_res = import_cce_chapters.import_chapters_from_zip(zip_path)
+    assert import_res["chapters"] == 1
+    saved_ds = db.get_series_dataset("cce_chapter")
+    assert len(saved_ds["papers"]) == 1
+    paper_id = saved_ds["papers"][0]["id"]
+    assert saved_ds["papers"][0]["questions"][0]["correct_option"] == 4
+    db.set_paper_pro_status(paper_id, False)
+    vortex_app._clear_all_paper_caches()
+
+    client = vortex_app.app.test_client()
+    resp = client.get(f"/api/paper/{paper_id}")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    q1 = payload["questions"][0]
+    assert "એક કૂટ માં 'JIBE' અને 'VIBE'" in q1["text"]
+    assert "આવે છે." in q1["text"]
+    assert "SHIFT" not in q1["text"]
+    assert "exam" not in q1
+    assert q1["options"][3]["text"] == "5"
+
+
+
+
 
 
 

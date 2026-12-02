@@ -13,8 +13,9 @@
     <div class="header-inner">
       {% include '_header_brand.html' %}
       <div class="header-user-bar">
+        {% include '_header_lang_toggle.html' %}
         {% if not is_pro_user %}
-        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
+        <a class="header-pill-btn header-pay-btn" data-i18n="pro_btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
         {% endif %}
         {% include '_header_user_menu.html' %}
       </div>
@@ -23,15 +24,15 @@
 
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
-      <a class="back-folders-link" href="/">← Back to homepage</a>
-      <span class="series-progress-pill" id="cceHubProgressPill">0 / {{ paper_count + chapter_paper_count|default(0) }} completed</span>
+      <a class="back-folders-link" href="/" data-i18n="back_home">← Back to homepage</a>
+      <span class="series-progress-pill" id="cceHubProgressPill" data-done="0" data-total="{{ paper_count + chapter_paper_count|default(0) }}">0 / {{ paper_count + chapter_paper_count|default(0) }} completed</span>
     </div>
 
     <section class="papers-section series-papers-section">
       <div class="papers-heading">
         <div class="series-heading-copy">
-          <p class="eyebrow">GSSSB · CCE TEST SERIES</p>
-          <h2>CCE Test Series Folders</h2>
+          <p class="eyebrow" data-i18n="cce_hub_eyebrow">GSSSB · CCE TEST SERIES</p>
+          <h2 data-i18n="cce_hub_heading">CCE Test Series Folders</h2>
         </div>
       </div>
 
@@ -46,7 +47,7 @@
           <div class="folder-main-row">
             <div class="folder-copy">
               <span class="folder-badge">GSSSB</span>
-              <h3 class="folder-title">CCE FULL LENGTH TEST<br><span class="folder-title-sub">(CCE 2026 PYQs)</span></h3>
+              <h3 class="folder-title"><span data-i18n="folder_cce_full">CCE FULL LENGTH TEST</span><br><span class="folder-title-sub">(CCE 2026 PYQs)</span></h3>
             </div>
 
             <div class="folder-art" aria-hidden="true">
@@ -113,8 +114,8 @@
 
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
-              <span class="folder-progress-label">Progress</span>
-              <span class="folder-progress-value"><strong id="cceFullCompletedCount">0</strong>/{{ paper_count }} tests</span>
+              <span class="folder-progress-label" data-i18n="progress">Progress</span>
+              <span class="folder-progress-value" data-unit-key="tests_unit"><strong id="cceFullCompletedCount">0</strong>/{{ paper_count }} tests</span>
             </div>
             <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ paper_count }}" aria-valuenow="0" id="cceFullProgressBar">
               <span class="folder-progress-fill" id="cceFullProgressFill"></span>
@@ -122,7 +123,7 @@
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('cce_full_length_page') }}">Continue <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('cce_full_length_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
 
@@ -138,10 +139,10 @@
               <div class="folder-badge-row">
                 <span class="folder-badge">GSSSB</span>
                 {% if chapter_is_pro_locked and not is_pro_user %}
-                <span class="folder-pro-pill">🔒 PRO ₹99</span>
+                <span class="folder-pro-pill" data-i18n="pro_pill">🔒 PRO ₹99</span>
                 {% endif %}
               </div>
-              <h3 class="folder-title">CCE CHAPTER TEST<br><span class="folder-title-sub">(CCE 2026 PYQs)</span></h3>
+              <h3 class="folder-title"><span data-i18n="folder_cce_chapter">CCE CHAPTER TEST</span><br><span class="folder-title-sub">(CCE 2026 PYQs)</span></h3>
             </div>
 
             <div class="folder-art" aria-hidden="true">
@@ -184,11 +185,11 @@
 
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
-              <span class="folder-progress-label">Progress</span>
+              <span class="folder-progress-label" data-i18n="progress">Progress</span>
               {% if chapter_paper_count|default(0) > 0 %}
-              <span class="folder-progress-value"><strong id="cceChapterCompletedCount">0</strong>/{{ chapter_paper_count }} tests</span>
+              <span class="folder-progress-value" data-unit-key="tests_unit"><strong id="cceChapterCompletedCount">0</strong>/{{ chapter_paper_count }} tests</span>
               {% else %}
-              <span class="folder-progress-value"><strong>5</strong> subject folders</span>
+              <span class="folder-progress-value" data-unit-key="subject_folders_unit"><strong>5</strong> subject folders</span>
               {% endif %}
             </div>
             <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ chapter_paper_count|default(5) }}" aria-valuenow="0" id="cceChapterProgressBar">
@@ -197,7 +198,7 @@
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('cce_chapter_test_page') }}">Continue <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('cce_chapter_test_page') }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
       </div>
@@ -238,7 +239,11 @@
       const total = paperIds.length;
       const grandTotal = total + chapterPaperIds.length;
       if (countEl) countEl.textContent = completed;
-      if (pillEl) pillEl.textContent = `${completed + chapDone} / ${grandTotal} completed`;
+      if (pillEl) {
+        pillEl.dataset.done = String(completed + chapDone);
+        pillEl.dataset.total = String(grandTotal);
+        pillEl.textContent = `${completed + chapDone} / ${grandTotal} completed`;
+      }
       if (barEl) barEl.setAttribute('aria-valuenow', completed);
       if (fillEl) {
         const pct = total ? Math.round((completed / total) * 100) : 0;
@@ -258,6 +263,7 @@
       }
     })();
   </script>
+  {% include '_folder_lang_script.html' %}
   {% include '_vortex_widget.html' %}
 </body>
 </html>

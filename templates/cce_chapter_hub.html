@@ -13,8 +13,9 @@
     <div class="header-inner">
       {% include '_header_brand.html' %}
       <div class="header-user-bar">
+        {% include '_header_lang_toggle.html' %}
         {% if not is_pro_user %}
-        <a class="header-pill-btn header-pay-btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
+        <a class="header-pill-btn header-pay-btn" data-i18n="pro_btn" href="{{ url_for('pro_pricing_page') }}">Pro ₹99</a>
         {% endif %}
         {% include '_header_user_menu.html' %}
       </div>
@@ -23,25 +24,25 @@
 
   <main class="home-wrap series-wrap">
     <div class="series-topbar">
-      <a class="back-folders-link" href="{{ url_for('series_page') }}">← Back to CCE Test Series</a>
-      <span class="series-progress-pill" id="cceChapterHubProgressPill">{% if total_chapter_tests|default(0) > 0 %}0 / {{ total_chapter_tests }} completed{% else %}{{ subjects|length }} Subject Folders{% endif %}</span>
+      <a class="back-folders-link" href="{{ url_for('series_page') }}" data-i18n="back_cce_hub">← Back to CCE Test Series</a>
+      <span class="series-progress-pill" id="cceChapterHubProgressPill" data-done="0" data-total="{{ total_chapter_tests|default(0) }}" data-subjects-count="{{ subjects|length }}">{% if total_chapter_tests|default(0) > 0 %}0 / {{ total_chapter_tests }} completed{% else %}{{ subjects|length }} Subject Folders{% endif %}</span>
     </div>
 
     <section class="papers-section series-papers-section">
       <div class="papers-heading">
         <div class="series-heading-copy">
-          <p class="eyebrow">GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)</p>
-          <h2>Subject-Wise Chapter Folders</h2>
+          <p class="eyebrow" data-i18n="chap_hub_eyebrow">GSSSB · CCE CHAPTER TEST (CCE 2026 PYQS)</p>
+          <h2 data-i18n="chap_hub_heading">Subject-Wise Chapter Folders</h2>
         </div>
       </div>
 
       {% if total_chapter_tests|default(0) > 0 and not is_pro_user %}
       <div class="chapter-pro-banner" role="note">
         <div class="chapter-pro-banner-copy">
-          <strong>🔒 Pro Mode Folder</strong>
-          <span>CCE Chapter-Wise Practice Tests ({{ total_chapter_tests }} chapters across {{ subjects|length }} subjects) require Pro Mode (₹99 · {{ pro_plan_days }} days).</span>
+          <strong data-i18n="chap_pro_folder_title">🔒 Pro Mode Folder</strong>
+          <span id="chapHubBannerText" data-total-chapters="{{ total_chapter_tests }}" data-subjects-count="{{ subjects|length }}" data-pro-days="{{ pro_plan_days }}">CCE Chapter-Wise Practice Tests ({{ total_chapter_tests }} chapters across {{ subjects|length }} subjects) require Pro Mode (₹99 · {{ pro_plan_days }} days).</span>
         </div>
-        <a class="button button-primary admin-btn-sm" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
+        <a class="button button-primary admin-btn-sm" data-i18n="unlock_pro_btn" href="{{ url_for('pro_pricing_page', locked_type='chapter') }}">Unlock Pro ₹99 →</a>
       </div>
       {% endif %}
 
@@ -58,10 +59,10 @@
               <div class="folder-badge-row">
                 <span class="folder-badge">{{ subj.badge }}</span>
                 {% if subj.is_pro_locked and not is_pro_user %}
-                <span class="folder-pro-pill">🔒 PRO ₹99</span>
+                <span class="folder-pro-pill" data-i18n="pro_pill">🔒 PRO ₹99</span>
                 {% endif %}
               </div>
-              <h3 class="folder-title">{{ subj.title }}<br><span class="folder-title-sub">{{ subj.subtitle }}</span></h3>
+              <h3 class="folder-title"><span data-i18n="subj_{{ subj.slug }}">{{ subj.title }}</span><br><span class="folder-title-sub" data-i18n="chap_sub_practice">{{ subj.subtitle }}</span></h3>
             </div>
 
             <div class="folder-art" aria-hidden="true">
@@ -180,8 +181,8 @@
 
           <div class="folder-progress-block">
             <div class="folder-progress-meta">
-              <span class="folder-progress-label">Progress</span>
-              <span class="folder-progress-value"><strong class="chap-subj-completed">0</strong>/{{ subj.paper_count|default(0) }} tests</span>
+              <span class="folder-progress-label" data-i18n="progress">Progress</span>
+              <span class="folder-progress-value" data-unit-key="tests_unit"><strong class="chap-subj-completed">0</strong>/{{ subj.paper_count|default(0) }} tests</span>
             </div>
             <div class="folder-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="{{ subj.paper_count|default(0) }}" aria-valuenow="0">
               <span class="folder-progress-fill" style="width: 0%;"></span>
@@ -189,7 +190,7 @@
           </div>
 
           <div class="folder-action-row">
-            <a class="folder-continue-btn" href="{{ url_for('cce_chapter_subject_page', subject_slug=subj.slug) }}">Continue <span aria-hidden="true">→</span></a>
+            <a class="folder-continue-btn" href="{{ url_for('cce_chapter_subject_page', subject_slug=subj.slug) }}"><span data-i18n="continue_btn">Continue</span> <span aria-hidden="true">→</span></a>
           </div>
         </article>
         {% endfor %}
@@ -242,11 +243,14 @@
 
       const topPill = document.getElementById('cceChapterHubProgressPill');
       if (topPill && totalTests > 0) {
+        topPill.dataset.done = String(totalDone);
+        topPill.dataset.total = String(totalTests);
         topPill.textContent = `${totalDone} / ${totalTests} completed`;
       }
     })();
   </script>
 
+  {% include '_folder_lang_script.html' %}
   {% include '_vortex_widget.html' %}
 </body>
 </html>

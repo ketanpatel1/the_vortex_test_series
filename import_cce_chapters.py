@@ -77,8 +77,25 @@ CHAPTER_SPLIT_RULES: dict[tuple[str, int], int] = {
     ("general-knowledge", 7): 4,  # 07. Current (383 -> 96, 96, 96, 95)
 }
 CHAPTER_TITLE_OVERRIDES: dict[tuple[str, int], str] = {
-    ("maths", 8): "Mishran",  # Orig 08. Kachchrpatti -> 09. Mishran
+    ("maths", 8): "Mishran",  # Orig 08. Kachchrpatti -> Mishran
 }
+# Official CCE syllabus chapter-wise ordering (by manifest/source chapter_number per subject)
+CHAPTER_SYLLABUS_ORDER: dict[str, tuple[int, ...]] = {
+    "reasoning": (3, 4, 2, 8, 5, 7, 6, 12, 9, 1, 21, 20, 19, 15, 18, 14, 13, 23, 17, 16, 10, 11, 22),
+    "maths": (1, 2, 4, 10, 5, 6, 7, 3, 8, 9, 11, 12, 13, 14, 15, 18, 19, 16, 17, 22, 20, 21),
+    "gujarati": (2, 1, 3, 5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),
+    "english": (1, 2, 3, 4, 6, 7, 5, 8, 9, 10, 11, 12, 13),
+    "general-knowledge": (1, 2, 3, 4, 5, 6, 7),
+}
+
+
+def _chapter_sort_key(subject_slug: str, item: dict[str, Any]) -> tuple[int, int]:
+    """Sort chapters by PDF syllabus priority, keeping unlisted chapters sorted after."""
+    orig_num = int(item.get("chapter_number") or 0)
+    order_seq = CHAPTER_SYLLABUS_ORDER.get(subject_slug, ())
+    if orig_num in order_seq:
+        return (0, order_seq.index(orig_num))
+    return (1, orig_num)
 _INLINE_OPTIONS_RE = re.compile(
     r"(?:\n|\s)+(?:\(A\)|A\))\s*(.*?)\s+(?:\(B\)|B\))\s*(.*?)\s+(?:\(C\)|C\))\s*(.*?)\s+(?:\(D\)|D\))\s*(.+?)\s*$",
     flags=re.S,
@@ -103,10 +120,10 @@ def _parse_valid_options(raw_answer: Any) -> tuple[int | None, list[int]]:
 
 def _convert_question(raw_q: dict[str, Any], *, number: int, section: str) -> dict[str, Any]:
     """Convert one chapter JSON question into The Vortex's normalized question schema."""
-    stem = str(raw_q.get("question") or "").strip()
+    stem = db.strip_cce_exam_shift_tags(str(raw_q.get("question") or "").strip())
     raw_opts = raw_q.get("options") if isinstance(raw_q.get("options"), dict) else {}
     opt_texts = {
-        letter: str(raw_opts.get(letter) or "").strip()
+        letter: db.strip_cce_exam_shift_tags(str(raw_opts.get(letter) or "").strip())
         for letter in ("A", "B", "C", "D")
     }
 
@@ -114,17 +131,22 @@ def _convert_question(raw_q: dict[str, Any], *, number: int, section: str) -> di
         match = _INLINE_OPTIONS_RE.search(stem)
         if match:
             opt_texts = {
-                "A": match.group(1).strip(),
-                "B": match.group(2).strip(),
-                "C": match.group(3).strip(),
-                "D": match.group(4).strip(),
+                "A": db.strip_cce_exam_shift_tags(match.group(1).strip()),
+                "B": db.strip_cce_exam_shift_tags(match.group(2).strip()),
+                "C": db.strip_cce_exam_shift_tags(match.group(3).strip()),
+                "D": db.strip_cce_exam_shift_tags(match.group(4).strip()),
             }
             stem = stem[: match.start()].strip()
 
+    stem = db.repair_gujarati_pdf_text(stem, format_blocks=True, unwrap_lines=True)
     options = [
         {
             "id": idx,
-            "text": opt_texts[letter] or f"Option {letter}",
+            "text": db.repair_gujarati_pdf_text(
+                db.strip_leaked_option_trailer(opt_texts[letter]),
+                format_blocks=False,
+            )
+            or f"Option {letter}",
             "images": [],
         }
         for idx, letter in enumerate(("A", "B", "C", "D"), start=1)
@@ -141,9 +163,6 @@ def _convert_question(raw_q: dict[str, Any], *, number: int, section: str) -> di
     }
     if valid_opts:
         q_doc["correct_options"] = valid_opts
-    exam_ref = str(raw_q.get("exam") or "").strip()
-    if exam_ref:
-        q_doc["exam"] = exam_ref
     return q_doc
 
 
@@ -179,9 +198,13 @@ def build_chapter_papers_from_zip(zip_path: Path) -> list[dict[str, Any]]:
 
             ordered_chapters = sorted(
                 chapters,
-                key=lambda item: int(item.get("chapter_number") or 0),
+                key=lambda item: _chapter_sort_key(subject_slug, item),
             )
-            seq_num = int(ordered_chapters[0].get("chapter_number") or 1) if ordered_chapters else 1
+            seq_num = (
+                min(int(c.get("chapter_number") or 1) for c in ordered_chapters)
+                if ordered_chapters
+                else 1
+            )
             for ch in ordered_chapters:
                 json_rel = f"{raw_subject}/{ch['json_file']}"
                 ch_data = json.loads(zf.read(json_rel).decode("utf-8"))
@@ -191,6 +214,9 @@ def build_chapter_papers_from_zip(zip_path: Path) -> list[dict[str, Any]]:
                 ).strip()
                 base_title = _CHAPTER_PREFIX_RE.sub("", chapter_title).strip() or chapter_title
                 base_title = CHAPTER_TITLE_OVERRIDES.get((subject_slug, orig_chapter_num), base_title)
+                clean_base, gu_base = db.split_cce_chapter_title(
+                    base_title, subject_slug=subject_slug
+                )
 
                 raw_questions = ch_data.get("questions") or []
                 split_parts = CHAPTER_SPLIT_RULES.get((subject_slug, orig_chapter_num), 1)
@@ -198,13 +224,15 @@ def build_chapter_papers_from_zip(zip_path: Path) -> list[dict[str, Any]]:
                     chunks = _partition_even(raw_questions, split_parts)
                     part_entries = []
                     for idx, chunk in enumerate(chunks, start=1):
-                        part_entries.append((seq_num, f"{seq_num:02d}. {base_title}-{idx}", chunk))
+                        gu_title = f"{seq_num:02d}. {gu_base}-{idx}" if gu_base else ""
+                        part_entries.append((seq_num, f"{seq_num:02d}. {clean_base}-{idx}", gu_title, chunk))
                         seq_num += 1
                 else:
-                    part_entries = [(seq_num, f"{seq_num:02d}. {base_title}", raw_questions)]
+                    gu_title = f"{seq_num:02d}. {gu_base}" if gu_base else ""
+                    part_entries = [(seq_num, f"{seq_num:02d}. {clean_base}", gu_title, raw_questions)]
                     seq_num += 1
 
-                for part_num, part_title, part_raw_questions in part_entries:
+                for part_num, part_title, part_title_gu, part_raw_questions in part_entries:
                     questions = [
                         _convert_question(raw_q, number=idx, section=subject_label)
                         for idx, raw_q in enumerate(part_raw_questions, start=1)
@@ -213,25 +241,26 @@ def build_chapter_papers_from_zip(zip_path: Path) -> list[dict[str, Any]]:
                     duration_seconds, duration_minutes = compute_chapter_duration(
                         subject_slug, q_count
                     )
-                    papers.append(
-                        {
-                            "id": next_id,
-                            "series": "cce_chapter",
-                            "subject_slug": subject_slug,
-                            "subject_label": subject_label,
-                            "chapter_number": part_num,
-                            "display_num": part_num,
-                            "title": part_title,
-                            "date": "CCE 2026 PYQs",
-                            "time": f"{subject_label} · Chapter {part_num}",
-                            "duration_seconds": duration_seconds,
-                            "duration_minutes": duration_minutes,
-                            "question_count": q_count,
-                            "is_pro": True,
-                            "sections": [subject_label],
-                            "questions": questions,
-                        }
-                    )
+                    paper_doc: dict[str, Any] = {
+                        "id": next_id,
+                        "series": "cce_chapter",
+                        "subject_slug": subject_slug,
+                        "subject_label": subject_label,
+                        "chapter_number": part_num,
+                        "display_num": part_num,
+                        "title": part_title,
+                        "date": "CCE 2026 PYQs",
+                        "time": f"{subject_label} · Chapter {part_num}",
+                        "duration_seconds": duration_seconds,
+                        "duration_minutes": duration_minutes,
+                        "question_count": q_count,
+                        "is_pro": True,
+                        "sections": [subject_label],
+                        "questions": questions,
+                    }
+                    if part_title_gu:
+                        paper_doc["title_gu"] = part_title_gu
+                    papers.append(paper_doc)
                     next_id += 1
 
     return papers
