@@ -22,7 +22,6 @@
   let editingInfoPointId = null;
   let currentPaperId = null;
   let activeCategory = 'all';
-  let editingQuestionNumber = null;
   let editingUserId = null;
 
   const pageState = {
@@ -1135,10 +1134,19 @@
       (q.options || []).forEach((o) => {
         const span = document.createElement('span');
         if (o.id === q.correct_option) span.className = 'is-correct';
-        span.textContent = `${o.id}. ${o.text || '[Image]'}`;
+        const txtDiv = document.createElement('div');
+        txtDiv.textContent = `${o.id}. ${o.text || (o.images && o.images.length ? '' : '[Image]')}`;
+        span.appendChild(txtDiv);
+        if (o.images && o.images.length && window.VortexQuestionEditor) {
+          window.VortexQuestionEditor.appendImageStrip(span, o.images, `Option ${o.id}`, 80);
+        }
         opts.appendChild(span);
       });
-      drawer.append(fullPrompt, opts);
+      drawer.append(fullPrompt);
+      if (q.stem_images && q.stem_images.length && window.VortexQuestionEditor) {
+        window.VortexQuestionEditor.appendImageStrip(drawer, q.stem_images, `Question ${q.number}`, 220);
+      }
+      drawer.append(opts);
 
       const optsBtn = document.createElement('button');
       optsBtn.type = 'button';
@@ -1175,59 +1183,21 @@
     syncAdminUrl();
   }
 
+  const questionEditor = window.VortexQuestionEditor
+    ? window.VortexQuestionEditor.create({
+      getPaperId: () => currentPaperId,
+      getDefaultSection: () => questionsCache[0]?.section || 'English',
+      onSaved: async (_q, isEdit) => {
+        await loadQuestions({ preservePage: isEdit });
+        if (!isEdit) await refreshPapersCache();
+      },
+      onNotify: showToast,
+    })
+    : null;
+
   function openQuestionModal(q = null) {
-    editingQuestionNumber = q ? q.number : null;
-    el('questionModalTitle').textContent = q ? `Edit Question ${q.number}` : 'Add New Question';
-    el('qSectionInput').value = q ? q.section : (questionsCache[0]?.section || 'English');
-    el('qTextInput').value = q ? q.text : '';
-    const opts = q ? q.options : [{ text: '' }, { text: '' }, { text: '' }, { text: '' }];
-    el('qOpt1').value = opts[0]?.text || '';
-    el('qOpt2').value = opts[1]?.text || '';
-    el('qOpt3').value = opts[2]?.text || '';
-    el('qOpt4').value = opts[3]?.text || '';
-    el('qCorrectSelect').value = String(q ? q.correct_option : 1);
-    el('questionModal').hidden = false;
+    if (questionEditor) questionEditor.open(q);
   }
-
-  function closeQuestionModal() {
-    el('questionModal').hidden = true;
-    editingQuestionNumber = null;
-  }
-
-  el('questionForm').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const paperId = currentPaperId;
-    const payload = {
-      section: el('qSectionInput').value,
-      text: el('qTextInput').value,
-      options: [
-        { text: el('qOpt1').value },
-        { text: el('qOpt2').value },
-        { text: el('qOpt3').value },
-        { text: el('qOpt4').value },
-      ],
-      correct_option: Number(el('qCorrectSelect').value),
-    };
-    try {
-      if (editingQuestionNumber !== null) {
-        await apiJson(`/api/admin/papers/${paperId}/questions/${editingQuestionNumber}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-        showToast(`Question ${editingQuestionNumber} updated.`);
-      } else {
-        await apiJson(`/api/admin/papers/${paperId}/questions`, {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        });
-        showToast('New question added.');
-      }
-      closeQuestionModal();
-      await loadQuestions();
-    } catch (err) {
-      showToast(err.message);
-    }
-  });
 
   async function deleteQuestion(qNum) {
     if (!window.confirm(`Delete Question ${qNum}? This updates the database immediately.`)) return;
@@ -2148,10 +2118,6 @@
   el('refreshReportsBtn').addEventListener('click', loadReports);
   if (el('refreshFeedbackBtn')) el('refreshFeedbackBtn').addEventListener('click', loadFeedbacks);
   el('refreshAttemptsBtn').addEventListener('click', loadAttempts);
-
-  el('questionModalClose').addEventListener('click', closeQuestionModal);
-  el('questionModalCancel').addEventListener('click', closeQuestionModal);
-  el('questionModalBackdrop').addEventListener('click', closeQuestionModal);
 
   el('paperModalClose').addEventListener('click', () => { el('paperModal').hidden = true; });
   el('paperModalCancel').addEventListener('click', () => { el('paperModal').hidden = true; });

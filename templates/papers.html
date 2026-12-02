@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>All Papers &amp; Questions · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=16">
 </head>
 <body class="home-page">
   <header class="site-header">
@@ -88,6 +88,7 @@
           <p id="selectedPaperMeta" class="admin-subtext"></p>
         </div>
         <div class="admin-toolbar-actions">
+          <button type="button" id="addPaperQuestionBtn" class="button button-outline">+ Add Question</button>
           <a id="takeTimedTestLink" href="#" class="button button-primary">Start Timed Test →</a>
         </div>
       </div>
@@ -113,11 +114,25 @@
     </section>
   </main>
 
+  {% include '_question_edit_modal.html' %}
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
+  <script src="{{ url_for('static', filename='js/question_editor.js') }}?v=1"></script>
   <script>
     (() => {
       'use strict';
       const el = (id) => document.getElementById(id);
+      const toast = el('toast');
+      let toastTimer = null;
+
+      function showToast(message) {
+        if (!toast) return;
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+      }
 
       let activeSeries = 'all';
       let currentPaper = null;
@@ -275,7 +290,8 @@
           const previewText = window.VortexQuestionRenderer
             ? window.VortexQuestionRenderer.plainPreview(q.text)
             : (q.text || '');
-          qPreview.textContent = previewText || '(Image-based question)';
+          const hasStemImgs = Array.isArray(q.stem_images) && q.stem_images.length > 0;
+          qPreview.textContent = previewText || (hasStemImgs ? '(Image-based question)' : '(Empty question)');
           qPreview.title = previewText;
 
           const drawer = document.createElement('div');
@@ -287,21 +303,14 @@
           if (q.text && window.VortexQuestionRenderer) {
             window.VortexQuestionRenderer.renderRichText(fullText, q.text);
           } else {
-            fullText.textContent = q.text || '(Image-based question)';
+            fullText.textContent = q.text || (hasStemImgs ? '(Image-based question)' : '');
           }
           drawer.appendChild(fullText);
 
-          if (q.stem_images && q.stem_images.length) {
-            const imgsWrap = document.createElement('div');
-            imgsWrap.className = 'paper-viewer-imgs';
-            q.stem_images.forEach((imgPath) => {
-              const img = document.createElement('img');
-              img.src = `/static/${imgPath}`;
-              img.alt = `Question ${q.number} figure`;
-              img.loading = 'lazy';
-              imgsWrap.appendChild(img);
-            });
-            drawer.appendChild(imgsWrap);
+          if (hasStemImgs) {
+            if (window.VortexQuestionEditor) {
+              window.VortexQuestionEditor.appendImageStrip(drawer, q.stem_images, `Question ${q.number}`, 240);
+            }
           }
 
           const optsGrid = document.createElement('div');
@@ -309,18 +318,12 @@
           (q.options || []).forEach((o) => {
             const span = document.createElement('span');
             if (o.id === q.correct_option) span.className = 'is-correct';
-            span.textContent = `${o.id}. ${o.text || ''}`;
-            if (o.images && o.images.length) {
-              o.images.forEach((imgPath) => {
-                const img = document.createElement('img');
-                img.src = `/static/${imgPath}`;
-                img.alt = `Option ${o.id} figure`;
-                img.loading = 'lazy';
-                img.style.maxHeight = '80px';
-                img.style.display = 'block';
-                img.style.marginTop = '4px';
-                span.appendChild(img);
-              });
+            const optTextLine = document.createElement('div');
+            const hasOptImgs = Array.isArray(o.images) && o.images.length > 0;
+            optTextLine.textContent = `${o.id}. ${o.text || (hasOptImgs ? '' : '[Image]')}`;
+            span.appendChild(optTextLine);
+            if (hasOptImgs && window.VortexQuestionEditor) {
+              window.VortexQuestionEditor.appendImageStrip(span, o.images, `Option ${o.id}`, 80);
             }
             optsGrid.appendChild(span);
           });
@@ -335,14 +338,28 @@
 
           const toggleBtn = document.createElement('button');
           toggleBtn.type = 'button';
-          toggleBtn.className = 'button button-soft admin-btn-sm';
+          toggleBtn.className = 'button button-soft admin-btn-sm js-toggle-opts-btn';
           toggleBtn.textContent = allExpanded ? 'Hide' : 'Options ▾';
           toggleBtn.addEventListener('click', () => {
             drawer.hidden = !drawer.hidden;
             toggleBtn.textContent = drawer.hidden ? 'Options ▾' : 'Hide';
           });
 
-          actions.append(ansPill, toggleBtn);
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'button button-outline admin-btn-sm';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => {
+            if (questionEditor) questionEditor.open(q);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'button button-danger admin-btn-sm';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', () => deleteQuestion(q.number));
+
+          actions.append(ansPill, toggleBtn, editBtn, delBtn);
           row.append(qNum, qSec, qPreview, actions);
           card.append(row, drawer);
           list.appendChild(card);
@@ -422,6 +439,44 @@
         });
       });
 
+      const questionEditor = window.VortexQuestionEditor
+        ? window.VortexQuestionEditor.create({
+          getPaperId: () => currentPaper && currentPaper.id,
+          getDefaultSection: () => (questionsCache[0]?.section || (currentPaper && currentPaper.sections && currentPaper.sections[0]) || 'General'),
+          onSaved: async () => {
+            if (!currentPaper) return;
+            await openPaper(currentPaper.id, { preserveParams: true });
+            const cardSpan = document.querySelector(`.paper-browser-card[data-paper-id="${currentPaper.id}"] .paper-browser-foot > span`);
+            if (cardSpan) cardSpan.textContent = `${questionsCache.length} Questions`;
+          },
+          onNotify: showToast,
+        })
+        : null;
+
+      async function deleteQuestion(qNum) {
+        if (!currentPaper) return;
+        if (!window.confirm(`Delete Question ${qNum}? This updates the database immediately.`)) return;
+        try {
+          const res = await fetch(`/api/admin/papers/${currentPaper.id}/questions/${qNum}`, {
+            method: 'DELETE',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Failed to delete question.');
+          showToast(`Question ${qNum} deleted.`);
+          await openPaper(currentPaper.id, { preserveParams: true });
+          const cardSpan = document.querySelector(`.paper-browser-card[data-paper-id="${currentPaper.id}"] .paper-browser-foot > span`);
+          if (cardSpan) cardSpan.textContent = `${questionsCache.length} Questions`;
+        } catch (err) {
+          showToast(err.message || 'Delete failed.');
+        }
+      }
+
+      if (el('addPaperQuestionBtn')) {
+        el('addPaperQuestionBtn').addEventListener('click', () => {
+          if (questionEditor) questionEditor.open(null);
+        });
+      }
+
       el('backToPapersBtn').addEventListener('click', () => {
         currentPaper = null;
         questionsCache = [];
@@ -438,7 +493,7 @@
         el('toggleAllQOptsBtn').textContent = allExpanded ? 'Collapse All' : 'Expand All';
         document.querySelectorAll('#paperQuestionsList .admin-q-card').forEach((card) => {
           const drawer = card.querySelector('.admin-q-drawer');
-          const btn = card.querySelector('.admin-item-actions .button-soft');
+          const btn = card.querySelector('.js-toggle-opts-btn');
           if (drawer) drawer.hidden = !allExpanded;
           if (btn) btn.textContent = allExpanded ? 'Hide' : 'Options ▾';
         });

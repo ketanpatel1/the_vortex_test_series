@@ -358,13 +358,23 @@
     const deducted = Number((data.wrong * 0.25).toFixed(2));
     el('resultSubtitle').textContent = `${window.VORTEX_PAPER_TITLE} · ${data.attempted} attempted out of ${data.total} · Wrong answer deduction: -${deducted} marks (-0.25 each).`;
 
+    const totalQ = Number(data.total || 0);
+    const attemptedQ = Number(
+      data.attempted ?? (Number(data.correct || 0) + Number(data.wrong || 0))
+    );
+    const scoreNum = Number(data.score ?? 0);
+    const correctNum = Number(data.correct ?? 0);
+    const percentageVal = totalQ > 0 ? Number(((scoreNum * 100) / totalQ).toFixed(2)) : 0;
+    const accuracyVal = attemptedQ > 0 ? Number(((correctNum * 100) / attemptedQ).toFixed(2)) : 0;
+
     const stats = el('resultStats');
     stats.replaceChildren(
       buildStat('Score', `${data.score} / ${data.max_score}`),
       buildStat('Correct', data.correct),
       buildStat('Incorrect', data.wrong),
       buildStat('Unanswered', data.unanswered),
-      buildStat('Accuracy', `${data.percentage}%`),
+      buildStat('Percentage', `${percentageVal}%`),
+      buildStat('Accuracy', `${accuracyVal}%`),
     );
     el('reviewFilter').value = 'all';
     renderReviewPalette();

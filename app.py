@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import tempfile
 import time
@@ -602,6 +603,47 @@ def _duplicate_warning_message(*, email_exists: bool, phone_exists: bool) -> str
     return "Warning: An account with these details already exists. Please sign in instead."
 
 
+def _format_metric_number(value: float) -> int | float:
+    """Round a numeric metric to 2 decimals and return an int when exact."""
+    rounded = round(float(value), 2)
+    return int(rounded) if rounded == int(rounded) else rounded
+
+
+def _compute_result_metrics(
+    score: int | float,
+    correct: int,
+    attempted: int,
+    total_questions: int,
+) -> tuple[int | float, int | float]:
+    """Compute score percentage after negative marks and attempt accuracy percentage."""
+    pct = _format_metric_number((score * 100) / total_questions) if total_questions > 0 else 0
+    acc = _format_metric_number((correct * 100) / attempted) if attempted > 0 else 0
+    return pct, acc
+
+
+def _enrich_attempt_result(attempt: dict | None) -> dict | None:
+    """Backfill current percentage and accuracy formulas onto saved attempt results."""
+    if not attempt or not isinstance(attempt.get("result"), dict):
+        return attempt
+    res = dict(attempt["result"])
+    total_q = int(res.get("total") or 0)
+    correct_q = int(res.get("correct") or 0)
+    wrong_q = int(res.get("wrong") or 0)
+    attempted_q = int(
+        res.get("attempted") if res.get("attempted") is not None else (correct_q + wrong_q)
+    )
+    score_val = float(
+        res.get("score") if res.get("score") is not None else (attempt.get("score") or 0)
+    )
+    pct, acc = _compute_result_metrics(score_val, correct_q, attempted_q, total_q)
+    res["attempted"] = attempted_q
+    res["percentage"] = pct
+    res["accuracy"] = acc
+    updated = dict(attempt)
+    updated["result"] = res
+    return updated
+
+
 def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tuple[dict, dict, list]:
     """Grade answers against paper key and return (normalized_answers, normalized_marked, result_data)."""
     if not isinstance(raw_answers, dict):
@@ -655,17 +697,20 @@ def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tu
 
     raw_score = round(correct * MARKS_PER_CORRECT + wrong * MARKS_PER_WRONG, 2)
     score = int(raw_score) if raw_score == int(raw_score) else raw_score
-    max_score = paper["question_count"] * MARKS_PER_CORRECT
+    total_questions = paper["question_count"]
+    max_score = total_questions * MARKS_PER_CORRECT
     attempted_count = sum(1 for item in review if item["selected"] is not None)
+    percentage, accuracy = _compute_result_metrics(score, correct, attempted_count, total_questions)
     result_data = {
         "correct": correct,
         "wrong": wrong,
         "unanswered": unanswered,
         "attempted": attempted_count,
-        "total": paper["question_count"],
+        "total": total_questions,
         "score": score,
         "max_score": max_score,
-        "percentage": round((correct / paper["question_count"]) * 100, 2) if paper["question_count"] else 0,
+        "percentage": percentage,
+        "accuracy": accuracy,
         "review": review,
     }
     return normalized_answers, raw_marked, result_data
@@ -1471,7 +1516,9 @@ def test_page(paper_id: int):
         )
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
-    attempt = db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+    attempt = _enrich_attempt_result(
+        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+    )
     has_submitted_attempt = bool(
         attempt and attempt.get("submitted") and attempt.get("result")
     )
@@ -1698,7 +1745,9 @@ def paper_api(paper_id: int):
             }
         ), 403
 
-    attempt = db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+    attempt = _enrich_attempt_result(
+        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+    )
     return jsonify(_build_client_paper_payload(paper, attempt=attempt))
 
 
@@ -1790,7 +1839,7 @@ def submit_api(paper_id: int):
             }
         ), 403
 
-    existing = db.get_attempt(g.current_user["id"], paper_id)
+    existing = _enrich_attempt_result(db.get_attempt(g.current_user["id"], paper_id))
     max_attempts = 2 if _is_user_pro(g.current_user) else 1
     if existing and existing["submitted"] and existing["result"]:
         if existing.get("attempt_count", 1) >= max_attempts:
@@ -2045,19 +2094,67 @@ def admin_list_questions(paper_id: int):
     })
 
 
-def _parse_question_payload(payload: dict, default_sections: list[str]) -> tuple[dict | None, str | None]:
+_VALID_IMAGE_PATH_RE = re.compile(r"^images/[A-Za-z0-9._-]+$")
+_MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _detect_raster_image_type(raw_bytes: bytes) -> tuple[str, str] | None:
+    """Validate raster image bytes by signature and return (extension, content_type)."""
+    if not raw_bytes or len(raw_bytes) > _MAX_UPLOAD_IMAGE_BYTES:
+        return None
+    if raw_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ("png", "image/png")
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return ("jpg", "image/jpeg")
+    if raw_bytes.startswith((b"GIF87a", b"GIF89a")):
+        return ("gif", "image/gif")
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return ("webp", "image/webp")
+    return None
+
+
+def _sanitize_image_paths(raw_paths: Any) -> list[str]:
+    """Filter and normalize stored question/option relative image paths."""
+    if not isinstance(raw_paths, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_paths:
+        rel = str(item or "").strip().lstrip("/")
+        if rel.startswith("static/"):
+            rel = rel[7:]
+        if not rel or ".." in rel or not _VALID_IMAGE_PATH_RE.match(rel):
+            continue
+        if rel not in seen:
+            seen.add(rel)
+            out.append(rel)
+    return out
+
+
+def _parse_question_payload(
+    payload: dict,
+    default_sections: list[str],
+    existing_stem_images: list[str] | None = None,
+) -> tuple[dict | None, str | None]:
     section = str(payload.get("section") or (default_sections[0] if default_sections else "General")).strip()
     text = str(payload.get("text") or "").strip()
-    if not text:
-        return None, "Question text is required."
+    has_stem_images_key = "stem_images" in payload
+    stem_images = (
+        _sanitize_image_paths(payload.get("stem_images"))
+        if has_stem_images_key
+        else list(existing_stem_images or [])
+    )
+    if not text and not stem_images:
+        return None, "Question text or image is required."
     raw_options = payload.get("options")
     if not isinstance(raw_options, list) or len(raw_options) != 4:
         return None, "Exactly 4 options are required."
     options = []
     for idx, opt in enumerate(raw_options, start=1):
         opt_text = str(opt.get("text") if isinstance(opt, dict) else opt or "").strip()
-        existing_images = opt.get("images", []) if isinstance(opt, dict) else []
-        options.append({"id": idx, "text": opt_text, "images": existing_images})
+        has_opt_images = isinstance(opt, dict) and "images" in opt
+        opt_images = _sanitize_image_paths(opt.get("images")) if has_opt_images else None
+        options.append({"id": idx, "text": opt_text, "images": opt_images})
     try:
         correct_opt = int(payload.get("correct_option"))
     except (TypeError, ValueError):
@@ -2067,9 +2164,42 @@ def _parse_question_payload(payload: dict, default_sections: list[str]) -> tuple
     return {
         "section": section,
         "text": text,
+        "stem_images": stem_images if has_stem_images_key else None,
         "options": options,
         "correct_option": correct_opt,
     }, None
+
+
+@app.post("/api/admin/images/upload")
+@admin_required
+def admin_upload_image():
+    """Upload a question/option raster image into MongoDB binary storage for admin editor."""
+    file_obj = request.files.get("image")
+    if file_obj is None:
+        return jsonify({"error": "No image file provided."}), 400
+    raw_bytes = file_obj.read(_MAX_UPLOAD_IMAGE_BYTES + 1)
+    if not raw_bytes:
+        return jsonify({"error": "Uploaded image file is empty."}), 400
+    if len(raw_bytes) > _MAX_UPLOAD_IMAGE_BYTES:
+        return jsonify({"error": "Image size must be 5 MB or less."}), 400
+    detected = _detect_raster_image_type(raw_bytes)
+    if detected is None:
+        return jsonify({"error": "Unsupported image format. Please upload PNG, JPG, GIF, or WEBP."}), 400
+
+    ext, content_type = detected
+    raw_pid = str(request.form.get("paper_id") or "0").strip()
+    pid_part = int(raw_pid) if raw_pid.isdigit() else 0
+    filename = f"p{pid_part}_upload_{int(time.time())}_{secrets.token_hex(4)}.{ext}"
+    db.save_image_binary(filename, raw_bytes, content_type=content_type)
+    rel_path = f"images/{filename}"
+    return jsonify(
+        {
+            "status": "uploaded",
+            "filename": filename,
+            "path": rel_path,
+            "url": f"/static/{rel_path}",
+        }
+    ), 201
 
 
 @app.post("/api/admin/papers/<int:paper_id>/questions")
@@ -2085,15 +2215,21 @@ def admin_add_question(paper_id: int):
         return jsonify({"error": err}), 400
 
     next_num = max((q["number"] for q in paper["questions"]), default=0) + 1
+    clean_options = [
+        {"id": opt["id"], "text": opt["text"], "images": list(opt["images"] or [])}
+        for opt in parsed["options"]
+    ]
     new_q = {
         "number": next_num,
         "section": parsed["section"],
         "text": parsed["text"],
-        "options": parsed["options"],
+        "options": clean_options,
         "correct_option": parsed["correct_option"],
-        "stem_images": [],
+        "correct_options": [parsed["correct_option"]],
+        "stem_images": list(parsed["stem_images"] or []),
     }
     paper["questions"].append(new_q)
+    paper["question_count"] = len(paper["questions"])
     if parsed["section"] not in paper["sections"]:
         paper["sections"].append(parsed["section"])
     _save_data(data, series=series_key)
@@ -2112,17 +2248,27 @@ def admin_update_question(paper_id: int, q_num: int):
         return jsonify({"error": "Question not found"}), 404
 
     payload = request.get_json(silent=True) or {}
-    parsed, err = _parse_question_payload(payload, paper.get("sections", []))
+    parsed, err = _parse_question_payload(
+        payload,
+        paper.get("sections", []),
+        existing_stem_images=question.get("stem_images") or [],
+    )
     if err or parsed is None:
         return jsonify({"error": err}), 400
 
     question["section"] = parsed["section"]
     question["text"] = parsed["text"]
+    if parsed["stem_images"] is not None:
+        question["stem_images"] = parsed["stem_images"]
+    old_opts = question.get("options") or []
+    clean_options = []
     for idx, opt in enumerate(parsed["options"]):
-        old_images = question["options"][idx].get("images", []) if idx < len(question["options"]) else []
-        opt["images"] = old_images
-    question["options"] = parsed["options"]
+        old_images = old_opts[idx].get("images", []) if idx < len(old_opts) else []
+        opt_images = opt["images"] if opt["images"] is not None else list(old_images or [])
+        clean_options.append({"id": opt["id"], "text": opt["text"], "images": opt_images})
+    question["options"] = clean_options
     question["correct_option"] = parsed["correct_option"]
+    question["correct_options"] = [parsed["correct_option"]]
     if parsed["section"] not in paper["sections"]:
         paper["sections"].append(parsed["section"])
     _save_data(data, series=series_key)
@@ -2140,6 +2286,7 @@ def admin_delete_question(paper_id: int, q_num: int):
     paper["questions"] = [q for q in paper["questions"] if q["number"] != q_num]
     if len(paper["questions"]) == before:
         return jsonify({"error": "Question not found"}), 404
+    paper["question_count"] = len(paper["questions"])
     _save_data(data, series=series_key)
     return jsonify({"status": "deleted"})
 

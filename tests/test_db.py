@@ -3250,6 +3250,280 @@ def test_question_table_formatting_and_renderer(tmp_path: Path):
     assert "| કોડ | J | D |" in q_api
 
 
+def test_result_percentage_and_accuracy_boxes_and_formulas():
+    """Verify result evaluation and UI compute Score Percentage and Attempt Accuracy separately."""
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 9201,
+                    "series": "cce",
+                    "title": "CCE Result Formula Paper",
+                    "date": "01/01/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 10,
+                    "question_count": 5,
+                    "is_pro": False,
+                    "sections": ["Maths"],
+                    "questions": [
+                        {
+                            "number": idx,
+                            "section": "Maths",
+                            "text": f"Q{idx}",
+                            "options": [
+                                {"id": 1, "text": "A"},
+                                {"id": 2, "text": "B"},
+                                {"id": 3, "text": "C"},
+                                {"id": 4, "text": "D"},
+                            ],
+                            "correct_option": 1,
+                            "stem_images": [],
+                        }
+                        for idx in range(1, 6)
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    # Student 1: 3 correct, 1 wrong (-0.25), 1 unanswered => score = 2.75 / 5
+    # Percentage = (2.75 * 100) / 5 = 55; Accuracy = (3 * 100) / 4 = 75
+    db.create_user("Result Student 1", "res1@example.com", "Password123", phone="9876500981")
+    c1 = vortex_app.app.test_client()
+    csrf1 = _extract_csrf(c1.get("/login").get_data(as_text=True))
+    c1.post("/login", data={"csrf_token": csrf1, "identifier": "res1@example.com", "password": "Password123"})
+
+    sub1 = c1.post(
+        "/api/submit/9201",
+        json={"answers": {"1": 1, "2": 1, "3": 1, "4": 2}},
+    )
+    assert sub1.status_code == 200
+    res1 = sub1.get_json()
+    assert res1["score"] == 2.75
+    assert res1["correct"] == 3
+    assert res1["wrong"] == 1
+    assert res1["attempted"] == 4
+    assert res1["total"] == 5
+    assert res1["percentage"] == 55
+    assert res1["accuracy"] == 75
+
+    # Student 2: 0 attempted => score = 0, percentage = 0, accuracy = 0 (no zero-division)
+    db.create_user("Result Student 2", "res2@example.com", "Password123", phone="9876500982")
+    c2 = vortex_app.app.test_client()
+    csrf2 = _extract_csrf(c2.get("/login").get_data(as_text=True))
+    c2.post("/login", data={"csrf_token": csrf2, "identifier": "res2@example.com", "password": "Password123"})
+    res2 = c2.post("/api/submit/9201", json={"answers": {}}).get_json()
+    assert res2["score"] == 0
+    assert res2["percentage"] == 0
+    assert res2["accuracy"] == 0
+
+    # Student 3: stale saved attempt in MongoDB without 'accuracy' is normalized cleanly on reopen
+    u3 = db.create_user("Result Student 3", "res3@example.com", "Password123", phone="9876500983")
+    stale_result = {
+        "correct": 2,
+        "wrong": 1,
+        "unanswered": 2,
+        "attempted": 3,
+        "total": 5,
+        "score": 1.75,
+        "max_score": 5,
+        "percentage": 40.0,  # legacy wrong formula (2 / 5 * 100)
+        "review": [],
+    }
+    db.save_attempt_submission(u3["id"], 9201, {"1": 1, "2": 1, "3": 2}, [], stale_result)
+    c3 = vortex_app.app.test_client()
+    csrf3 = _extract_csrf(c3.get("/login").get_data(as_text=True))
+    c3.post("/login", data={"csrf_token": csrf3, "identifier": "res3@example.com", "password": "Password123"})
+    reopen_api = c3.get("/api/paper/9201").get_json()["attempt"]["result"]
+    assert reopen_api["percentage"] == 35  # 1.75 * 100 / 5
+    assert reopen_api["accuracy"] == 66.67  # 2 * 100 / 3
+
+    test_js_text = (Path(vortex_app.app.static_folder) / "js" / "test.js").read_text(encoding="utf-8")
+    assert "buildStat('Percentage', `${percentageVal}%`)" in test_js_text
+    assert "buildStat('Accuracy', `${accuracyVal}%`)" in test_js_text
+
+
+def test_mobile_header_language_toggle_responsive_layout():
+    """Verify homescreen and folder pages ship responsive header rules preventing Gujarati toggle cutoff."""
+    css_text = (Path(vortex_app.app.static_folder) / "style.css").read_text(encoding="utf-8")
+    assert css_text.count("{") == css_text.count("}")
+    assert "overflow-x: clip;\n  max-width: 100%" in css_text
+    assert "@media(max-width:680px)" in css_text
+    assert ".site-header:not(.site-footer-bar) > .header-inner" in css_text
+    assert "margin-right: auto;" in css_text
+
+    client = vortex_app.app.test_client()
+    for route in ("/", "/cce-test-series", "/cce-test-series/chapter-test"):
+        html = client.get(route).get_data(as_text=True)
+        assert 'name="viewport" content="width=device-width, initial-scale=1"' in html
+        assert "style.css?v=15" in html
+        assert 'data-lang="gu">ગુજરાતી<' in html
+
+
+def test_cce_chapter_folder_card_artwork_subjects_and_watch():
+    """Verify CCE Chapter Test card renders clipboard pad + watch SVG with all 5 numbered subjects."""
+    client = vortex_app.app.test_client()
+    hub_html = client.get("/cce-test-series").get_data(as_text=True)
+    for expected in (
+        'id="cceChapBoardGreen"',
+        'id="cceChapWatchGreen"',
+        "1. GK",
+        "2. Maths",
+        "3. Reasoning",
+        "4. Gujarati",
+        "5. English",
+    ):
+        assert expected in hub_html
+
+
+def test_admin_edit_questions_and_upload_images_from_papers_and_admin():
+    """Verify /papers and /admin share question/option editing and MongoDB binary image upload."""
+    import io
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 9301,
+                    "series": "cce",
+                    "title": "CCE Image Edit Paper",
+                    "date": "01/01/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 15,
+                    "question_count": 1,
+                    "is_pro": False,
+                    "sections": ["Maths"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Maths",
+                            "text": "Original Q1",
+                            "options": [
+                                {"id": 1, "text": "Opt A", "images": []},
+                                {"id": 2, "text": "Opt B", "images": []},
+                                {"id": 3, "text": "Opt C", "images": []},
+                                {"id": 4, "text": "Opt D", "images": []},
+                            ],
+                            "correct_option": 1,
+                            "correct_options": [1],
+                            "stem_images": [],
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    # Non-admin cannot upload images or edit questions
+    db.create_user("Plain Student", "plain@example.com", "Password123", phone="9876500971")
+    stu_client = vortex_app.app.test_client()
+    s_csrf = _extract_csrf(stu_client.get("/login").get_data(as_text=True))
+    stu_client.post("/login", data={"csrf_token": s_csrf, "identifier": "plain@example.com", "password": "Password123"})
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc`\x00\x00\x00"
+        b"\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    assert (
+        stu_client.post(
+            "/api/admin/images/upload",
+            data={"image": (io.BytesIO(png_bytes), "fig.png"), "paper_id": "9301"},
+            content_type="multipart/form-data",
+        ).status_code
+        == 403
+    )
+
+    db.create_user("Editor Admin", "edadmin@example.com", "Password123", role="admin", phone="9876500972")
+    adm = vortex_app.app.test_client()
+    a_csrf = _extract_csrf(adm.get("/login").get_data(as_text=True))
+    adm.post("/login", data={"csrf_token": a_csrf, "identifier": "edadmin@example.com", "password": "Password123"})
+
+    for route in ("/papers", "/admin"):
+        page_html = adm.get(route).get_data(as_text=True)
+        assert 'id="questionModal"' in page_html
+        assert 'id="qStemAddImgBtn"' in page_html
+        assert 'data-opt-img-add="1"' in page_html
+        assert 'data-opt-img-add="4"' in page_html
+        assert "question_editor.js?v=1" in page_html
+    assert 'id="addPaperQuestionBtn"' in adm.get("/papers").get_data(as_text=True)
+
+    # Reject non-raster files safely
+    bad_up = adm.post(
+        "/api/admin/images/upload",
+        data={"image": (io.BytesIO(b"<svg></svg>"), "bad.svg"), "paper_id": "9301"},
+        content_type="multipart/form-data",
+    )
+    assert bad_up.status_code == 400
+
+    # Upload question stem image and option image into MongoDB binary store
+    up1 = adm.post(
+        "/api/admin/images/upload",
+        data={"image": (io.BytesIO(png_bytes), "stem.png"), "paper_id": "9301"},
+        content_type="multipart/form-data",
+    )
+    assert up1.status_code == 201
+    stem_path = up1.get_json()["path"]
+    assert stem_path.startswith("images/")
+    assert adm.get(f"/static/{stem_path}").data == png_bytes
+
+    up2 = adm.post(
+        "/api/admin/images/upload",
+        data={"image": (io.BytesIO(png_bytes), "opt2.png"), "paper_id": "9301"},
+        content_type="multipart/form-data",
+    )
+    opt_path = up2.get_json()["path"]
+
+    # Edit Question 1 text, stem image, all 4 options (+ option image), and correct_option
+    upd = adm.put(
+        "/api/admin/papers/9301/questions/1",
+        json={
+            "section": "Reasoning",
+            "text": "Updated Q1 Prompt",
+            "stem_images": [stem_path],
+            "options": [
+                {"text": "New 1", "images": []},
+                {"text": "New 2", "images": [opt_path]},
+                {"text": "New 3", "images": []},
+                {"text": "New 4", "images": []},
+            ],
+            "correct_option": 2,
+        },
+    )
+    assert upd.status_code == 200
+    q_saved = upd.get_json()["question"]
+    assert q_saved["text"] == "Updated Q1 Prompt"
+    assert q_saved["stem_images"] == [stem_path]
+    assert q_saved["options"][1]["text"] == "New 2"
+    assert q_saved["options"][1]["images"] == [opt_path]
+    assert q_saved["correct_option"] == 2
+    assert q_saved["correct_options"] == [2]
+
+    # Add an image-only question (empty text allowed when stem_images provided)
+    add_q = adm.post(
+        "/api/admin/papers/9301/questions",
+        json={
+            "section": "Reasoning",
+            "text": "",
+            "stem_images": [stem_path],
+            "options": [{"text": "1"}, {"text": "2"}, {"text": "3"}, {"text": "4"}],
+            "correct_option": 3,
+        },
+    )
+    assert add_q.status_code == 201
+    paper_api = adm.get("/api/paper/9301").get_json()
+    assert paper_api["question_count"] == 2
+    assert paper_api["questions"][0]["stem_images"] == [stem_path]
+    assert paper_api["questions"][1]["stem_images"] == [stem_path]
+
+
+
+
+
+
 
 
 

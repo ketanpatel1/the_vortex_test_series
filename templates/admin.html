@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=14">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=16">
 </head>
 
 <body class="home-page">
@@ -439,55 +439,7 @@
     </section>
   </main>
 
-  <!-- Question Edit / Add Modal -->
-  <div class="report-modal" id="questionModal" hidden role="dialog" aria-modal="true">
-    <div class="report-modal-backdrop" id="questionModalBackdrop"></div>
-    <div class="report-modal-card admin-modal-wide">
-      <div class="report-modal-head">
-        <h3 id="questionModalTitle">Edit Question</h3>
-        <button type="button" class="report-close-btn" id="questionModalClose">×</button>
-      </div>
-      <form id="questionForm" class="admin-modal-form">
-        <label class="report-field-label" for="qSectionInput">Section</label>
-        <input id="qSectionInput" class="auth-input" type="text" required>
-
-        <label class="report-field-label" for="qTextInput">Question Text</label>
-        <textarea id="qTextInput" class="report-textarea" rows="3" required></textarea>
-
-        <div class="admin-options-grid">
-          <div>
-            <label class="report-field-label" for="qOpt1">Option 1</label>
-            <input id="qOpt1" class="auth-input" type="text">
-          </div>
-          <div>
-            <label class="report-field-label" for="qOpt2">Option 2</label>
-            <input id="qOpt2" class="auth-input" type="text">
-          </div>
-          <div>
-            <label class="report-field-label" for="qOpt3">Option 3</label>
-            <input id="qOpt3" class="auth-input" type="text">
-          </div>
-          <div>
-            <label class="report-field-label" for="qOpt4">Option 4</label>
-            <input id="qOpt4" class="auth-input" type="text">
-          </div>
-        </div>
-
-        <label class="report-field-label" for="qCorrectSelect">Correct Option</label>
-        <select id="qCorrectSelect" class="section-filter">
-          <option value="1">Option 1</option>
-          <option value="2">Option 2</option>
-          <option value="3">Option 3</option>
-          <option value="4">Option 4</option>
-        </select>
-
-        <div class="report-modal-actions">
-          <button type="button" class="button button-soft" id="questionModalCancel">Cancel</button>
-          <button type="submit" class="button button-primary">Save Question</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  {% include '_question_edit_modal.html' %}
 
   <!-- Paper Edit Modal -->
   <div class="report-modal" id="paperModal" hidden role="dialog" aria-modal="true">
@@ -611,7 +563,8 @@
     window.VORTEX_SYNC_STATUS = {{ (sync_status or {}) | tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=3"></script>
+  <script src="{{ url_for('static', filename='js/question_editor.js') }}?v=1"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=4"></script>
 </body>
 
 </html>

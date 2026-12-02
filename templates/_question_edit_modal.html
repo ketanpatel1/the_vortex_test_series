@@ -1,0 +1,74 @@
+<!-- Shared Question Edit / Add Modal (with stem & option + Add Image controls) -->
+<div class="report-modal" id="questionModal" hidden role="dialog" aria-modal="true" aria-labelledby="questionModalTitle">
+  <div class="report-modal-backdrop" id="questionModalBackdrop"></div>
+  <div class="report-modal-card admin-modal-wide">
+    <div class="report-modal-head">
+      <h3 id="questionModalTitle">Edit Question</h3>
+      <button type="button" class="report-close-btn" id="questionModalClose" aria-label="Close">×</button>
+    </div>
+    <form id="questionForm" class="admin-modal-form">
+      <label class="report-field-label" for="qSectionInput">Section</label>
+      <input id="qSectionInput" class="auth-input" type="text" required>
+
+      <div class="q-editor-img-header">
+        <label class="report-field-label" for="qTextInput">Question Text</label>
+        <button type="button" class="button button-outline admin-btn-sm q-img-add-btn" id="qStemAddImgBtn" title="Add image to this question">+ Add Image</button>
+        <input id="qStemImgFileInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      </div>
+      <textarea id="qTextInput" class="report-textarea" rows="4" placeholder="Enter question text (or add an image below)…"></textarea>
+      <div id="qStemImgsPreview" class="q-editor-imgs-list" hidden></div>
+
+      <div class="admin-options-grid">
+        <div>
+          <div class="q-opt-label-row">
+            <label class="report-field-label" for="qOpt1">Option 1</label>
+            <button type="button" class="q-opt-img-add-btn" data-opt-img-add="1" title="Add image to Option 1">+</button>
+            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-opt-img-input="1">
+          </div>
+          <input id="qOpt1" class="auth-input" type="text" placeholder="Option 1 text">
+          <div id="qOptImgs1" class="q-editor-imgs-list is-compact" hidden></div>
+        </div>
+        <div>
+          <div class="q-opt-label-row">
+            <label class="report-field-label" for="qOpt2">Option 2</label>
+            <button type="button" class="q-opt-img-add-btn" data-opt-img-add="2" title="Add image to Option 2">+</button>
+            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-opt-img-input="2">
+          </div>
+          <input id="qOpt2" class="auth-input" type="text" placeholder="Option 2 text">
+          <div id="qOptImgs2" class="q-editor-imgs-list is-compact" hidden></div>
+        </div>
+        <div>
+          <div class="q-opt-label-row">
+            <label class="report-field-label" for="qOpt3">Option 3</label>
+            <button type="button" class="q-opt-img-add-btn" data-opt-img-add="3" title="Add image to Option 3">+</button>
+            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-opt-img-input="3">
+          </div>
+          <input id="qOpt3" class="auth-input" type="text" placeholder="Option 3 text">
+          <div id="qOptImgs3" class="q-editor-imgs-list is-compact" hidden></div>
+        </div>
+        <div>
+          <div class="q-opt-label-row">
+            <label class="report-field-label" for="qOpt4">Option 4</label>
+            <button type="button" class="q-opt-img-add-btn" data-opt-img-add="4" title="Add image to Option 4">+</button>
+            <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden data-opt-img-input="4">
+          </div>
+          <input id="qOpt4" class="auth-input" type="text" placeholder="Option 4 text">
+          <div id="qOptImgs4" class="q-editor-imgs-list is-compact" hidden></div>
+        </div>
+      </div>
+
+      <label class="report-field-label" for="qCorrectSelect">Correct Option</label>
+      <select id="qCorrectSelect" class="section-filter">
+        <option value="1">Option 1</option>
+        <option value="2">Option 2</option>
+        <option value="3">Option 3</option>
+        <option value="4">Option 4</option>
+      </select>
+
+      <div class="report-modal-actions">
+        <button type="button" class="button button-soft" id="questionModalCancel">Cancel</button>
+        <button type="submit" class="button button-primary" id="qQuestionSaveBtn">Save Question</button>
+      </div>
+    </form>
+  </div>
+</div>
