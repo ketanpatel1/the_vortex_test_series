@@ -46,14 +46,22 @@
         <p>Your account has been created, but you must verify your email address before signing in.</p>
       </div>
 
-      {% if resent %}
+      {% if send_failed %}
+      <div class="auth-alert" role="alert">
+        {{ email_error or "Verification email could not be sent right now. Please click Resend Verification Email below or contact the admin." }}
+      </div>
+      {% elif resent %}
       <div class="auth-info" role="status" style="background:#f0fdf4; border-color:#86efac; color:#166534;">
         A new verification email has been sent. Please check your inbox and spam folder.
       </div>
       {% endif %}
 
       <div class="pending-box">
+        {% if send_failed %}
+        Account email pending verification:
+        {% else %}
         We have sent a welcome &amp; verification link to:
+        {% endif %}
         {% if email %}
         <div><span class="pending-email">{{ email }}</span></div>
         {% endif %}

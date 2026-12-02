@@ -276,3 +276,149 @@ def test_forgot_and_reset_password_full_flow():
     # 8. User can authenticate with new password
     assert db.authenticate_user("flow@example.com", "NewPassword1") is not None
     assert db.authenticate_user("flow@example.com", "OldPassword1") is None
+
+
+def test_resend_verification_from_login_https_proxy_and_failure_feedback(monkeypatch):
+    client = vortex_app.app.test_client()
+
+    # Registration when SMTP fails shows clear send_failed warning on /verify-pending instead of false success
+    csrf_reg = _extract_csrf(client.get("/register").get_data(as_text=True))
+    monkeypatch.setenv("VORTEX_SMTP_USER", "")
+    monkeypatch.setenv("VORTEX_SMTP_PASS", "")
+    monkeypatch.delenv("VORTEX_RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+
+    fail_reg = client.post(
+        "/register",
+        data={
+            "csrf_token": csrf_reg,
+            "full_name": "Pending Student",
+            "email": "pendingfail@example.com",
+            "phone": "9876543299",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+        follow_redirects=True,
+    )
+    assert fail_reg.status_code == 200
+    fail_html = fail_reg.get_data(as_text=True)
+    assert "could not be sent" in fail_html.lower()
+    assert "not configured" in fail_html.lower()
+
+    # Unverified login attempt shows prominent resend button; failing resend warns user instead of claiming sent
+    csrf_login = _extract_csrf(client.get("/login").get_data(as_text=True))
+    blocked = client.post(
+        "/login",
+        data={
+            "csrf_token": csrf_login,
+            "identifier": "pendingfail@example.com",
+            "password": "Password123",
+            "next": "/test/1",
+        },
+    )
+    assert blocked.status_code == 403
+    blocked_html = blocked.get_data(as_text=True)
+    assert "Resend verification email to pendingfail@example.com" in blocked_html
+
+    csrf_resend = _extract_csrf(blocked_html)
+    resend_fail = client.post(
+        "/resend-verification",
+        data={
+            "csrf_token": csrf_resend,
+            "email": "pendingfail@example.com",
+            "next": "/test/1",
+        },
+        follow_redirects=True,
+    )
+    resend_fail_html = resend_fail.get_data(as_text=True)
+    assert "could not be sent" in resend_fail_html.lower()
+    assert "Resend verification email to pendingfail@example.com" in resend_fail_html
+
+    # Behind HTTPS reverse proxy (Vercel), verification link uses https:// and resend succeeds cleanly
+    captured_urls: list[str] = []
+
+    def _capture_https(*, to_email: str, subject: str, html_body: str, text_body: str | None = None) -> bool:
+        match = re.search(r"https://vortex\.example\.com/verify-email/([A-Za-z0-9_\-]+)", html_body)
+        assert match is not None
+        captured_urls.append(match.group(1))
+        return True
+
+    with patch.object(email_service, "send_html_email", side_effect=_capture_https):
+        resend_ok = client.post(
+            "/resend-verification",
+            data={
+                "csrf_token": _extract_csrf(resend_fail_html),
+                "email": "pendingfail@example.com",
+                "next": "/test/1",
+            },
+            headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "vortex.example.com",
+            },
+            follow_redirects=True,
+        )
+    assert resend_ok.status_code == 200
+    ok_html = resend_ok.get_data(as_text=True)
+    assert "A new verification link has been sent to pendingfail@example.com" in ok_html
+    assert len(captured_urls) == 1
+
+    # Clicking the resent link verifies the account cleanly
+    assert client.get(f"/verify-email/{captured_urls[0]}").status_code == 200
+    assert db.get_user_by_email("pendingfail@example.com")["is_verified"] is True
+
+
+def test_email_service_gmail_password_cleanup_465_fallback_and_health(monkeypatch):
+    monkeypatch.setenv("VORTEX_SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.setenv("VORTEX_SMTP_PORT", "587")
+    monkeypatch.setenv("VORTEX_SMTP_USER", '"sender@gmail.com"')
+    monkeypatch.setenv("VORTEX_SMTP_PASS", '"abcd efgh ijkl mnop"')
+    monkeypatch.setenv("VORTEX_SMTP_FROM", '"The Vortex <sender@gmail.com>"')
+    monkeypatch.delenv("VORTEX_RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+
+    cfg = email_service._get_smtp_config()
+    assert cfg["user"] == "sender@gmail.com"
+    assert cfg["password"] == "abcdefghijklmnop"
+    assert cfg["sender"] == "The Vortex <sender@gmail.com>"
+    assert email_service.is_smtp_configured() is True
+
+    tried_ports: list[int] = []
+
+    class _FakeSMTP587:
+        def __init__(self, host, port, timeout=None):
+            tried_ports.append(port)
+            raise TimeoutError("Port 587 timed out")
+
+    class _FakeSMTPSSL465:
+        def __init__(self, host, port, timeout=None, context=None):
+            tried_ports.append(port)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def login(self, user, password):
+            assert user == "sender@gmail.com"
+            assert password == "abcdefghijklmnop"
+
+        def send_message(self, msg):
+            assert msg["To"] == "student@example.com"
+
+    with patch.object(email_service.smtplib, "SMTP", _FakeSMTP587):
+        with patch.object(email_service.smtplib, "SMTP_SSL", _FakeSMTPSSL465):
+            assert email_service.send_html_email(
+                to_email="student@example.com",
+                subject="Test",
+                html_body="<p>Hi</p>",
+            ) is True
+
+    assert tried_ports == [587, 465]
+    assert email_service.get_last_email_error() is None
+
+    health = vortex_app.app.test_client().get("/health").get_json()
+    assert health["email_configured"] is True
+    assert health["email_provider"] == "smtp"
+    assert health["email_last_error"] is None
+

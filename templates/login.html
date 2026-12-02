@@ -35,10 +35,15 @@
       {% endif %}
 
       {% if unverified_email %}
-      <form method="post" action="{{ url_for('resend_verification') }}" style="margin: -8px 0 16px; text-align: right;">
+      <form method="post" action="{{ url_for('resend_verification') }}" style="margin: -4px 0 16px; padding: 12px 14px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="email" value="{{ unverified_email }}">
-        <button type="submit" style="background:none; border:none; color:#1d4ed8; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; padding:0;">
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <input type="hidden" name="from_submit" value="{{ '1' if from_submit else '' }}">
+        <div style="font-size: 12.5px; color: #1e3a8a; margin-bottom: 8px;">
+          Didn't get the email? Check Spam/Promotions or send a new verification link now:
+        </div>
+        <button type="submit" style="width: 100%; padding: 9px 14px; background: #1d4ed8; color: #ffffff; border: none; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer;">
           Resend verification email to {{ unverified_email }} →
         </button>
       </form>

@@ -29,6 +29,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 import razorpay
 
@@ -154,6 +155,7 @@ def _shift_colors(avg_marks: float) -> tuple[str, str]:
 
 
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.secret_key = _load_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -840,11 +842,25 @@ def _finalize_pending_submission(user_id: int) -> int | None:
     return paper_id
 
 
-def _send_welcome_email(user: dict, verify_url: str) -> None:
+def _verification_failure_message() -> str:
+    """Return a clear user/admin-friendly explanation when email dispatch fails."""
+    detail = email_service.get_last_email_error()
+    if detail:
+        return (
+            f"Verification email could not be sent right now ({detail}) "
+            "Please try Resend again or contact the portal admin."
+        )
+    return (
+        "Verification email could not be sent right now. "
+        "Please try Resend again or check server email configuration."
+    )
+
+
+def _send_welcome_email(user: dict, verify_url: str) -> bool:
     """Send a simple HTML welcome & account verification email after registration."""
     email_addr = (user.get("email") or "").strip()
     if not email_addr:
-        return
+        return False
     portal_url = url_for("home", _external=True)
     current_year = datetime.now(timezone.utc).year
     html_body = render_template(
@@ -862,21 +878,24 @@ def _send_welcome_email(user: dict, verify_url: str) -> None:
         f"Verify your account here (valid for 24 hours): {verify_url}\n\n"
         f"Portal: {portal_url}\n"
     )
-    sent = email_service.send_html_email(
-        to_email=email_addr,
-        subject="Welcome to The Vortex · Verify Your Account",
-        html_body=html_body,
-        text_body=text_body,
+    sent = bool(
+        email_service.send_html_email(
+            to_email=email_addr,
+            subject="Welcome to The Vortex · Verify Your Account",
+            html_body=html_body,
+            text_body=text_body,
+        )
     )
     if not sent:
-        logger.info("Email verification URL for %s: %s", email_addr, verify_url)
+        logger.warning("Email verification dispatch failed for %s (url=%s)", email_addr, verify_url)
+    return sent
 
 
-def _send_password_reset_email(user: dict, reset_url: str) -> None:
+def _send_password_reset_email(user: dict, reset_url: str) -> bool:
     """Send a secure password reset link email to the user."""
     email_addr = (user.get("email") or "").strip()
     if not email_addr:
-        return
+        return False
     current_year = datetime.now(timezone.utc).year
     html_body = render_template(
         "emails/password_reset_link.html",
@@ -891,14 +910,17 @@ def _send_password_reset_email(user: dict, reset_url: str) -> None:
         f"{reset_url}\n\n"
         "If you did not request this, you can safely ignore this email.\n"
     )
-    sent = email_service.send_html_email(
-        to_email=email_addr,
-        subject="Reset Your Password · The Vortex Test Series",
-        html_body=html_body,
-        text_body=text_body,
+    sent = bool(
+        email_service.send_html_email(
+            to_email=email_addr,
+            subject="Reset Your Password · The Vortex Test Series",
+            html_body=html_body,
+            text_body=text_body,
+        )
     )
     if not sent:
-        logger.info("Password reset URL for %s: %s", email_addr, reset_url)
+        logger.warning("Password reset dispatch failed for %s", email_addr)
+    return sent
 
 
 def _send_password_reset_success_email(user: dict) -> None:
@@ -1069,8 +1091,14 @@ def _handle_registration(*, require_confirm: bool) -> tuple[Any, int] | Any:
 
     verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
     verify_url = url_for("verify_email_page", token=verify_token, _external=True)
-    _send_welcome_email(user, verify_url=verify_url)
-    return redirect(url_for("verify_pending_page", email=user["email"]))
+    sent = _send_welcome_email(user, verify_url=verify_url)
+    return redirect(
+        url_for(
+            "verify_pending_page",
+            email=user["email"],
+            send_failed="1" if not sent else None,
+        )
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1120,7 +1148,8 @@ def login_page():
             return _render_login_view(
                 error=(
                     f"Your account is not verified yet. Please check your email "
-                    f"({user['email']}) and click the Verify Account link before signing in."
+                    f"({user['email']}) and click the Verify Account link before signing in, "
+                    "or use the button below to resend the verification email."
                 ),
                 unverified_email=user["email"],
                 identifier=identifier,
@@ -1131,24 +1160,36 @@ def login_page():
         _establish_user_session(user)
         return redirect(_safe_next_url(next_url))
 
+    error = None
     info_message = None
+    unverified_email = None
+    pending_email = (request.args.get("email") or "").strip()
     if request.args.get("reset") == "1":
         info_message = "Your password has been successfully reset. Please sign in with your new password."
     elif request.args.get("verify_pending") == "1":
-        pending_email = (request.args.get("email") or "").strip()
         info_message = (
             f"Account created! We sent a welcome & verification link to {pending_email}. "
             "Please check your email and verify your account before signing in."
             if pending_email
             else "Account created! Please check your email and verify your account before signing in."
         )
+    elif request.args.get("send_failed") == "1":
+        error = _verification_failure_message()
+        unverified_email = pending_email or None
     elif request.args.get("resent") == "1":
-        info_message = "A new verification link has been sent to your registered email address."
+        info_message = (
+            f"A new verification link has been sent to {pending_email}."
+            if pending_email
+            else "A new verification link has been sent to your registered email address."
+        )
     elif request.args.get("verified") == "1":
         info_message = "Your email is verified! You can now sign in to your account."
 
     return _render_login_view(
+        error=error,
         info_message=info_message,
+        unverified_email=unverified_email,
+        identifier=pending_email,
         next_url=next_url,
         from_submit=from_submit,
     )
@@ -1174,7 +1215,15 @@ def logout():
 def verify_pending_page():
     email = (request.args.get("email") or "").strip()
     resent = request.args.get("resent") == "1"
-    return render_template("verify_pending.html", email=email, resent=resent)
+    send_failed = request.args.get("send_failed") == "1"
+    email_error = _verification_failure_message() if send_failed else None
+    return render_template(
+        "verify_pending.html",
+        email=email,
+        resent=resent,
+        send_failed=send_failed,
+        email_error=email_error,
+    )
 
 
 @app.get("/verify-email/<token>")
@@ -1187,19 +1236,48 @@ def verify_email_page(token: str):
 
 @app.post("/resend-verification")
 def resend_verification():
-    if not _verify_csrf():
-        return redirect(url_for("login_page"))
     email = db.normalize_email(request.form.get("email") or "")
     from_pending = request.form.get("from_pending") == "1"
+    next_url = request.form.get("next") or ""
+    from_submit = request.form.get("from_submit") == "1"
+    if not _verify_csrf():
+        if from_pending:
+            return redirect(url_for("verify_pending_page", email=email))
+        return _render_login_view(
+            error="Session expired or invalid form token. Please reload and try again.",
+            unverified_email=email or None,
+            identifier=email,
+            next_url=next_url,
+            from_submit=from_submit,
+        ), 400
+
+    send_failed = False
     if email:
         user = db.get_user_by_email(email)
         if user is not None and not user.get("is_verified", True):
             verify_token = db.create_email_verification_token(user["id"], ttl_hours=24)
             verify_url = url_for("verify_email_page", token=verify_token, _external=True)
-            _send_welcome_email(user, verify_url=verify_url)
+            send_failed = not _send_welcome_email(user, verify_url=verify_url)
+
     if from_pending:
-        return redirect(url_for("verify_pending_page", email=email, resent="1"))
-    return redirect(url_for("login_page", resent="1"))
+        return redirect(
+            url_for(
+                "verify_pending_page",
+                email=email,
+                resent=None if send_failed else "1",
+                send_failed="1" if send_failed else None,
+            )
+        )
+    return redirect(
+        url_for(
+            "login_page",
+            email=email or None,
+            resent=None if send_failed else "1",
+            send_failed="1" if send_failed else None,
+            next=next_url or None,
+            from_submit="1" if from_submit else None,
+        )
+    )
 
 
 @app.route("/forgot-password", methods=["GET", "POST"])
@@ -3182,12 +3260,16 @@ def serve_binary_image(filename: str):
 @app.get("/health")
 def health():
     db_ok = db.ping_db()
+    email_status = email_service.get_email_status()
     return jsonify(
         {
             "status": "ok" if db_ok else "degraded",
             "version": APP_VERSION,
             "database": "mongodb",
             "db_connected": db_ok,
+            "email_configured": bool(email_status["configured"]),
+            "email_provider": email_status["provider"],
+            "email_last_error": email_status["last_error"],
         }
     )
 

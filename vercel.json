@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "app.py": {
-      "includeFiles": "{db.py,templates/**,data/*.json}",
+      "includeFiles": "{db.py,email_service.py,templates/**,data/*.json}",
       "excludeFiles": "{tests/**,migrate_sqlite_to_mongo.py,create_admin.py,import_cce_chapters.py,data/vortex.db,data/.secret_key}"
     }
   },
