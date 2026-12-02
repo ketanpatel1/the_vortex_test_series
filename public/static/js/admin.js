@@ -1816,6 +1816,234 @@
     syncAdminUrl();
   }
 
+  // Wire JSON DB Export, Sync buttons, & Status/Log Summary Panel
+  const exportDataJsonBtn = el('exportDataJsonBtn');
+  const syncFromJsonBtn = el('syncFromJsonBtn');
+  const jsonSyncStatusEl = el('adminJsonSyncStatus');
+
+  function formatBytesLabel(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return '';
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(n / 1024).toFixed(1)} KB`;
+  }
+
+  function formatSeriesSummary(bySeries) {
+    const entries = Object.entries(bySeries || {}).sort((a, b) => a[0].localeCompare(b[0]));
+    if (!entries.length) return 'No series records';
+    return entries.map(([k, v]) => `${k.replace(/_/g, ' ').toUpperCase()}: ${v}`).join(' · ');
+  }
+
+  function makeSyncPill(text, toneClass) {
+    const span = document.createElement('span');
+    span.className = `admin-sync-pill${toneClass ? ' ' + toneClass : ''}`;
+    span.textContent = text;
+    return span;
+  }
+
+  function renderSyncPanel(st) {
+    if (!st) return;
+    window.VORTEX_SYNC_STATUS = st;
+
+    // 1. Live Database box
+    const dbPrimary = el('syncDbPrimary');
+    const dbSub = el('syncDbSub');
+    if (dbPrimary) {
+      dbPrimary.textContent = `${st.db_papers || 0} Papers · ${st.db_questions || 0} Questions · ${st.db_images || 0} Images`;
+    }
+    if (dbSub) {
+      dbSub.textContent = formatSeriesSummary(st.db_by_series);
+    }
+
+    // 2. Last JSON Export (data/) box
+    const expBadge = el('syncExportBadge');
+    const expPrimary = el('syncExportPrimary');
+    const expSub = el('syncExportSub');
+    const expMeta = el('syncExportMeta');
+    const lastExp = st.last_export || null;
+    if (expBadge) {
+      const ready = Boolean(st.snapshot_exists);
+      expBadge.textContent = ready ? 'Ready' : 'Not Exported';
+      expBadge.classList.toggle('is-ready', ready);
+    }
+    if (st.snapshot_exists || lastExp) {
+      const pCnt = lastExp && lastExp.papers_exported !== undefined ? lastExp.papers_exported : (st.snapshot_papers || 0);
+      const qCnt = lastExp && lastExp.questions_exported !== undefined ? lastExp.questions_exported : (st.snapshot_questions || 0);
+      const iCnt = lastExp && lastExp.images_exported !== undefined ? lastExp.images_exported : (st.snapshot_images || 0);
+      const seriesMap = (lastExp && lastExp.by_series) || st.snapshot_by_series;
+      const pBytes = (lastExp && lastExp.papers_file_bytes) || st.papers_file_bytes || 0;
+      const iBytes = (lastExp && lastExp.images_file_bytes) || st.images_file_bytes || 0;
+      const sizeParts = [
+        pBytes ? `papers.json ${formatBytesLabel(pBytes)}` : '',
+        iBytes ? `images.json ${formatBytesLabel(iBytes)}` : '',
+      ].filter(Boolean);
+      const ts = (lastExp && lastExp.timestamp) || st.exported_at || '';
+      const actor = lastExp && lastExp.actor ? ` · by ${lastExp.actor}` : '';
+
+      if (expPrimary) expPrimary.textContent = `${pCnt} Papers · ${qCnt} Questions · ${iCnt} Images`;
+      if (expSub) expSub.textContent = [formatSeriesSummary(seriesMap), sizeParts.join(', ')].filter(Boolean).join(' · ');
+      if (expMeta) expMeta.textContent = ts ? `Last Log: ${formatDateTime(ts)}${actor}` : 'Snapshot present in data/';
+    } else {
+      if (expPrimary) expPrimary.textContent = 'No snapshot yet';
+      if (expSub) expSub.textContent = 'Click "Export DB to JSON" locally to save papers.json & images.json.';
+      if (expMeta) expMeta.textContent = 'Last Log: —';
+    }
+
+    // 3. Last Database Sync Result box
+    const syncBadge = el('syncResultBadge');
+    const syncBreakdown = el('syncResultBreakdown');
+    const syncMeta = el('syncResultMeta');
+    const lastSync = st.last_sync || null;
+    if (lastSync) {
+      const totalChanges = (lastSync.papers_created || 0) + (lastSync.papers_updated || 0) + (lastSync.papers_removed || 0)
+        + (lastSync.images_created || 0) + (lastSync.images_updated || 0);
+      if (syncBadge) {
+        syncBadge.textContent = totalChanges > 0 ? 'Synced' : 'Up to Date';
+        syncBadge.classList.add('is-synced');
+      }
+      if (syncBreakdown) {
+        syncBreakdown.replaceChildren();
+        const pRow = document.createElement('div');
+        pRow.className = 'admin-sync-pills';
+        const pLbl = document.createElement('strong');
+        pLbl.style.fontSize = '11px';
+        pLbl.textContent = 'Papers:';
+        pRow.append(
+          pLbl,
+          makeSyncPill(`${lastSync.papers_created || 0} Synced (New)`, 'is-new'),
+          makeSyncPill(`${lastSync.papers_updated || 0} Updated`, 'is-upd'),
+          makeSyncPill(`${lastSync.papers_unchanged || 0} Skipped`, 'is-skip')
+        );
+        if (lastSync.papers_removed) {
+          pRow.appendChild(makeSyncPill(`${lastSync.papers_removed} Removed`, 'is-rem'));
+        }
+
+        const iRow = document.createElement('div');
+        iRow.className = 'admin-sync-pills';
+        iRow.style.marginTop = '5px';
+        const iLbl = document.createElement('strong');
+        iLbl.style.fontSize = '11px';
+        iLbl.textContent = 'Images:';
+        iRow.append(
+          iLbl,
+          makeSyncPill(`${lastSync.images_created || 0} Synced (New)`, 'is-new'),
+          makeSyncPill(`${lastSync.images_updated || 0} Updated`, 'is-upd'),
+          makeSyncPill(`${lastSync.images_unchanged || 0} Skipped`, 'is-skip')
+        );
+        syncBreakdown.append(pRow, iRow);
+      }
+      if (syncMeta) {
+        const actor = lastSync.actor ? ` · by ${lastSync.actor}` : '';
+        syncMeta.textContent = `Last Sync: ${formatDateTime(lastSync.timestamp)}${actor} · DB Total: ${lastSync.total_papers_in_db ?? st.db_papers} papers`;
+      }
+    } else {
+      if (syncBadge) {
+        syncBadge.textContent = 'Not Synced';
+        syncBadge.classList.remove('is-synced');
+      }
+      if (syncBreakdown) {
+        syncBreakdown.textContent = 'Click "Sync DB from JSON" to import new or updated papers & images.';
+      }
+      if (syncMeta) syncMeta.textContent = 'Last Sync: —';
+    }
+
+    // 4. Recent Activity Log rows
+    const logsDetails = el('adminSyncLogsDetails');
+    const logsCountEl = el('adminSyncLogsCount');
+    const logsListEl = el('adminSyncLogsList');
+    const logs = Array.isArray(st.recent_logs) ? st.recent_logs : [];
+    if (logsDetails) logsDetails.hidden = logs.length === 0;
+    if (logsCountEl) logsCountEl.textContent = String(logs.length);
+    if (logsListEl) {
+      logsListEl.replaceChildren();
+      logs.forEach((entry) => {
+        const row = document.createElement('div');
+        row.className = 'admin-sync-log-row';
+
+        const left = document.createElement('div');
+        left.className = 'admin-sync-log-left';
+
+        const tag = document.createElement('span');
+        const isExport = entry.kind === 'export';
+        tag.className = `admin-sync-log-tag ${isExport ? 'is-export' : 'is-sync'}`;
+        tag.textContent = isExport ? 'Export' : 'Sync';
+
+        const summarySpan = document.createElement('span');
+        if (isExport) {
+          summarySpan.textContent = `${entry.papers_exported || 0} papers, ${entry.questions_exported || 0} Qs, ${entry.images_exported || 0} images → data/ JSON`;
+        } else {
+          const rem = entry.papers_removed ? `, ${entry.papers_removed} removed` : '';
+          summarySpan.textContent = `Papers: ${entry.papers_created || 0} new, ${entry.papers_updated || 0} updated, ${entry.papers_unchanged || 0} skipped${rem} · Images: ${entry.images_created || 0} new, ${entry.images_updated || 0} updated, ${entry.images_unchanged || 0} skipped`;
+        }
+        left.append(tag, summarySpan);
+
+        const right = document.createElement('span');
+        right.className = 'admin-sync-log-time';
+        const actor = entry.actor ? `${entry.actor} · ` : '';
+        right.textContent = `${actor}${formatDateTime(entry.timestamp)}`;
+
+        row.append(left, right);
+        logsListEl.appendChild(row);
+      });
+    }
+  }
+
+  if (window.VORTEX_SYNC_STATUS) {
+    renderSyncPanel(window.VORTEX_SYNC_STATUS);
+  }
+
+  function setSyncButtonsDisabled(disabled) {
+    if (exportDataJsonBtn) exportDataJsonBtn.disabled = disabled;
+    if (syncFromJsonBtn) syncFromJsonBtn.disabled = disabled;
+  }
+
+  if (exportDataJsonBtn) {
+    exportDataJsonBtn.addEventListener('click', async () => {
+      const origLabel = exportDataJsonBtn.textContent;
+      setSyncButtonsDisabled(true);
+      exportDataJsonBtn.textContent = 'Exporting…';
+      try {
+        const data = await apiJson('/api/admin/sync/export-json', { method: 'POST' });
+        if (data.sync_status) renderSyncPanel(data.sync_status);
+        const msg = `Exported ${data.papers_exported} papers (${data.questions_exported || 0} Qs) & ${data.images_exported} images to data/ (${formatBytesLabel(data.papers_file_bytes)} + ${formatBytesLabel(data.images_file_bytes)}).`;
+        if (jsonSyncStatusEl) jsonSyncStatusEl.textContent = msg;
+        showToast(`Exported ${data.papers_exported} papers & ${data.images_exported} images to data/`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        exportDataJsonBtn.textContent = origLabel;
+        setSyncButtonsDisabled(false);
+      }
+    });
+  }
+
+  if (syncFromJsonBtn) {
+    syncFromJsonBtn.addEventListener('click', async () => {
+      if (!window.confirm('Sync papers & images from data/ JSON into MongoDB?\n\nAlready created matching papers & images will be skipped (NOT recreated).')) {
+        return;
+      }
+      const origLabel = syncFromJsonBtn.textContent;
+      setSyncButtonsDisabled(true);
+      syncFromJsonBtn.textContent = 'Syncing…';
+      try {
+        const data = await apiJson('/api/admin/sync/import-json', { method: 'POST' });
+        if (data.sync_status) renderSyncPanel(data.sync_status);
+        const removedPart = data.papers_removed ? `, ${data.papers_removed} removed` : '';
+        const msg = `Synced: Papers ${data.papers_created} new, ${data.papers_updated} updated, ${data.papers_unchanged} skipped${removedPart} · Images ${data.images_created} new, ${data.images_updated} updated, ${data.images_unchanged} skipped.`;
+        if (jsonSyncStatusEl) jsonSyncStatusEl.textContent = msg;
+        showToast(msg);
+        if ((data.papers_created + data.papers_updated + data.papers_removed) > 0) {
+          setTimeout(() => window.location.reload(), 1000);
+        }
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        syncFromJsonBtn.textContent = origLabel;
+        setSyncButtonsDisabled(false);
+      }
+    });
+  }
+
   // Wire papers grid, category tabs, Pro toggles, & controls
   document.querySelectorAll('#adminCategoryTabs .admin-tab').forEach((btn) => {
     btn.addEventListener('click', () => {

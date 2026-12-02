@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import json
 import logging
 import math
 import os
 import re
 import secrets
+import tempfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from bson.binary import Binary
-from pymongo import ASCENDING, MongoClient, ReturnDocument
+from pymongo import ASCENDING, DeleteMany, MongoClient, ReplaceOne, ReturnDocument, UpdateOne
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -1934,3 +1939,528 @@ def delete_feedback(feedback_id: int) -> bool:
     database = get_db()
     res = database["feedbacks"].delete_one({"id": int(feedback_id)})
     return res.deleted_count > 0
+
+
+# ---------------------------------------------------------------------------
+# Papers & Images JSON Snapshot Export / Idempotent Database Sync
+# ---------------------------------------------------------------------------
+
+DEFAULT_SYNC_DATA_DIR = Path(__file__).resolve().parent / "data"
+PAPERS_SNAPSHOT_FILENAME = "papers.json"
+IMAGES_SNAPSHOT_FILENAME = "images.json"
+
+
+def _resolve_sync_dir(data_dir: Path | str | None = None) -> Path:
+    return Path(data_dir) if data_dir is not None else DEFAULT_SYNC_DATA_DIR
+
+
+def _normalize_paper_for_sync(doc: dict[str, Any]) -> dict[str, Any]:
+    """Return a clean paper document stripped of _id with normalized ID, series key, and count."""
+    if "id" not in doc:
+        raise ValidationError("Paper document is missing required 'id' field.")
+    try:
+        pid = int(doc["id"])
+    except (TypeError, ValueError) as exc:
+        raise ValidationError(f"Invalid paper id: {doc.get('id')!r}") from exc
+
+    clean = {k: v for k, v in doc.items() if k != "_id"}
+    clean["id"] = pid
+    series_key = str(clean.get("_series_key") or clean.get("series") or "cce").strip().lower()
+    if not series_key:
+        series_key = "cce"
+    clean["_series_key"] = series_key
+    clean["series"] = str(clean.get("series") or series_key).strip().lower() or series_key
+    questions = clean.get("questions") or []
+    clean["question_count"] = len(questions)
+    return clean
+
+
+def _paper_canonical_key(doc: dict[str, Any]) -> str:
+    """Deterministic serialized representation for equality comparison during DB sync."""
+    return json.dumps(
+        _normalize_paper_for_sync(doc),
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def _atomic_write_json(target_path: Path, payload: dict[str, Any]) -> None:
+    """Write JSON atomically via a sibling temporary file."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(target_path.parent),
+        prefix=f".{target_path.stem}_",
+        suffix=".tmp",
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(raw_text)
+        os.replace(tmp_path, target_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _read_snapshot_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValidationError(f"Invalid JSON in {path.name}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValidationError(f"Snapshot {path.name} must contain a JSON object.")
+    return data
+
+
+def _series_counts(papers: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for p in papers:
+        key = str(p.get("_series_key") or p.get("series") or "cce").strip().lower()
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _apply_paper_sync_ops(
+    col: Any,
+    upserts: list[dict[str, Any]],
+    stale_by_series: dict[str, list[int]],
+) -> None:
+    """Apply paper upserts and stale-ID pruning using bulk_write on PyMongo or direct calls on mongomock."""
+    if not upserts and not stale_by_series:
+        return
+    use_bulk = type(col).__module__.startswith("pymongo.")
+    if use_bulk:
+        ops: list[Any] = [ReplaceOne({"id": p["id"]}, p, upsert=True) for p in upserts]
+        for s_key, stale_ids in stale_by_series.items():
+            if stale_ids:
+                ops.append(DeleteMany({"_series_key": s_key, "id": {"$in": stale_ids}}))
+        if ops:
+            col.bulk_write(ops, ordered=False)
+        return
+
+    for p in upserts:
+        col.replace_one({"id": p["id"]}, p, upsert=True)
+    for s_key, stale_ids in stale_by_series.items():
+        if stale_ids:
+            col.delete_many({"_series_key": s_key, "id": {"$in": stale_ids}})
+
+
+def _apply_image_sync_ops(col: Any, image_docs: list[dict[str, Any]]) -> None:
+    """Apply image upserts using bulk_write on PyMongo or direct update_one on mongomock."""
+    if not image_docs:
+        return
+    use_bulk = type(col).__module__.startswith("pymongo.")
+    if use_bulk:
+        ops = [
+            UpdateOne({"filename": doc["filename"]}, {"$set": doc}, upsert=True)
+            for doc in image_docs
+        ]
+        col.bulk_write(ops, ordered=False)
+        return
+
+    for doc in image_docs:
+        col.update_one({"filename": doc["filename"]}, {"$set": doc}, upsert=True)
+
+
+def _record_json_sync_event(
+    database: Database,
+    *,
+    kind: str,
+    entry: dict[str, Any],
+) -> None:
+    """Persist the latest Export or DB Sync summary and recent log history in settings."""
+    meta = database["settings"].find_one({"_id": "json_sync_meta"}) or {}
+    logs = list(meta.get("logs") or [])
+    logs.insert(0, {"kind": kind, **entry})
+    update_fields: dict[str, Any] = {
+        "logs": logs[:15],
+        "updated_at": _utc_now(),
+    }
+    if kind == "export":
+        update_fields["last_export"] = entry
+    elif kind == "sync":
+        update_fields["last_sync"] = entry
+    database["settings"].update_one(
+        {"_id": "json_sync_meta"},
+        {"$set": update_fields},
+        upsert=True,
+    )
+
+
+def get_sync_snapshot_status(data_dir: Path | str | None = None) -> dict[str, Any]:
+    """Return current DB counts, data/ JSON snapshot counts, and last export/sync logs."""
+    sync_dir = _resolve_sync_dir(data_dir)
+    papers_path = sync_dir / PAPERS_SNAPSHOT_FILENAME
+    images_path = sync_dir / IMAGES_SNAPSHOT_FILENAME
+
+    database = get_db()
+    db_papers_docs = list(
+        database["papers"].find(
+            {}, {"_id": 0, "_series_key": 1, "series": 1, "question_count": 1}
+        )
+    )
+    db_questions = sum(int(d.get("question_count") or 0) for d in db_papers_docs)
+    db_images_count = int(database["images"].count_documents({}))
+
+    snapshot_papers = 0
+    snapshot_questions = 0
+    snapshot_images = 0
+    snapshot_by_series: dict[str, int] = {}
+    exported_at = ""
+    papers_file_bytes = 0
+    images_file_bytes = 0
+    snapshot_exists = papers_path.exists()
+
+    if snapshot_exists:
+        try:
+            papers_file_bytes = int(papers_path.stat().st_size)
+            pdata = _read_snapshot_json(papers_path)
+            raw_list = pdata.get("papers") if isinstance(pdata.get("papers"), list) else []
+            snapshot_papers = len(raw_list)
+            raw_q_total = pdata.get("total_questions")
+            if raw_q_total is not None:
+                snapshot_questions = int(raw_q_total)
+            else:
+                snapshot_questions = sum(
+                    int(p.get("question_count") or len(p.get("questions") or []))
+                    for p in raw_list
+                )
+            snapshot_by_series = _series_counts(raw_list)
+            exported_at = str(pdata.get("exported_at") or "")
+        except (ValidationError, OSError, ValueError):
+            snapshot_exists = False
+
+    if images_path.exists():
+        try:
+            images_file_bytes = int(images_path.stat().st_size)
+            idata = _read_snapshot_json(images_path)
+            raw_imgs = idata.get("images") if isinstance(idata.get("images"), list) else []
+            snapshot_images = len(raw_imgs)
+            if not exported_at:
+                exported_at = str(idata.get("exported_at") or "")
+        except (ValidationError, OSError):
+            pass
+
+    meta = database["settings"].find_one({"_id": "json_sync_meta"}) or {}
+    last_export = meta.get("last_export")
+    if last_export is None and snapshot_exists:
+        last_export = {
+            "timestamp": exported_at,
+            "actor": "",
+            "papers_exported": snapshot_papers,
+            "questions_exported": snapshot_questions,
+            "images_exported": snapshot_images,
+            "by_series": snapshot_by_series,
+        }
+
+    return {
+        "data_dir": str(sync_dir),
+        "db_papers": len(db_papers_docs),
+        "db_questions": db_questions,
+        "db_by_series": _series_counts(db_papers_docs),
+        "db_images": db_images_count,
+        "snapshot_exists": snapshot_exists,
+        "images_snapshot_exists": images_path.exists(),
+        "snapshot_papers": snapshot_papers,
+        "snapshot_questions": snapshot_questions,
+        "snapshot_by_series": snapshot_by_series,
+        "snapshot_images": snapshot_images,
+        "papers_file_bytes": papers_file_bytes,
+        "images_file_bytes": images_file_bytes,
+        "exported_at": exported_at,
+        "last_export": last_export,
+        "last_sync": meta.get("last_sync"),
+        "recent_logs": list(meta.get("logs") or []),
+    }
+
+
+def export_papers_and_images_snapshot(
+    data_dir: Path | str | None = None,
+    *,
+    actor_name: str = "",
+) -> dict[str, Any]:
+    """Export all MongoDB papers and binary images into data/papers.json and data/images.json."""
+    sync_dir = _resolve_sync_dir(data_dir)
+    database = get_db()
+    exported_at = _utc_now()
+
+    raw_papers = list(database["papers"].find({}))
+    papers: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    for doc in raw_papers:
+        norm = _normalize_paper_for_sync(doc)
+        if norm["id"] in seen_ids:
+            raise ValidationError(f"Duplicate paper id {norm['id']} detected during export.")
+        seen_ids.add(norm["id"])
+        papers.append(norm)
+    papers.sort(key=lambda p: (p["_series_key"], p["id"]))
+
+    raw_images = list(database["images"].find({}))
+    images: list[dict[str, Any]] = []
+    seen_files: set[str] = set()
+    for doc in raw_images:
+        clean_name = str(doc.get("filename") or "").strip().lstrip("/")
+        if not clean_name or clean_name in seen_files:
+            continue
+        seen_files.add(clean_name)
+        raw_bytes = bytes(doc.get("data") or b"")
+        content_type = str(doc.get("content_type") or "image/png").strip() or "image/png"
+        images.append(
+            {
+                "filename": clean_name,
+                "content_type": content_type,
+                "size": len(raw_bytes),
+                "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                "data_b64": base64.b64encode(raw_bytes).decode("ascii"),
+            }
+        )
+    images.sort(key=lambda img: img["filename"])
+
+    by_series = _series_counts(papers)
+    total_questions = sum(int(p.get("question_count") or 0) for p in papers)
+    papers_path = sync_dir / PAPERS_SNAPSHOT_FILENAME
+    images_path = sync_dir / IMAGES_SNAPSHOT_FILENAME
+
+    _atomic_write_json(
+        papers_path,
+        {
+            "schema_version": 1,
+            "exported_at": exported_at,
+            "total_papers": len(papers),
+            "total_questions": total_questions,
+            "by_series": by_series,
+            "papers": papers,
+        },
+    )
+    _atomic_write_json(
+        images_path,
+        {
+            "schema_version": 1,
+            "exported_at": exported_at,
+            "total_images": len(images),
+            "images": images,
+        },
+    )
+
+    export_entry = {
+        "timestamp": exported_at,
+        "actor": str(actor_name or "").strip(),
+        "papers_exported": len(papers),
+        "questions_exported": total_questions,
+        "images_exported": len(images),
+        "by_series": by_series,
+        "papers_file_bytes": int(papers_path.stat().st_size),
+        "images_file_bytes": int(images_path.stat().st_size),
+    }
+    _record_json_sync_event(database, kind="export", entry=export_entry)
+
+    return {
+        "papers_exported": len(papers),
+        "questions_exported": total_questions,
+        "images_exported": len(images),
+        "by_series": by_series,
+        "exported_at": exported_at,
+        "papers_file_bytes": export_entry["papers_file_bytes"],
+        "images_file_bytes": export_entry["images_file_bytes"],
+        "papers_path": str(papers_path),
+        "images_path": str(images_path),
+        "last_export": export_entry,
+    }
+
+
+def _parse_and_validate_papers_snapshot(papers_path: Path) -> list[dict[str, Any]]:
+    pdata = _read_snapshot_json(papers_path)
+    raw_list = pdata.get("papers")
+    if not isinstance(raw_list, list):
+        raise ValidationError(f"{papers_path.name} is missing a valid 'papers' list.")
+
+    incoming: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    for raw in raw_list:
+        if not isinstance(raw, dict):
+            raise ValidationError(f"{papers_path.name} contains a non-object paper entry.")
+        norm = _normalize_paper_for_sync(raw)
+        if norm["id"] in seen_ids:
+            raise ValidationError(
+                f"Duplicate paper id {norm['id']} in {papers_path.name}; aborting sync to prevent mismatch."
+            )
+        seen_ids.add(norm["id"])
+        incoming.append(norm)
+    return incoming
+
+
+def _parse_and_validate_images_snapshot(images_path: Path) -> list[dict[str, Any]]:
+    if not images_path.exists():
+        return []
+    idata = _read_snapshot_json(images_path)
+    raw_list = idata.get("images")
+    if not isinstance(raw_list, list):
+        raise ValidationError(f"{images_path.name} is missing a valid 'images' list.")
+
+    parsed: list[dict[str, Any]] = []
+    seen_files: set[str] = set()
+    for raw in raw_list:
+        if not isinstance(raw, dict):
+            raise ValidationError(f"{images_path.name} contains a non-object image entry.")
+        fname = str(raw.get("filename") or "").strip().lstrip("/")
+        if not fname:
+            raise ValidationError(f"{images_path.name} contains an image without a filename.")
+        if fname in seen_files:
+            raise ValidationError(f"Duplicate image filename {fname!r} in {images_path.name}.")
+        seen_files.add(fname)
+
+        b64 = raw.get("data_b64")
+        if not isinstance(b64, str):
+            raise ValidationError(f"Image {fname!r} is missing base64 data.")
+        try:
+            raw_bytes = base64.b64decode(b64.encode("ascii"), validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValidationError(f"Corrupted base64 image data for {fname!r}: {exc}") from exc
+
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+        expected_sha = str(raw.get("sha256") or "").strip().lower()
+        if expected_sha and expected_sha != actual_sha:
+            raise ValidationError(f"Checksum mismatch for image {fname!r}; aborting sync.")
+
+        content_type = str(raw.get("content_type") or "image/png").strip() or "image/png"
+        parsed.append(
+            {
+                "filename": fname,
+                "content_type": content_type,
+                "raw_bytes": raw_bytes,
+                "sha256": actual_sha,
+            }
+        )
+    return parsed
+
+
+def sync_papers_and_images_from_json(
+    data_dir: Path | str | None = None,
+    *,
+    prune_series_stale: bool = True,
+    actor_name: str = "",
+) -> dict[str, Any]:
+    """Idempotently sync data/papers.json and data/images.json into MongoDB without recreating matching records."""
+    sync_dir = _resolve_sync_dir(data_dir)
+    papers_path = sync_dir / PAPERS_SNAPSHOT_FILENAME
+    images_path = sync_dir / IMAGES_SNAPSHOT_FILENAME
+
+    if not papers_path.exists():
+        raise FileNotFoundError(
+            f"Snapshot file not found: {papers_path}. Click 'Export DB to JSON' first."
+        )
+
+    # Validate snapshots completely before modifying MongoDB
+    incoming_papers = _parse_and_validate_papers_snapshot(papers_path)
+    incoming_images = _parse_and_validate_images_snapshot(images_path)
+
+    database = get_db()
+    _ensure_indexes(database)
+
+    existing_papers_by_id: dict[int, dict[str, Any]] = {
+        int(doc["id"]): doc for doc in database["papers"].find({})
+    }
+    paper_upserts: list[dict[str, Any]] = []
+    papers_created = 0
+    papers_updated = 0
+    papers_unchanged = 0
+    incoming_all_ids: set[int] = set()
+    synced_series_keys: set[str] = set()
+
+    for inc in incoming_papers:
+        pid = inc["id"]
+        incoming_all_ids.add(pid)
+        synced_series_keys.add(inc["_series_key"])
+        existing = existing_papers_by_id.get(pid)
+        if existing is None:
+            paper_upserts.append(inc)
+            papers_created += 1
+        elif _paper_canonical_key(existing) == _paper_canonical_key(inc):
+            papers_unchanged += 1
+        else:
+            paper_upserts.append(inc)
+            papers_updated += 1
+
+    stale_by_series: dict[str, list[int]] = {}
+    papers_removed = 0
+    if prune_series_stale and synced_series_keys:
+        for pid, doc in existing_papers_by_id.items():
+            s_key = str(doc.get("_series_key") or doc.get("series") or "cce").strip().lower()
+            if s_key in synced_series_keys and pid not in incoming_all_ids:
+                stale_by_series.setdefault(s_key, []).append(pid)
+                papers_removed += 1
+
+    existing_images_by_name: dict[str, dict[str, Any]] = {
+        str(doc.get("filename") or "").strip().lstrip("/"): doc
+        for doc in database["images"].find({})
+    }
+    image_upserts: list[dict[str, Any]] = []
+    images_created = 0
+    images_updated = 0
+    images_unchanged = 0
+
+    for item in incoming_images:
+        fname = item["filename"]
+        existing = existing_images_by_name.get(fname)
+        db_img_doc = {
+            "filename": fname,
+            "content_type": item["content_type"],
+            "data": Binary(item["raw_bytes"]),
+            "size": len(item["raw_bytes"]),
+        }
+        if existing is None:
+            image_upserts.append(db_img_doc)
+            images_created += 1
+        else:
+            ex_bytes = bytes(existing.get("data") or b"")
+            ex_sha = hashlib.sha256(ex_bytes).hexdigest()
+            ex_type = str(existing.get("content_type") or "image/png").strip() or "image/png"
+            if ex_type == item["content_type"] and ex_sha == item["sha256"]:
+                images_unchanged += 1
+            else:
+                image_upserts.append(db_img_doc)
+                images_updated += 1
+
+    _apply_paper_sync_ops(database["papers"], paper_upserts, stale_by_series)
+    _apply_image_sync_ops(database["images"], image_upserts)
+
+    final_by_series = _series_counts(incoming_papers)
+    questions_in_snapshot = sum(int(p.get("question_count") or 0) for p in incoming_papers)
+    total_papers_in_db = int(database["papers"].count_documents({}))
+    total_images_in_db = int(database["images"].count_documents({}))
+    synced_at = _utc_now()
+
+    sync_entry = {
+        "timestamp": synced_at,
+        "actor": str(actor_name or "").strip(),
+        "papers_created": papers_created,
+        "papers_updated": papers_updated,
+        "papers_unchanged": papers_unchanged,
+        "papers_removed": papers_removed,
+        "questions_in_snapshot": questions_in_snapshot,
+        "total_papers_in_db": total_papers_in_db,
+        "images_created": images_created,
+        "images_updated": images_updated,
+        "images_unchanged": images_unchanged,
+        "total_images_in_db": total_images_in_db,
+        "by_series": final_by_series,
+    }
+    _record_json_sync_event(database, kind="sync", entry=sync_entry)
+
+    return {
+        "synced_at": synced_at,
+        "papers_created": papers_created,
+        "papers_updated": papers_updated,
+        "papers_unchanged": papers_unchanged,
+        "papers_removed": papers_removed,
+        "questions_in_snapshot": questions_in_snapshot,
+        "total_papers_in_db": total_papers_in_db,
+        "images_created": images_created,
+        "images_updated": images_updated,
+        "images_unchanged": images_unchanged,
+        "total_images_in_db": total_images_in_db,
+        "by_series": final_by_series,
+        "last_sync": sync_entry,
+    }

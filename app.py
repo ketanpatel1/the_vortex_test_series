@@ -1853,17 +1853,36 @@ def _all_admin_paper_summaries() -> tuple[list[dict], list[str]]:
     return papers, categories
 
 
+def _get_sync_data_dir() -> Path:
+    configured = app.config.get("VORTEX_SYNC_DATA_DIR") or os.environ.get("VORTEX_SYNC_DATA_DIR")
+    if configured:
+        return Path(configured)
+    return BASE_DIR / "data"
+
+
+def _clear_all_paper_caches() -> None:
+    """Clear all in-memory test-series paper caches after bulk DB sync."""
+    global _DATA_CACHE, _CCE_CHAPTER_DATA_CACHE, _CIVIL_DATA_CACHE, _GPSC_DATA_CACHE, _GPSC_CIVIL_DATA_CACHE
+    _DATA_CACHE = None
+    _CCE_CHAPTER_DATA_CACHE = None
+    _CIVIL_DATA_CACHE = None
+    _GPSC_DATA_CACHE = None
+    _GPSC_CIVIL_DATA_CACHE = None
+
+
 @app.get("/admin")
 @admin_required
 def admin_page():
     papers, categories = _all_admin_paper_summaries()
     raw_paper = request.args.get("paper")
     selected_paper_id = int(raw_paper) if raw_paper and raw_paper.isdigit() else None
+    sync_status = db.get_sync_snapshot_status(data_dir=_get_sync_data_dir())
     return render_template(
         "admin.html",
         papers=papers,
         categories=categories,
         selected_paper_id=selected_paper_id,
+        sync_status=sync_status,
     )
 
 
@@ -1873,11 +1892,70 @@ def admin_paper_detail_page(paper_id: int):
     if get_paper(paper_id) is None:
         abort(404)
     papers, categories = _all_admin_paper_summaries()
+    sync_status = db.get_sync_snapshot_status(data_dir=_get_sync_data_dir())
     return render_template(
         "admin.html",
         papers=papers,
         categories=categories,
         selected_paper_id=paper_id,
+        sync_status=sync_status,
+    )
+
+
+@app.get("/api/admin/sync/status")
+@admin_required
+def admin_sync_status():
+    """Return current DB vs data/ JSON snapshot counts."""
+    return jsonify(db.get_sync_snapshot_status(data_dir=_get_sync_data_dir()))
+
+
+@app.post("/api/admin/sync/export-json")
+@admin_required
+def admin_export_json_snapshot():
+    """Export all papers & images from MongoDB into data/ JSON snapshot files."""
+    sync_dir = _get_sync_data_dir()
+    actor = str((g.current_user or {}).get("full_name") or (g.current_user or {}).get("email") or "Admin")
+    try:
+        summary = db.export_papers_and_images_snapshot(data_dir=sync_dir, actor_name=actor)
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError as exc:
+        return jsonify(
+            {
+                "error": (
+                    f"Cannot write snapshot files to {sync_dir} ({exc}). "
+                    "Click 'Export DB to JSON' locally, then deploy data/*.json files."
+                )
+            }
+        ), 503
+    return jsonify(
+        {
+            "status": "exported",
+            **summary,
+            "sync_status": db.get_sync_snapshot_status(data_dir=sync_dir),
+        }
+    )
+
+
+@app.post("/api/admin/sync/import-json")
+@admin_required
+def admin_import_json_snapshot():
+    """Idempotently sync papers & images from data/ JSON into MongoDB."""
+    sync_dir = _get_sync_data_dir()
+    actor = str((g.current_user or {}).get("full_name") or (g.current_user or {}).get("email") or "Admin")
+    try:
+        summary = db.sync_papers_and_images_from_json(data_dir=sync_dir, actor_name=actor)
+    except FileNotFoundError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except db.ValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    _clear_all_paper_caches()
+    return jsonify(
+        {
+            "status": "synced",
+            **summary,
+            "sync_status": db.get_sync_snapshot_status(data_dir=sync_dir),
+        }
     )
 
 

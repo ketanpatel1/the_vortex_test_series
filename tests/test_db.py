@@ -2403,3 +2403,196 @@ def test_vortex_stats_hierarchical_folder_scoping():
     assert gk_stats["tests_attended"] == 0
 
 
+def test_admin_json_export_and_idempotent_sync(monkeypatch, tmp_path: Path):
+    """Admin export creates data/ JSON files and sync imports without recreating matching entries or causing mismatches."""
+    import json as _json
+
+    sync_dir = tmp_path / "data"
+    vortex_app.app.config["VORTEX_SYNC_DATA_DIR"] = str(sync_dir)
+    try:
+        def _sample_paper(pid: int, series: str, title: str, *, is_pro: bool = False, extra_fields: bool = True) -> dict:
+            doc = {
+                "id": pid,
+                "series": series,
+                "display_num": pid if pid < 100 else pid - 2000,
+                "title": title,
+                "date": "28/09/2026",
+                "time": "5:00 PM - 7:00 PM",
+                "duration_minutes": 30,
+                "question_count": 1,
+                "sections": ["Reasoning"],
+                "questions": [
+                    {
+                        "number": 1,
+                        "section": "Reasoning",
+                        "text": f"Question in {title}",
+                        "options": [{"id": 1, "text": "Opt 1", "images": []}],
+                        "correct_option": 1,
+                        "stem_images": ["fig_b.png"],
+                    }
+                ],
+            }
+            if extra_fields and series == "cce_chapter":
+                doc["subject_slug"] = "reasoning"
+                doc["subject_label"] = "Reasoning"
+                doc["chapter_number"] = pid - 2000
+                doc["is_pro"] = is_pro
+            return doc
+
+        # Source ("local") dataset: 1 CCE Full + 2 Chapters + 1 Civil + 2 Binary Images
+        db.save_series_dataset("cce", {"papers": [_sample_paper(1, "cce", "Paper 1")]})
+        db.save_series_dataset(
+            "cce_chapter",
+            {
+                "papers": [
+                    _sample_paper(2001, "cce_chapter", "01. Series Updated", is_pro=True),
+                    _sample_paper(2002, "cce_chapter", "02. Analogy", is_pro=True),
+                ]
+            },
+        )
+        db.save_series_dataset("civil", {"papers": [_sample_paper(1001, "civil", "Civil 1", extra_fields=False)]})
+        img_a = b"\x89PNG\r\n\x1a\nfigA-bytes"
+        img_b = b"\x89PNG\r\n\x1a\nfigB-bytes"
+        db.save_image_binary("fig_a.png", img_a, "image/png")
+        db.save_image_binary("fig_b.png", img_b, "image/png")
+
+        anon = vortex_app.app.test_client()
+        assert anon.get("/api/admin/sync/status").status_code == 401
+        assert anon.post("/api/admin/sync/export-json").status_code == 401
+        assert anon.post("/api/admin/sync/import-json").status_code == 401
+
+        db.create_user("Normal Student", "stdsync@example.com", "Password123", phone="9876500551")
+        student_client = vortex_app.app.test_client()
+        s_csrf = _extract_csrf(student_client.get("/login").get_data(as_text=True))
+        student_client.post(
+            "/login",
+            data={"csrf_token": s_csrf, "identifier": "stdsync@example.com", "password": "Password123"},
+        )
+        assert student_client.post("/api/admin/sync/export-json").status_code == 403
+        assert student_client.post("/api/admin/sync/import-json").status_code == 403
+
+        admin = db.create_user("Sync Admin", "syncadmin@example.com", "Password123", role="admin", phone="9876500552")
+        admin_client = vortex_app.app.test_client()
+        a_csrf = _extract_csrf(admin_client.get("/login").get_data(as_text=True))
+        admin_client.post(
+            "/login",
+            data={"csrf_token": a_csrf, "identifier": "syncadmin@example.com", "password": "Password123"},
+        )
+
+        # Admin UI renders both JSON Export & DB Sync buttons
+        admin_html = admin_client.get("/admin").get_data(as_text=True)
+        assert 'id="exportDataJsonBtn"' in admin_html
+        assert 'id="syncFromJsonBtn"' in admin_html
+        assert "Export DB to JSON" in admin_html
+        assert "Sync DB from JSON" in admin_html
+
+        # Clicking Sync before Export cleanly returns 404
+        assert admin_client.post("/api/admin/sync/import-json").status_code == 404
+
+        # Export from "local" DB into sync_dir
+        exp_resp = admin_client.post("/api/admin/sync/export-json")
+        assert exp_resp.status_code == 200
+        exp_data = exp_resp.get_json()
+        assert exp_data["papers_exported"] == 4
+        assert exp_data["questions_exported"] == 4
+        assert exp_data["images_exported"] == 2
+        assert exp_data["last_export"]["actor"] == "Sync Admin"
+        assert exp_data["sync_status"]["snapshot_questions"] == 4
+        assert exp_data["sync_status"]["recent_logs"][0]["kind"] == "export"
+        assert (sync_dir / "papers.json").exists()
+        assert (sync_dir / "images.json").exists()
+
+        # Simulate "production" DB state before sync:
+        # - Paper 1 matches already (must NOT be recreated)
+        # - Paper 2001 has outdated title (must update cleanly)
+        # - Paper 2002 & Civil 1001 missing (must be created)
+        # - Stale Paper 2099 in cce_chapter (must be pruned to prevent mismatch)
+        # - Unrelated GPSC paper 5001 (not in JSON -> must stay untouched)
+        # - Student attempt on Paper 1 (must stay untouched)
+        # - fig_a.png matches already; fig_b.png missing
+        db.save_series_dataset(
+            "cce_chapter",
+            {"papers": [_sample_paper(2001, "cce_chapter", "01. Series Old Title", is_pro=True)]},
+        )
+        db.save_series_dataset(
+            "cce_chapter",
+            {
+                "papers": [
+                    _sample_paper(2001, "cce_chapter", "01. Series Old Title", is_pro=True),
+                    _sample_paper(2099, "cce_chapter", "99. Obsolete Split"),
+                ]
+            },
+        )
+        db.save_series_dataset("civil", {"papers": []})
+        db.save_series_dataset("gpsc", {"papers": [_sample_paper(5001, "gpsc", "GPSC Prod Only", extra_fields=False)]})
+        db.get_db()["images"].delete_one({"filename": "fig_b.png"})
+        db.save_attempt_submission(
+            admin["id"],
+            1,
+            {"1": 1},
+            [],
+            {"score": 1.0, "max_score": 1.0, "correct": 1, "wrong": 0, "unanswered": 0},
+        )
+        vortex_app._CCE_CHAPTER_DATA_CACHE = {"stale": True}
+
+        # Run Sync DB from JSON on "production"
+        sync_resp = admin_client.post("/api/admin/sync/import-json")
+        assert sync_resp.status_code == 200
+        s = sync_resp.get_json()
+        assert s["papers_created"] == 2
+        assert s["papers_updated"] == 1
+        assert s["papers_unchanged"] == 1
+        assert s["papers_removed"] == 1
+        assert s["questions_in_snapshot"] == 4
+        assert s["images_created"] == 1
+        assert s["images_updated"] == 0
+        assert s["images_unchanged"] == 1
+        assert s["last_sync"]["actor"] == "Sync Admin"
+        assert s["sync_status"]["last_sync"]["papers_created"] == 2
+        assert s["sync_status"]["last_sync"]["papers_unchanged"] == 1
+        assert s["sync_status"]["recent_logs"][0]["kind"] == "sync"
+        assert vortex_app._CCE_CHAPTER_DATA_CACHE is None
+
+        # Verify /admin HTML renders updated DB counts, export snapshot summary, sync summary, and logs
+        after_sync_html = admin_client.get("/admin").get_data(as_text=True)
+        assert 'id="adminSyncSummaryGrid"' in after_sync_html
+        assert 'id="adminSyncLogsDetails"' in after_sync_html
+        assert "Papers: 2 new, 1 updated, 1 skipped" in after_sync_html
+        assert "Images: 1 new, 0 updated, 1 skipped" in after_sync_html
+
+        # Verify DB & live binary images + student attempt + unrelated GPSC preserved
+        assert db.get_image_binary("fig_a.png")["data"] == img_a
+        assert db.get_image_binary("fig_b.png")["data"] == img_b
+        assert admin_client.get("/static/images/fig_b.png").data == img_b
+        chap_papers = db.get_series_dataset("cce_chapter")["papers"]
+        assert [p["title"] for p in chap_papers] == ["01. Series Updated", "02. Analogy"]
+        assert len(db.get_series_dataset("gpsc")["papers"]) == 1
+        assert db.get_attempt(admin["id"], 1)["score"] == 1.0
+
+        # Re-running Sync must NOT recreate or update any already-matching paper or image
+        second_sync = admin_client.post("/api/admin/sync/import-json").get_json()
+        assert second_sync["papers_created"] == 0
+        assert second_sync["papers_updated"] == 0
+        assert second_sync["papers_unchanged"] == 4
+        assert second_sync["papers_removed"] == 0
+        assert second_sync["images_created"] == 0
+        assert second_sync["images_updated"] == 0
+        assert second_sync["images_unchanged"] == 2
+
+        # Checksum tampering in images.json aborts cleanly with 400 before DB write
+        imgs_payload = _json.loads((sync_dir / "images.json").read_text(encoding="utf-8"))
+        imgs_payload["images"][0]["sha256"] = "0" * 64
+        (sync_dir / "images.json").write_text(_json.dumps(imgs_payload), encoding="utf-8")
+        assert admin_client.post("/api/admin/sync/import-json").status_code == 400
+
+        # Read-only filesystem during Export returns graceful 503 error
+        def _readonly_err(*args, **kwargs):
+            raise OSError("Read-only file system")
+
+        monkeypatch.setattr(db, "_atomic_write_json", _readonly_err)
+        assert admin_client.post("/api/admin/sync/export-json").status_code == 503
+    finally:
+        vortex_app.app.config.pop("VORTEX_SYNC_DATA_DIR", None)
+
+
+

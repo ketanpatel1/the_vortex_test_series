@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Admin Panel · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=11">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=14">
 </head>
 
 <body class="home-page">
@@ -38,6 +38,75 @@
 
     <!-- Tab 1: Papers & Questions -->
     <section id="questionsTab" class="admin-panel">
+      <!-- Database JSON Export & Sync -->
+      <div id="adminJsonSyncCard" class="admin-card" style="margin-bottom:18px;">
+        <div class="admin-toolbar" style="margin-bottom:0;">
+          <div>
+            <h2>Papers &amp; Images JSON Sync</h2>
+            <p class="admin-subtext" id="adminJsonSyncStatus">
+              Export local DB papers &amp; images into <code>data/</code> JSON files, then sync into production MongoDB without recreating existing records.
+            </p>
+          </div>
+          <div class="admin-toolbar-actions">
+            <button type="button" class="button button-outline admin-btn-sm" id="exportDataJsonBtn">Export DB to JSON</button>
+            <button type="button" class="button button-primary admin-btn-sm" id="syncFromJsonBtn">Sync DB from JSON</button>
+          </div>
+        </div>
+
+        <div class="admin-sync-grid" id="adminSyncSummaryGrid">
+          <div class="admin-sync-box">
+            <div class="admin-sync-box-head">
+              <span class="admin-sync-kicker">Current Database</span>
+              <span class="admin-sync-badge">MongoDB</span>
+            </div>
+            <div class="admin-sync-primary" id="syncDbPrimary">
+              {{ sync_status.db_papers if sync_status else papers|length }} Papers · {{ sync_status.db_questions if sync_status else 0 }} Questions · {{ sync_status.db_images if sync_status else 0 }} Images
+            </div>
+            <div class="admin-sync-sub" id="syncDbSub">Live database record counts</div>
+          </div>
+
+          <div class="admin-sync-box">
+            <div class="admin-sync-box-head">
+              <span class="admin-sync-kicker">Last JSON Export (<code>data/</code>)</span>
+              <span class="admin-sync-badge{% if sync_status and sync_status.snapshot_exists %} is-ready{% endif %}" id="syncExportBadge">
+                {{ 'Ready' if (sync_status and sync_status.snapshot_exists) else 'Not Exported' }}
+              </span>
+            </div>
+            <div class="admin-sync-primary" id="syncExportPrimary">
+              {% if sync_status and sync_status.snapshot_exists %}
+              {{ sync_status.snapshot_papers }} Papers · {{ sync_status.snapshot_questions }} Questions · {{ sync_status.snapshot_images }} Images
+              {% else %}
+              No snapshot yet
+              {% endif %}
+            </div>
+            <div class="admin-sync-sub" id="syncExportSub">Export DB locally to populate <code>data/papers.json</code> &amp; <code>data/images.json</code>.</div>
+            <div class="admin-sync-sub" id="syncExportMeta">Last Log: {{ sync_status.exported_at if (sync_status and sync_status.exported_at) else '—' }}</div>
+          </div>
+
+          <div class="admin-sync-box">
+            <div class="admin-sync-box-head">
+              <span class="admin-sync-kicker">Last DB Sync Result</span>
+              <span class="admin-sync-badge{% if sync_status and sync_status.last_sync %} is-synced{% endif %}" id="syncResultBadge">
+                {{ 'Synced' if (sync_status and sync_status.last_sync) else 'Not Synced' }}
+              </span>
+            </div>
+            <div class="admin-sync-sub" id="syncResultBreakdown">
+              {% if sync_status and sync_status.last_sync %}
+              Papers: {{ sync_status.last_sync.papers_created }} new, {{ sync_status.last_sync.papers_updated }} updated, {{ sync_status.last_sync.papers_unchanged }} skipped · Images: {{ sync_status.last_sync.images_created }} new, {{ sync_status.last_sync.images_updated }} updated, {{ sync_status.last_sync.images_unchanged }} skipped
+              {% else %}
+              Click &ldquo;Sync DB from JSON&rdquo; to import new or updated papers &amp; images.
+              {% endif %}
+            </div>
+            <div class="admin-sync-sub" id="syncResultMeta">Last Sync: {{ sync_status.last_sync.timestamp if (sync_status and sync_status.last_sync) else '—' }}</div>
+          </div>
+        </div>
+
+        <details class="admin-opts-collapse admin-sync-logs-details" id="adminSyncLogsDetails" {% if not (sync_status and sync_status.recent_logs) %}hidden{% endif %}>
+          <summary>Recent Export &amp; Sync Logs (<span id="adminSyncLogsCount">{{ (sync_status.recent_logs|length) if (sync_status and sync_status.recent_logs) else 0 }}</span>)</summary>
+          <div class="admin-sync-logs-list" id="adminSyncLogsList"></div>
+        </details>
+      </div>
+
       <!-- Papers Grid View -->
       <div id="adminPapersGridView" class="admin-card">
         <div class="admin-toolbar">
@@ -539,8 +608,9 @@
     window.VORTEX_CURRENT_USER_ID = {{ current_user.id }};
     window.VORTEX_SELECTED_PAPER_ID = {{ selected_paper_id | tojson }};
     window.VORTEX_CATEGORIES = {{ categories | tojson }};
+    window.VORTEX_SYNC_STATUS = {{ (sync_status or {}) | tojson }};
   </script>
-  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=2"></script>
 </body>
 
 </html>
