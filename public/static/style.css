@@ -1404,7 +1404,48 @@ body.result-mode .test-title-block small {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   margin-bottom: 14px
+}
+
+.sidebar-heading-title {
+  flex: 1;
+  min-width: 0
+}
+
+.palette-pause-btn {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border: 1px solid #bfd3f8;
+  background: #eff6ff;
+  color: #1e3a8a;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .15s, border-color .15s, color .15s, transform .12s
+}
+
+.palette-pause-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd
+}
+
+.palette-pause-btn:active {
+  transform: scale(.96)
+}
+
+.palette-pause-btn.is-paused {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857
+}
+
+.palette-pause-btn.is-paused:hover {
+  background: #d1fae5;
+  border-color: #34d399
 }
 
 .sidebar-heading h2 {
@@ -6233,4 +6274,80 @@ body.result-mode .test-title-block small {
 
 .q-editor-img-remove:hover {
   background: #dc2626
+}
+
+.timer-box.paused {
+  background: rgba(245, 158, 11, .22);
+  border-color: #fcd34d
+}
+
+.timer-box.paused .timer-label {
+  color: #fde68a
+}
+
+.question-palette.is-paused {
+  opacity: .55
+}
+
+.pause-overlay-card {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 16px;
+  padding: 28px 26px;
+  box-shadow: var(--shadow);
+  text-align: center
+}
+
+.pause-overlay-card h2 {
+  margin: 6px 0 8px;
+  font-size: 24px;
+  color: #0f172a
+}
+
+.pause-overlay-desc {
+  max-width: 520px;
+  margin: 0 auto 20px;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.55
+}
+
+.pause-meta-row {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 22px
+}
+
+.pause-meta-chip {
+  min-width: 155px;
+  padding: 12px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  text-align: center
+}
+
+.pause-meta-chip span {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #64748b
+}
+
+.pause-meta-chip strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  color: #172554
+}
+
+.pause-actions-row {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap
 }

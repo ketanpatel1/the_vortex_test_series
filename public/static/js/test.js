@@ -20,6 +20,12 @@
   const headerBackLink = el('headerBackLink');
   const timerEl = el('timer');
   const timerBox = el('timerBox');
+  const questionCard = el('questionCard');
+  const questionActionsDock = el('questionActionsDock');
+  const pauseOverlayCard = el('pauseOverlayCard');
+  const pauseTestBtn = el('pauseTestBtn');
+  const resumeTestBtn = el('resumeTestBtn');
+  const pauseExitBtn = el('pauseExitBtn');
   const questionText = el('questionText');
   const questionMedia = el('questionMedia');
   const optionsList = el('optionsList');
@@ -34,6 +40,8 @@
   let currentIndex = 0;
   let deadline = 0;
   let started = false;
+  let paused = false;
+  let remainingSecondsPaused = 0;
   let resultData = null;
   let timerInterval = null;
   let submitting = false;
@@ -105,6 +113,8 @@
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         started,
+        paused,
+        remainingSeconds: paused ? remainingSecondsPaused : 0,
         answers,
         marked,
         currentIndex,
@@ -248,6 +258,10 @@
   }
 
   function goToQuestion(number) {
+    if (paused) {
+      showToast('Test is paused. Click Play (▶) or Resume Test to continue.');
+      return;
+    }
     const index = questions.findIndex(q => q.number === number);
     if (index < 0) return;
     currentIndex = index;
@@ -273,6 +287,7 @@
   }
 
   function updateTimer() {
+    if (paused) return;
     const remaining = Math.ceil((deadline - Date.now()) / 1000);
     const totalSec = getPaperDurationSeconds();
     const warnThreshold = Math.min(300, Math.max(30, Math.floor(totalSec * 0.25)));
@@ -282,6 +297,88 @@
       clearInterval(timerInterval);
       submitTest(true);
     }
+  }
+
+  function syncPauseUI() {
+    if (pauseTestBtn) {
+      pauseTestBtn.classList.toggle('is-paused', paused);
+      pauseTestBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      const label = paused ? 'Resume test' : 'Pause test';
+      pauseTestBtn.title = label;
+      pauseTestBtn.setAttribute('aria-label', label);
+      const pauseIcon = pauseTestBtn.querySelector('.pause-icon');
+      const playIcon = pauseTestBtn.querySelector('.play-icon');
+      if (pauseIcon) pauseIcon.hidden = paused;
+      if (playIcon) playIcon.hidden = !paused;
+    }
+    if (timerBox) {
+      timerBox.classList.toggle('paused', paused);
+      if (paused) timerBox.classList.remove('warning');
+      const timerLabel = timerBox.querySelector('.timer-label');
+      if (timerLabel) timerLabel.textContent = paused ? 'PAUSED' : 'TIME LEFT';
+    }
+    if (questionCard) questionCard.hidden = paused;
+    if (questionActionsDock) questionActionsDock.hidden = paused;
+    if (pauseOverlayCard) pauseOverlayCard.hidden = !paused;
+    if (palette) palette.classList.toggle('is-paused', paused);
+    if (paused) {
+      const remSec = Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
+      if (timerEl) timerEl.textContent = formatTime(remSec);
+      const pausedTimeEl = el('pausedTimeValue');
+      if (pausedTimeEl) pausedTimeEl.textContent = formatTime(remSec);
+      const count = Object.keys(answers).filter(key => answers[key]).length;
+      const pausedAnsEl = el('pausedAnsweredValue');
+      if (pausedAnsEl) pausedAnsEl.textContent = `${count} / ${questions.length}`;
+    }
+  }
+
+  function persistPauseToServer() {
+    if (!isLoggedIn) return Promise.resolve();
+    const remSec = Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
+    return fetch(`/api/attempt/pause/${paperId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        answers,
+        marked,
+        remaining_seconds: remSec,
+        current_index: currentIndex,
+      }),
+    }).catch(() => {});
+  }
+
+  function pauseTest() {
+    if (!started || resultData || submitting || paused) return;
+    const rem = deadline > 0
+      ? Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
+      : Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
+    remainingSecondsPaused = rem;
+    paused = true;
+    deadline = 0;
+    clearInterval(timerInterval);
+    timerInterval = null;
+    saveState();
+    persistPauseToServer();
+    if (isMobileViewport()) closePalette(testLayout, 'paletteBackdrop');
+    syncPauseUI();
+    showToast('Test paused. Click Play (▶) anytime to resume.');
+  }
+
+  function resumeTest() {
+    if (!started || resultData || submitting || !paused) return;
+    const sec = Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
+    paused = false;
+    remainingSecondsPaused = 0;
+    deadline = Date.now() + sec * 1000;
+    saveState();
+    if (isLoggedIn) {
+      fetch(`/api/attempt/resume/${paperId}`, { method: 'POST' }).catch(() => {});
+    }
+    syncPauseUI();
+    renderQuestion();
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 1000);
+    showToast('Test resumed.');
   }
 
   function setUpSectionFilter() {
@@ -340,7 +437,11 @@
   function renderResults(data) {
     resultData = data;
     started = true;
+    paused = false;
+    remainingSecondsPaused = 0;
     clearInterval(timerInterval);
+    timerInterval = null;
+    syncPauseUI();
     saveState();
 
     testLayout.classList.remove('palette-open');
@@ -595,6 +696,8 @@
   function startExam() {
     if (started || resultData) return;
     started = true;
+    paused = false;
+    remainingSecondsPaused = 0;
     deadline = Date.now() + getPaperDurationSeconds() * 1000;
     saveState();
     fetch(`/api/attempt/start/${paperId}`, { method: 'POST' }).catch(() => {});
@@ -610,6 +713,7 @@
     testLayout.hidden = false;
     timerBox.hidden = false;
 
+    syncPauseUI();
     renderQuestion();
     updateTimer();
     timerInterval = setInterval(updateTimer, 1000);
@@ -627,9 +731,35 @@
       startExam();
     });
 
+    if (pauseTestBtn) {
+      pauseTestBtn.addEventListener('click', () => {
+        if (paused) resumeTest();
+        else pauseTest();
+      });
+    }
+    if (resumeTestBtn) {
+      resumeTestBtn.addEventListener('click', () => resumeTest());
+    }
+    if (pauseExitBtn) {
+      pauseExitBtn.addEventListener('click', async (event) => {
+        if (started && !resultData && paused) {
+          event.preventDefault();
+          saveState();
+          await persistPauseToServer();
+          window.location.href = pauseExitBtn.href;
+        }
+      });
+    }
+
     headerBackLink.addEventListener('click', async (event) => {
       if (started && !resultData) {
         event.preventDefault();
+        if (paused) {
+          saveState();
+          await persistPauseToServer();
+          window.location.href = headerBackLink.href;
+          return;
+        }
         await submitTest(true, true);
         window.location.href = headerBackLink.href;
       }
@@ -704,10 +834,30 @@
       }
     });
 
-    // If the user leaves, closes, or refreshes after starting, save state and keepalive-submit.
+    // If the user leaves, closes, or refreshes after starting:
+    // keep paused progress intact when paused; otherwise save & auto-submit.
     window.addEventListener('pagehide', () => {
       if (started && !resultData && !submitting) {
         saveState();
+        if (paused) {
+          if (isLoggedIn && navigator.sendBeacon) {
+            navigator.sendBeacon(
+              `/api/attempt/pause/${paperId}`,
+              new Blob(
+                [
+                  JSON.stringify({
+                    answers,
+                    marked,
+                    remaining_seconds: Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds())),
+                    current_index: currentIndex,
+                  }),
+                ],
+                { type: 'application/json' },
+              ),
+            );
+          }
+          return;
+        }
         if (navigator.sendBeacon) {
           const endpoint = isLoggedIn ? `/api/submit/${paperId}` : `/api/pending-submit/${paperId}`;
           navigator.sendBeacon(
@@ -750,14 +900,34 @@
         answers = serverAttempt.answers || {};
         marked = serverAttempt.marked || [];
         started = true;
+        paused = false;
         resultData = serverAttempt.result;
         try { localStorage.removeItem(guestStorageKey); } catch (_) {}
+      } else if (isLoggedIn && serverAttempt && serverAttempt.started && serverAttempt.paused) {
+        answers = serverAttempt.answers || (saved && saved.answers) || {};
+        marked = serverAttempt.marked || (saved && saved.marked) || [];
+        currentIndex = Math.max(
+          0,
+          Math.min(questions.length - 1, Number(serverAttempt.current_index ?? (saved && saved.currentIndex) ?? 0))
+        );
+        remainingSecondsPaused = Math.max(
+          1,
+          Number(serverAttempt.remaining_seconds || (saved && saved.remainingSeconds) || getPaperDurationSeconds())
+        );
+        started = true;
+        paused = true;
+        deadline = 0;
+        resultData = null;
       } else if (saved && !serverResetForReattempt) {
         answers = saved.answers || {};
         marked = saved.marked || [];
         currentIndex = Math.max(0, Math.min(questions.length - 1, Number(saved.currentIndex || 0)));
         deadline = Number(saved.deadline || 0);
         started = Boolean(saved.started || (serverAttempt && serverAttempt.started));
+        paused = Boolean(saved.paused && (!serverAttempt || !serverAttempt.started || serverAttempt.paused));
+        remainingSecondsPaused = paused
+          ? Math.max(1, Number(saved.remainingSeconds || getPaperDurationSeconds()))
+          : 0;
         const validSavedResult = saved.result && Array.isArray(saved.result.review) ? saved.result : null;
         resultData = isLoggedIn ? validSavedResult : null;
       } else if (serverAttempt && serverAttempt.started) {
@@ -797,7 +967,20 @@
         return;
       }
 
-      // If started previously and exited/reloaded, auto-submit immediately (or redirect guest to login).
+      // Restore paused test directly into Paused screen (frozen timer until user clicks Play).
+      if (started && paused) {
+        document.body.classList.remove('result-mode', 'instructions-mode');
+        if (bootCard) bootCard.hidden = true;
+        instructionsLayout.hidden = true;
+        resultLayout.hidden = true;
+        testLayout.hidden = false;
+        timerBox.hidden = false;
+        renderQuestion();
+        syncPauseUI();
+        return;
+      }
+
+      // If started previously and exited/reloaded without pausing, auto-submit immediately.
       if (started) {
         await submitTest(true, false);
         return;

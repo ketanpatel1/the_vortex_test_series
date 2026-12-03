@@ -922,12 +922,18 @@ def _doc_to_attempt(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
     submitted = bool(doc.get("submitted", False))
+    paused = bool(doc.get("paused", False)) and not submitted
+    raw_remaining = doc.get("remaining_seconds")
+    remaining_seconds = int(raw_remaining) if raw_remaining is not None else None
     return {
         "id": int(doc["id"]),
         "user_id": int(doc["user_id"]),
         "paper_id": int(doc["paper_id"]),
         "started": bool(doc.get("started", True)),
         "submitted": submitted,
+        "paused": paused,
+        "remaining_seconds": remaining_seconds,
+        "current_index": max(0, int(doc.get("current_index") or 0)),
         "attempt_count": int(doc.get("attempt_count", 1 if submitted else 0)),
         "score": doc.get("score"),
         "max_score": doc.get("max_score"),
@@ -935,6 +941,7 @@ def _doc_to_attempt(doc: dict[str, Any] | None) -> dict[str, Any] | None:
         "marked": doc.get("marked") or [],
         "result": doc.get("result"),
         "started_at": doc.get("started_at"),
+        "paused_at": doc.get("paused_at") if paused else None,
         "submitted_at": doc.get("submitted_at"),
     }
 
@@ -1253,6 +1260,9 @@ def mark_attempt_started(user_id: int, paper_id: int) -> None:
                 "paper_id": pid,
                 "started": True,
                 "submitted": False,
+                "paused": False,
+                "remaining_seconds": None,
+                "current_index": 0,
                 "score": None,
                 "max_score": None,
                 "correct_count": None,
@@ -1262,11 +1272,85 @@ def mark_attempt_started(user_id: int, paper_id: int) -> None:
                 "marked": [],
                 "result": None,
                 "started_at": _utc_now(),
+                "paused_at": None,
                 "submitted_at": None,
             }
         )
     except DuplicateKeyError:
         logger.debug("attempt_already_started", extra={"user_id": uid, "paper_id": pid})
+
+
+def save_paused_attempt(
+    user_id: int,
+    paper_id: int,
+    *,
+    answers: dict[str, Any],
+    marked: list[Any],
+    remaining_seconds: int,
+    current_index: int = 0,
+) -> dict[str, Any] | None:
+    """Persist an in-progress paused test so the student can resume later without auto-submitting."""
+    database = get_db()
+    uid = int(user_id)
+    pid = int(paper_id)
+    now = _utc_now()
+    attempts = database["attempts"]
+    pause_fields = {
+        "started": True,
+        "submitted": False,
+        "paused": True,
+        "remaining_seconds": max(1, int(remaining_seconds)),
+        "current_index": max(0, int(current_index)),
+        "answers": answers,
+        "marked": marked,
+        "paused_at": now,
+    }
+    updated = attempts.find_one_and_update(
+        {"user_id": uid, "paper_id": pid, "submitted": {"$ne": True}},
+        {"$set": pause_fields},
+        return_document=ReturnDocument.AFTER,
+    )
+    if updated is not None:
+        return _doc_to_attempt(updated)
+    if attempts.find_one({"user_id": uid, "paper_id": pid}, {"_id": 1}) is not None:
+        return None
+    attempt_id = _next_seq(database, "attempts")
+    doc = {
+        "id": attempt_id,
+        "user_id": uid,
+        "paper_id": pid,
+        "attempt_count": 0,
+        "score": None,
+        "max_score": None,
+        "correct_count": None,
+        "wrong_count": None,
+        "unanswered_count": None,
+        "result": None,
+        "started_at": now,
+        "submitted_at": None,
+        **pause_fields,
+    }
+    try:
+        attempts.insert_one(doc)
+        return _doc_to_attempt(doc)
+    except DuplicateKeyError:
+        updated_retry = attempts.find_one_and_update(
+            {"user_id": uid, "paper_id": pid, "submitted": {"$ne": True}},
+            {"$set": pause_fields},
+            return_document=ReturnDocument.AFTER,
+        )
+        return _doc_to_attempt(updated_retry)
+
+
+def resume_paused_attempt(user_id: int, paper_id: int) -> dict[str, Any] | None:
+    """Clear the paused flag when a student resumes an in-progress attempt."""
+    database = get_db()
+    updated = database["attempts"].find_one_and_update(
+        {"user_id": int(user_id), "paper_id": int(paper_id), "submitted": {"$ne": True}},
+        {"$set": {"started": True, "paused": False, "paused_at": None, "resumed_at": _utc_now()}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return _doc_to_attempt(updated)
 
 
 def save_attempt_submission(
@@ -1286,6 +1370,9 @@ def save_attempt_submission(
     update_fields = {
         "started": True,
         "submitted": True,
+        "paused": False,
+        "remaining_seconds": None,
+        "paused_at": None,
         "score": result_data["score"],
         "max_score": result_data["max_score"],
         "correct_count": result_data["correct"],
@@ -1344,9 +1431,13 @@ def reset_attempt_for_reattempt(
                 "attempt_count": count,
                 "started": False,
                 "submitted": False,
+                "paused": False,
+                "remaining_seconds": None,
+                "current_index": 0,
                 "answers": {},
                 "marked": [],
                 "result": None,
+                "paused_at": None,
                 "submitted_at": None,
             }
         },

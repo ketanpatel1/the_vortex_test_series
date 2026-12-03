@@ -1704,8 +1704,11 @@ def test_page(paper_id: int):
     has_submitted_attempt = bool(
         attempt and attempt.get("submitted") and attempt.get("result")
     )
+    has_paused_attempt = bool(
+        attempt and attempt.get("started") and attempt.get("paused") and not has_submitted_attempt
+    )
     has_started_attempt = bool(
-        attempt and attempt.get("started") and not has_submitted_attempt
+        attempt and attempt.get("started") and not has_submitted_attempt and not has_paused_attempt
     )
     info = _paper_shift_info(paper)
     dur = _paper_duration_meta(paper)
@@ -1723,6 +1726,7 @@ def test_page(paper_id: int):
         marks_correct=MARKS_PER_CORRECT,
         marks_wrong=MARKS_PER_WRONG,
         has_submitted_attempt=has_submitted_attempt,
+        has_paused_attempt=has_paused_attempt,
         has_started_attempt=has_started_attempt,
         paper_payload=paper_payload,
     )
@@ -1932,24 +1936,81 @@ def paper_api(paper_id: int):
     return jsonify(_build_client_paper_payload(paper, attempt=attempt))
 
 
-@app.post("/api/attempt/start/<int:paper_id>")
-def start_attempt_api(paper_id: int):
+def _get_accessible_paper_or_json_error(paper_id: int) -> tuple[dict | None, tuple[Any, int] | None]:
     paper = get_paper(paper_id)
     if paper is None:
-        return jsonify({"error": "Paper not found"}), 404
+        return None, (jsonify({"error": "Paper not found"}), 404)
     if _is_hard_paper(paper) and not _is_user_pro(g.current_user):
-        return jsonify(
-            {
-                "error": _pro_access_denied_message(
-                    g.current_user,
-                    default_msg=_paper_lock_default_message(paper),
-                ),
-                "upgrade_url": url_for("pro_pricing_page"),
-            }
-        ), 403
+        return None, (
+            jsonify(
+                {
+                    "error": _pro_access_denied_message(
+                        g.current_user,
+                        default_msg=_paper_lock_default_message(paper),
+                    ),
+                    "upgrade_url": url_for("pro_pricing_page"),
+                }
+            ),
+            403,
+        )
+    return paper, None
+
+
+@app.post("/api/attempt/start/<int:paper_id>")
+def start_attempt_api(paper_id: int):
+    paper, err_resp = _get_accessible_paper_or_json_error(paper_id)
+    if err_resp is not None:
+        return err_resp
     if g.current_user is not None:
         db.mark_attempt_started(g.current_user["id"], paper_id)
     return jsonify({"status": "started"})
+
+
+@app.post("/api/attempt/pause/<int:paper_id>")
+def pause_attempt_api(paper_id: int):
+    """Persist an in-progress paused test snapshot (answers, marked, remaining time, current index)."""
+    paper, err_resp = _get_accessible_paper_or_json_error(paper_id)
+    if err_resp is not None or paper is None:
+        return err_resp
+
+    payload = request.get_json(silent=True) or {}
+    raw_answers = payload.get("answers", {})
+    raw_marked = payload.get("marked", [])
+    if not isinstance(raw_answers, dict):
+        raw_answers = {}
+    if not isinstance(raw_marked, list):
+        raw_marked = []
+    default_sec = int(paper.get("duration_seconds") or (int(paper.get("duration_minutes") or 120) * 60))
+    try:
+        remaining_seconds = max(1, min(default_sec or 86400, int(payload.get("remaining_seconds") or default_sec or 1)))
+    except (TypeError, ValueError):
+        remaining_seconds = max(1, default_sec)
+    try:
+        current_index = max(0, int(payload.get("current_index") or 0))
+    except (TypeError, ValueError):
+        current_index = 0
+
+    if g.current_user is not None:
+        db.save_paused_attempt(
+            g.current_user["id"],
+            paper_id,
+            answers=raw_answers,
+            marked=raw_marked,
+            remaining_seconds=remaining_seconds,
+            current_index=current_index,
+        )
+    return jsonify({"status": "paused", "remaining_seconds": remaining_seconds})
+
+
+@app.post("/api/attempt/resume/<int:paper_id>")
+def resume_attempt_api(paper_id: int):
+    """Clear the paused flag when the user resumes an in-progress attempt."""
+    _, err_resp = _get_accessible_paper_or_json_error(paper_id)
+    if err_resp is not None:
+        return err_resp
+    if g.current_user is not None:
+        db.resume_paused_attempt(g.current_user["id"], paper_id)
+    return jsonify({"status": "resumed"})
 
 
 @app.post("/api/paper/<int:paper_id>/reattempt")

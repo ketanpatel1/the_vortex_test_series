@@ -1359,7 +1359,7 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
-    assert 'test.js?v=4' in fresh_html
+    assert 'test.js?v=5' in fresh_html
     fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
     assert fresh_match is not None
     fresh_payload = _json.loads(fresh_match.group(1))
@@ -3763,6 +3763,140 @@ def test_performance_projection_single_paper_init_and_static_gzip(monkeypatch):
     assert home_gz.headers.get("Content-Encoding") == "gzip"
     assert len(home_gz.data) < len(home_plain.data)
     assert _gzip.decompress(home_gz.data) == home_plain.data
+
+
+def test_test_pause_play_button_placement_and_resume_lifecycle():
+    css_text = (Path(vortex_app.app.static_folder) / "style.css").read_text(encoding="utf-8")
+    assert css_text.count("{") == css_text.count("}")
+    assert ".palette-pause-btn" in css_text
+    assert ".pause-overlay-card" in css_text
+
+    test_js_text = (Path(vortex_app.app.static_folder) / "js" / "test.js").read_text(encoding="utf-8")
+    assert "pauseTest" in test_js_text and "resumeTest" in test_js_text
+    assert "/api/attempt/pause/" in test_js_text
+    assert "/api/attempt/resume/" in test_js_text
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "title": "Free Long Test",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 10,
+                    "duration_seconds": 600,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Q1",
+                            "options": [{"id": i, "text": f"O{i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 2,
+                        },
+                        {
+                            "number": 2,
+                            "section": "Reasoning",
+                            "text": "Q2",
+                            "options": [{"id": i, "text": f"O{i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 3,
+                        },
+                    ],
+                },
+                {
+                    "id": 9501,
+                    "series": "cce_chapter",
+                    "subject_slug": "reasoning",
+                    "subject_label": "Reasoning",
+                    "chapter_number": 1,
+                    "display_num": 1,
+                    "title": "01. Series",
+                    "date": "CCE 2026 PYQs",
+                    "time": "40s/Q",
+                    "duration_minutes": 1,
+                    "duration_seconds": 80,
+                    "is_pro": True,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Locked Q1",
+                            "options": [{"id": i, "text": f"O{i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    user = db.create_user("Pause Tester", "pause@example.com", "Password123", phone="9876500912")
+    client = vortex_app.app.test_client()
+    csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "pause@example.com", "password": "Password123"},
+    )
+
+    html = client.get("/test/1").get_data(as_text=True)
+    # Pause/Play button sits directly to the left of YOUR PROGRESS / Question palette in test sidebar
+    sidebar_chunk = html.split('id="testSidebar"', 1)[1].split("</aside>", 1)[0]
+    p_btn_pos = sidebar_chunk.find('id="pauseTestBtn"')
+    progress_pos = sidebar_chunk.find("YOUR PROGRESS")
+    heading_pos = sidebar_chunk.find("Question palette")
+    hide_pos = sidebar_chunk.find('id="paletteHideBtn"')
+    assert 0 <= p_btn_pos < progress_pos < heading_pos < hide_pos
+    assert 'id="pauseOverlayCard"' in html
+    assert 'id="resumeTestBtn"' in html
+    assert 'id="pauseExitBtn"' in html
+
+    # Locked Pro paper rejects pause/resume calls
+    assert client.post("/api/attempt/pause/9501", json={"remaining_seconds": 30}).status_code == 403
+    assert client.post("/api/attempt/resume/9501").status_code == 403
+
+    # Start attempt, then pause midway and verify paused state persists across reload
+    assert client.post("/api/attempt/start/1").status_code == 200
+    pause_res = client.post(
+        "/api/attempt/pause/1",
+        json={"answers": {"1": 2}, "marked": [2], "remaining_seconds": 185, "current_index": 1},
+    )
+    assert pause_res.status_code == 200
+    assert pause_res.get_json()["remaining_seconds"] == 185
+
+    reopen_html = client.get("/test/1").get_data(as_text=True)
+    assert "Restoring your paused test" in reopen_html
+    paper_state = client.get("/api/paper/1").get_json()["attempt"]
+    assert paper_state["started"] is True
+    assert paper_state["submitted"] is False
+    assert paper_state["paused"] is True
+    assert paper_state["remaining_seconds"] == 185
+    assert paper_state["current_index"] == 1
+    assert paper_state["answers"] == {"1": 2}
+    assert paper_state["marked"] == [2]
+
+    # Resume clears paused flag; submit clears paused flag and prevents late pause overwrites
+    resumed = client.post("/api/attempt/resume/1")
+    assert resumed.status_code == 200
+    assert resumed.get_json()["status"] == "resumed"
+    after_resume = client.get("/api/paper/1").get_json()["attempt"]
+    assert after_resume["paused"] is False
+
+    sub_res = client.post("/api/submit/1", json={"answers": {"1": 2, "2": 3}, "marked": [2]})
+    assert sub_res.status_code == 200
+    assert sub_res.get_json()["correct"] == 2
+
+    client.post("/api/attempt/pause/1", json={"answers": {}, "remaining_seconds": 10})
+    final_attempt = db.get_attempt(user["id"], 1)
+    assert final_attempt is not None
+    assert final_attempt["submitted"] is True
+    assert final_attempt["paused"] is False
+    assert final_attempt["answers"] == {"1": 2, "2": 3}
+
 
 
 

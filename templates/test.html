@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ display_title }} · The Vortex</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=17">
 </head>
 <body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
@@ -15,7 +15,7 @@
         <strong>{{ display_title }}</strong>
         <small>{{ paper.question_count }} Questions · {{ duration_label_en }}</small>
       </div>
-      <div class="timer-box" id="timerBox"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
+      <div class="timer-box" id="timerBox"{% if has_submitted_attempt or has_started_attempt or has_paused_attempt %} hidden{% endif %}>
         <span class="timer-label">TIME LEFT</span>
         <strong id="timer">{{ '%02d:%02d:%02d'|format(duration_seconds // 3600, (duration_seconds % 3600) // 60, duration_seconds % 60) }}</strong>
       </div>
@@ -79,16 +79,16 @@
       {% endif %}
 {% endmacro %}
 
-  <main class="instructions-layout" id="testBootCard"{% if not has_started_attempt %} hidden{% endif %}>
+  <main class="instructions-layout" id="testBootCard"{% if not (has_started_attempt or has_paused_attempt) %} hidden{% endif %}>
     <section class="instructions-card">
-      <p class="empty-search" id="testBootMessage">Loading your question &amp; answer sheet…</p>
+      <p class="empty-search" id="testBootMessage">{% if has_paused_attempt %}Restoring your paused test…{% else %}Loading your question &amp; answer sheet…{% endif %}</p>
       <div class="result-actions" id="testBootActions" hidden>
         <a class="button button-outline" href="{{ series_url or '/cce-test-series' }}">← Back to all papers</a>
       </div>
     </section>
   </main>
 
-  <main class="instructions-layout" id="instructionsLayout"{% if has_submitted_attempt or has_started_attempt %} hidden{% endif %}>
+  <main class="instructions-layout" id="instructionsLayout"{% if has_submitted_attempt or has_started_attempt or has_paused_attempt %} hidden{% endif %}>
     <section class="instructions-card">
       <div class="instructions-head">
         <span class="eyebrow">{{ series_label or 'TEST SERIES' }} · {{ ('CHAPTER ' ~ display_num) if paper.series == 'cce_chapter' else ('PAPER ' ~ display_num) }} · EXAM DETAILS / પરીક્ષાની વિગતો</span>
@@ -111,12 +111,12 @@
           <span class="inst-gu">કોઈપણ પ્રશ્ન નંબર પર જવા અથવા <strong>Answered</strong> અને <strong>Review</strong> સ્થિતિ જોવા માટે જમણી બાજુની Question Palette નો ઉપયોગ કરો.</span>
         </li>
         <li>
-          <span class="inst-en"><strong>Single attempt only:</strong> Once you start the exam, you cannot pause, resume, or restart it.</span>
-          <span class="inst-gu"><strong>ફક્ત એક જ પ્રયત્ન:</strong> એકવાર પરીક્ષા શરૂ કર્યા પછી તેને રોકી (Pause), ફરી શરૂ (Resume) કે રીસ્ટાર્ટ કરી શકાશે નહીં.</span>
+          <span class="inst-en"><strong>Pause &amp; Resume anytime:</strong> Use the <strong>Pause (⏸)</strong> button beside Question Palette to freeze your timer and continue later.</span>
+          <span class="inst-gu"><strong>Pause અને Resume સુવિધા:</strong> લાંબા ટેસ્ટમાં બ્રેક લેવા માટે Question Palette ની બાજુના <strong>Pause (⏸)</strong> બટનથી ટાઈમર અટકાવી શકો છો અને પછીથી ફરી શરૂ કરી શકો છો.</span>
         </li>
         <li>
-          <span class="inst-en">If you exit, refresh, or navigate away after starting, the test will be <strong>automatically submitted</strong> and on your next visit you will only be able to view the answers.</span>
-          <span class="inst-gu">પરીક્ષા શરૂ કર્યા પછી જો તમે બહાર નીકળશો, પેજ રિફ્રેશ કરશો અથવા પાછા જશો, તો ટેસ્ટ <strong>આપોઆપ સબમિટ</strong> થઈ જશે અને આગલી વખતે તમે ફક્ત જવાબો જ જોઈ શકશો.</span>
+          <span class="inst-en">If you exit, refresh, or navigate away <strong>without pausing</strong>, the test will be automatically submitted and on your next visit you will only view the answers.</span>
+          <span class="inst-gu">જો તમે ટેસ્ટને <strong>Pause કર્યા વગર</strong> બહાર નીકળશો કે પેજ રિફ્રેશ કરશો, તો ટેસ્ટ આપોઆપ સબમિટ થઈ જશે અને આગલી વખતે ફક્ત જવાબો જ જોઈ શકશો.</span>
         </li>
       </ul>
 
@@ -159,7 +159,27 @@
         <div class="options-list" id="optionsList"></div>
       </article>
 
-      <div class="question-actions-dock">
+      <article class="pause-overlay-card" id="pauseOverlayCard" hidden aria-live="polite">
+        <span class="eyebrow">TEST PAUSED · PROGRESS SAVED</span>
+        <h2>Test paused midway</h2>
+        <p class="pause-overlay-desc">Your timer is frozen and all answered / marked questions are saved. Click <strong>Resume Test</strong> or the Play (▶) icon in Question Palette to continue.</p>
+        <div class="pause-meta-row">
+          <div class="pause-meta-chip">
+            <span>Time Remaining</span>
+            <strong id="pausedTimeValue">00:00:00</strong>
+          </div>
+          <div class="pause-meta-chip">
+            <span>Questions Answered</span>
+            <strong id="pausedAnsweredValue">0 / {{ paper.question_count }}</strong>
+          </div>
+        </div>
+        <div class="pause-actions-row">
+          <button type="button" class="button button-primary" id="resumeTestBtn">▶ Resume Test</button>
+          <a href="{{ series_url or '/cce-test-series' }}" class="button button-outline" id="pauseExitBtn">← Save Pause &amp; Exit</a>
+        </div>
+      </article>
+
+      <div class="question-actions-dock" id="questionActionsDock">
         <div class="question-actions-inner">
           <div class="question-actions">
             <button class="button button-outline" id="previousBtn" type="button">← Previous</button>
@@ -179,7 +199,23 @@
     <aside class="test-sidebar" id="testSidebar">
       <div class="sidebar-card">
         <div class="sidebar-heading">
-          <div><span class="eyebrow">YOUR PROGRESS</span><h2>Question palette</h2></div>
+          <button
+            type="button"
+            class="palette-pause-btn"
+            id="pauseTestBtn"
+            title="Pause test"
+            aria-label="Pause test"
+            aria-pressed="false"
+          >
+            <svg class="pause-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <rect x="3" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"></rect>
+              <rect x="9.5" y="2.5" width="3.5" height="11" rx="1" fill="currentColor"></rect>
+            </svg>
+            <svg class="play-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" hidden>
+              <path d="M4 2.5v11l9-5.5-9-5.5Z" fill="currentColor"></path>
+            </svg>
+          </button>
+          <div class="sidebar-heading-title"><span class="eyebrow">YOUR PROGRESS</span><h2>Question palette</h2></div>
           <button type="button" class="palette-collapse-btn" id="paletteHideBtn" title="Hide question palette" aria-label="Hide question palette">&gt;</button>
         </div>
         <div class="legend-grid">
@@ -194,20 +230,20 @@
         <div class="sidebar-progress"><div class="progress-track"><span id="progressFill"></span></div><small id="progressText">0% answered</small></div>
         <button class="button button-danger submit-wide" id="submitBtn" type="button">Submit test</button>
       </div>
-      <div class="sidebar-note"><strong>Single Attempt</strong><p>Exiting or closing this page after starting will submit your test automatically.</p></div>
+      <div class="sidebar-note"><strong>Pause Anytime</strong><p>Use the ⏸ Pause button beside Question palette to freeze your timer &amp; continue later. Exiting without pausing submits your test.</p></div>
     </aside>
   </main>
 
   <main class="result-layout" id="resultLayout"{% if not has_submitted_attempt %} hidden{% endif %}>
     <script>
       (function () {
-        if ({{ 'true' if (has_submitted_attempt or has_started_attempt) else 'false' }}) return;
+        if ({{ 'true' if (has_submitted_attempt or has_started_attempt or has_paused_attempt) else 'false' }}) return;
         try {
           var key = 'the-vortex-u{{ current_user.id if current_user else 0 }}-paper-{{ paper.id }}';
           var raw = localStorage.getItem(key);
           if (raw) {
             var parsed = JSON.parse(raw);
-            if (parsed && (parsed.result || parsed.started)) {
+            if (parsed && (parsed.result || parsed.started || parsed.paused)) {
               var inst = document.getElementById('instructionsLayout');
               var boot = document.getElementById('testBootCard');
               var tbox = document.getElementById('timerBox');
@@ -313,6 +349,6 @@
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=4"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=5"></script>
 </body>
 </html>
