@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>Pro Mode ₹99 · The Vortex</title>
+{% set seo_title = 'Pro Mode (₹99 · ' ~ pro_plan_days ~ ' Days) · The Vortex Test Series' %}
+{% set seo_desc = 'Unlock all Hard papers (21–40), ' ~ chapter_count ~ ' CCE Chapter-wise PYQ tests, and 2 attempts per paper for ₹99 (' ~ pro_plan_days ~ ' days).' %}
+{% include '_seo_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 

@@ -7,7 +7,9 @@
   <meta name="theme-color" content="#172554" />
   <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>{{ page_meta.title }} — The Vortex</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
+{% set seo_title = page_meta.title ~ ' · The Vortex Test Series' %}
+{% set seo_desc = page_meta.subtitle or (page_meta.title ~ ' information for The Vortex Test Series.') %}
+{% include '_seo_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15" />
 </head>
 

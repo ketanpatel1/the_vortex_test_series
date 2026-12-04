@@ -3898,6 +3898,126 @@ def test_test_pause_play_button_placement_and_resume_lifecycle():
     assert final_attempt["answers"] == {"1": 2, "2": 3}
 
 
+def test_seo_sitemap_robots_llms_opengraph_and_webmaster_verification(monkeypatch):
+    import xml.etree.ElementTree as ET
+
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "series": "cce",
+                    "title": "Paper 1",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 120,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Q1",
+                            "options": [{"id": i, "text": f"O{i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+                {
+                    "id": 25,
+                    "series": "cce",
+                    "title": "Paper 25",
+                    "date": "27/09/2026",
+                    "time": "1:00 PM - 3:00 PM",
+                    "duration_minutes": 120,
+                    "is_pro": True,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": 1,
+                            "section": "Reasoning",
+                            "text": "Locked Q1",
+                            "options": [{"id": i, "text": f"O{i}", "images": []} for i in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                    ],
+                },
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    monkeypatch.setenv("VORTEX_GOOGLE_SITE_VERIFICATION", '<meta name="google-site-verification" content="g_token_12345" />')
+    monkeypatch.setenv("VORTEX_BING_SITE_VERIFICATION", "bing_token_67890")
+    monkeypatch.setenv("VORTEX_GOOGLE_VERIFICATION_FILE", "google1234567890abcdef.html")
+    monkeypatch.delenv("VORTEX_SITE_URL", raising=False)
+
+    anon = vortex_app.app.test_client()
+    proxy_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vortex.example.in"}
+
+    # 1 & 5. Google Search Console + Bing Webmaster meta tags & Google HTML verification file + /health
+    home_res = anon.get("/", headers=proxy_headers)
+    assert home_res.status_code == 200
+    home_html = home_res.get_data(as_text=True)
+    assert '<meta name="google-site-verification" content="g_token_12345">' in home_html
+    assert '<meta name="msvalidate.01" content="bing_token_67890">' in home_html
+    assert '<link rel="canonical" href="https://vortex.example.in/">' in home_html
+    assert '<meta name="robots" content="index, follow">' in home_html
+
+    # 4. Open Graph + Twitter Card + JSON-LD preview tags on public pages, and noindex on private/auth pages
+    assert '<meta property="og:title"' in home_html
+    assert '<meta property="og:description"' in home_html
+    assert '<meta property="og:url" content="https://vortex.example.in/">' in home_html
+    assert '<meta property="og:image" content="https://vortex.example.in/static/vortex-logo.jpg?v=2">' in home_html
+    assert '<meta name="twitter:card" content="summary">' in home_html
+    assert '"@type": "EducationalOrganization"' in home_html
+
+    pro_html = anon.get("/pro", headers=proxy_headers).get_data(as_text=True)
+    assert '<meta property="og:url" content="https://vortex.example.in/pro">' in pro_html
+
+    login_html = anon.get("/login", headers=proxy_headers).get_data(as_text=True)
+    assert '<meta name="robots" content="noindex, nofollow">' in login_html
+    assert '<meta property="og:title"' in login_html
+
+    gfile_ok = anon.get("/google1234567890abcdef.html")
+    assert gfile_ok.status_code == 200
+    assert gfile_ok.get_data(as_text=True) == "google-site-verification: google1234567890abcdef.html"
+    assert anon.get("/googlewrongfile123456.html").status_code == 404
+
+    health_json = anon.get("/health").get_json()
+    assert health_json["seo_google_verification_set"] is True
+    assert health_json["seo_bing_verification_set"] is True
+
+    # 2. robots.txt + valid XML /sitemap.xml containing hubs, subjects & free paper (excluding locked Pro paper)
+    robots_res = anon.get("/robots.txt", headers=proxy_headers)
+    assert robots_res.status_code == 200
+    robots_txt = robots_res.get_data(as_text=True)
+    assert "Disallow: /admin" in robots_txt
+    assert "Sitemap: https://vortex.example.in/sitemap.xml" in robots_txt
+
+    sm_res = anon.get("/sitemap.xml", headers=proxy_headers)
+    assert sm_res.status_code == 200
+    assert "xml" in sm_res.mimetype
+    root = ET.fromstring(sm_res.get_data(as_text=True))
+    locs = {el.text for el in root.findall(".//{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+    assert "https://vortex.example.in/" in locs
+    assert "https://vortex.example.in/cce-test-series" in locs
+    assert "https://vortex.example.in/cce-test-series/chapter-test/reasoning" in locs
+    assert "https://vortex.example.in/test/1" in locs
+    assert "https://vortex.example.in/test/25" not in locs
+
+    # 3. /llms.txt structured Markdown overview for AI crawlers
+    llms_res = anon.get("/llms.txt", headers=proxy_headers)
+    assert llms_res.status_code == 200
+    assert "text/plain" in llms_res.mimetype
+    llms_body = llms_res.get_data(as_text=True)
+    assert "# The Vortex Test Series" in llms_body
+    assert "https://vortex.example.in/cce-test-series" in llms_body
+    assert "https://vortex.example.in/sitemap.xml" in llms_body
+
+
+
 
 
 

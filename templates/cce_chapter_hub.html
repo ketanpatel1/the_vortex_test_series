@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Chapter Test (CCE 2026 PYQs) · The Vortex' }}</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+{% set seo_title = page_title or 'CCE Chapter Test (CCE 2026 PYQs) · The Vortex' %}
+{% set seo_desc = 'Practice ' ~ total_chapter_tests ~ ' CCE Chapter-wise PYQ tests across General Knowledge, Maths, Reasoning, Gujarati, and English with Pause & Resume.' %}
+{% include '_seo_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15">
 </head>
 <body class="home-page">

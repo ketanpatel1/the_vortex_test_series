@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#172554" />
   <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>Feedback — The Vortex</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
+{% set seo_title = 'Student Feedback & Suggestions · The Vortex Test Series' %}
+{% set seo_desc = 'Share your feedback, paper requests, or suggestions for The Vortex online mock test series portal.' %}
+{% include '_seo_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15" />
 </head>
 <body class="home-page info-shell-page">

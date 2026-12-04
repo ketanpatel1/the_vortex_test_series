@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#172554">
   <title>{{ page_title or 'CCE Test Series · The Vortex' }}</title>
+{% set seo_title = page_title or series_heading ~ ' · The Vortex' %}
+{% set seo_desc = series_heading ~ ' — ' ~ paper_count ~ ' tests and ' ~ question_count ~ ' questions with instant scoring (+1 / -0.25) and answer review on The Vortex.' %}
+{% include '_seo_head.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=15">
 </head>
 <body class="home-page">

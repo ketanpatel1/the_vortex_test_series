@@ -15,12 +15,14 @@ from decimal import Decimal
 from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape as _xml_escape
 
 from flask import (
     Flask,
     Response,
     abort,
     g,
+    has_request_context,
     jsonify,
     make_response,
     redirect,
@@ -583,7 +585,12 @@ def _safe_next_url(raw_next: str | None) -> str:
 
 @app.before_request
 def load_logged_in_user() -> None:
-    if request.path.startswith("/static/") or request.path == "/health":
+    if request.path.startswith("/static/") or request.path in (
+        "/health",
+        "/robots.txt",
+        "/sitemap.xml",
+        "/llms.txt",
+    ):
         g.current_user = None
         return
     user_id = session.get("user_id")
@@ -640,15 +647,63 @@ def _paper_lock_default_message(paper: dict) -> str:
     return "Pro Mode (₹99 · 99 Days) is required to access Hard papers (Papers 21–40)."
 
 
+_META_CONTENT_ATTR_RE = re.compile(r'content\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+_GOOGLE_VERIFICATION_FILE_RE = re.compile(r"^(google[A-Za-z0-9_-]{8,64})\.html$")
+
+
+def _extract_verification_token(raw_val: str | None) -> str:
+    """Normalize either a raw token or a pasted HTML <meta ... content='...'> tag."""
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    match = _META_CONTENT_ATTR_RE.search(val)
+    if match:
+        return match.group(1).strip()
+    return val.strip('"').strip("'")
+
+
+def _seo_verification_tokens() -> tuple[str, str, str]:
+    """Return (google_meta_token, bing_meta_token, google_verification_filename)."""
+    google_token = _extract_verification_token(os.environ.get("VORTEX_GOOGLE_SITE_VERIFICATION"))
+    bing_token = _extract_verification_token(os.environ.get("VORTEX_BING_SITE_VERIFICATION"))
+    raw_file = (os.environ.get("VORTEX_GOOGLE_VERIFICATION_FILE") or "").strip().lstrip("/")
+    google_file = raw_file if _GOOGLE_VERIFICATION_FILE_RE.match(raw_file) else ""
+    return google_token, bing_token, google_file
+
+
+def _public_base_url() -> str:
+    configured = (os.environ.get("VORTEX_SITE_URL") or "").strip().rstrip("/")
+    if configured:
+        return configured
+    if has_request_context():
+        return request.url_root.rstrip("/")
+    return ""
+
+
 @app.context_processor
 def inject_user() -> dict:
     user = getattr(g, "current_user", None)
+    google_token, bing_token, _ = _seo_verification_tokens()
+    base_url = _public_base_url()
+    canonical = (
+        f"{base_url}{request.path}" if (base_url and has_request_context()) else ""
+    )
+    og_image_url = (
+        f"{base_url}{url_for('static', filename='vortex-logo.jpg')}?v=2"
+        if base_url
+        else f"{url_for('static', filename='vortex-logo.jpg')}?v=2"
+    )
     return {
         "current_user": user,
         "is_pro_user": _is_user_pro(user),
         "pro_plan_days": db.PRO_PLAN_DAYS,
         "app_version": f"v {APP_VERSION}",
         "csrf_token": _get_csrf_token(),
+        "seo_google_verification": google_token,
+        "seo_bing_verification": bing_token,
+        "seo_base_url": base_url,
+        "seo_canonical": canonical,
+        "seo_og_image_url": og_image_url,
     }
 
 
@@ -3355,10 +3410,157 @@ def serve_binary_image(filename: str):
     )
 
 
+def _safe_load_seo_summaries() -> dict[str, dict]:
+    try:
+        return load_all_summaries()
+    except Exception as exc:
+        logger.warning("seo_summary_load_failed: %s", exc)
+        return {}
+
+
+@app.get("/robots.txt")
+def robots_txt():
+    """Serve search crawler directives and dynamic XML sitemap pointer."""
+    base_url = _public_base_url()
+    lines = [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /admin",
+        "Disallow: /api/",
+        "Disallow: /papers",
+        "Disallow: /payment",
+        "Disallow: /profile",
+        "Disallow: /reset-password/",
+        "Disallow: /verify-email/",
+        "Disallow: /verify-pending",
+        "",
+        f"Sitemap: {base_url}/sitemap.xml" if base_url else "Sitemap: /sitemap.xml",
+    ]
+    return Response("\n".join(lines) + "\n", mimetype="text/plain; charset=utf-8")
+
+
+@app.get("/sitemap.xml")
+def sitemap_xml():
+    """Generate a dynamic XML sitemap covering hubs, subjects, info pages, and free papers."""
+    base_url = _public_base_url()
+    urls: list[tuple[str, str, str]] = [
+        ("/", "daily", "1.0"),
+        ("/cce-test-series", "daily", "0.9"),
+        ("/cce-test-series/full-length", "daily", "0.9"),
+        ("/cce-test-series/chapter-test", "daily", "0.9"),
+    ]
+    for subj in CCE_CHAPTER_SUBJECTS:
+        urls.append((f"/cce-test-series/chapter-test/{subj['slug']}", "weekly", "0.85"))
+    urls.extend(
+        [
+            ("/civil-engineering-test", "weekly", "0.85"),
+            ("/gpsc-test-series", "weekly", "0.85"),
+            ("/gpsc-civil-engineering-test", "weekly", "0.85"),
+            ("/pro", "weekly", "0.75"),
+            ("/contact", "monthly", "0.6"),
+            ("/privacy-policy", "monthly", "0.5"),
+            ("/terms", "monthly", "0.5"),
+            ("/feedback", "monthly", "0.5"),
+        ]
+    )
+
+    summaries = _safe_load_seo_summaries()
+    seen_paths: set[str] = {u[0] for u in urls}
+    for ds in summaries.values():
+        for paper in ds.get("papers", []):
+            if not _is_hard_paper(paper):
+                path = f"/test/{int(paper['id'])}"
+                if path not in seen_paths:
+                    seen_paths.add(path)
+                    urls.append((path, "weekly", "0.7"))
+
+    xml_entries = [
+        (
+            "  <url>\n"
+            f"    <loc>{_xml_escape(f'{base_url}{path}')}</loc>\n"
+            f"    <changefreq>{changefreq}</changefreq>\n"
+            f"    <priority>{priority}</priority>\n"
+            "  </url>"
+        )
+        for path, changefreq, priority in urls
+    ]
+    xml_doc = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(xml_entries)
+        + "\n</urlset>\n"
+    )
+    return Response(xml_doc, mimetype="application/xml; charset=utf-8")
+
+
+@app.get("/llms.txt")
+def llms_txt():
+    """Provide structured Markdown site overview for AI search and LLM crawlers."""
+    base_url = _public_base_url()
+    summaries = _safe_load_seo_summaries()
+    cce_papers = summaries.get("cce", {}).get("paper_count", 0)
+    cce_questions = summaries.get("cce", {}).get("question_count", 0)
+    chap_papers = summaries.get("cce_chapter", {}).get("paper_count", 0)
+    chap_questions = summaries.get("cce_chapter", {}).get("question_count", 0)
+    gpsc_papers = summaries.get("gpsc", {}).get("paper_count", 0)
+    civil_papers = summaries.get("civil", {}).get("paper_count", 0)
+    gpsc_civil_papers = summaries.get("gpsc_civil", {}).get("paper_count", 0)
+
+    def _link(path: str) -> str:
+        return f"{base_url}{path}" if base_url else path
+
+    content = f"""# The Vortex Test Series
+
+> Bilingual (English & Gujarati) online CBT mock test portal for Gujarat Government Competitive Exams — including GSSSB CCE 2026 PYQ full-length papers, CCE chapter-wise PYQ tests, GSSSB Civil Engineering, GPSC Prelims, and GPSC Civil Engineering.
+
+## Core Test Series
+
+- [Home Portal]({_link("/")}): Main dashboard with exam categories, latest announcements, and live Vortex performance tracker.
+- [GSSSB CCE Test Series]({_link("/cce-test-series")}): Combined CCE portal with {cce_papers} full-length shift papers ({cce_questions} questions) and {chap_papers} chapter-wise tests ({chap_questions} questions).
+- [CCE Full Length Tests]({_link("/cce-test-series/full-length")}): {cce_papers} complete 2026 shift papers ordered Easy to Hard with +1 / -0.25 negative marking.
+- [CCE Chapter-Wise PYQ Tests]({_link("/cce-test-series/chapter-test")}): {chap_papers} subject-wise chapters across Reasoning, Maths, Gujarati, English, and General Knowledge.
+- [Reasoning Chapters]({_link("/cce-test-series/chapter-test/reasoning")}): Topic-wise CCE Reasoning PYQs (40s/question).
+- [Maths Chapters]({_link("/cce-test-series/chapter-test/maths")}): Topic-wise CCE Quantitative Aptitude PYQs (40s/question).
+- [Gujarati Chapters]({_link("/cce-test-series/chapter-test/gujarati")}): Topic-wise CCE Gujarati Grammar & Literature PYQs (20s/question).
+- [English Chapters]({_link("/cce-test-series/chapter-test/english")}): Topic-wise CCE English Grammar & Vocabulary PYQs (40s/question).
+- [General Knowledge Chapters]({_link("/cce-test-series/chapter-test/general-knowledge")}): Topic-wise CCE GK PYQs (20s/question).
+- [GSSSB Civil Engineering Test Series]({_link("/civil-engineering-test")}): {civil_papers} Part-wise Civil Engineering tests.
+- [GPSC Test Series]({_link("/gpsc-test-series")}): {gpsc_papers} GPSC full-length mock tests.
+- [GPSC Civil Engineering Test Series]({_link("/gpsc-civil-engineering-test")}): {gpsc_civil_papers} GPSC Civil Engineering mock tests.
+
+## Platform Features & Policies
+
+- Authentic CBT Exam Interface with Question Palette, Mark for Review, Section Filter, Pause & Resume timer, and instant Percentage + Accuracy analytics.
+- Detailed answer key review with question-level mistake reporting.
+- [Pro Mode Plan (₹99 / {db.PRO_PLAN_DAYS} Days)]({_link("/pro")}): Unlocks all Hard shift papers, all CCE Chapter Tests, and 2 attempts per paper.
+- [Contact Details]({_link("/contact")}) | [Privacy Policy]({_link("/privacy-policy")}) | [Terms & Info]({_link("/terms")}) | [Feedback]({_link("/feedback")})
+
+## Discovery Files
+
+- [XML Sitemap]({_link("/sitemap.xml")})
+- [Robots Policy]({_link("/robots.txt")})
+"""
+    return Response(content, mimetype="text/plain; charset=utf-8")
+
+
+@app.get("/<google_filename>.html")
+def google_html_verification_file(google_filename: str):
+    """Serve Google Search Console HTML verification file when configured in env."""
+    _, _, configured_file = _seo_verification_tokens()
+    requested = f"{google_filename}.html"
+    if not configured_file or requested != configured_file:
+        abort(404)
+    return Response(
+        f"google-site-verification: {configured_file}",
+        mimetype="text/html; charset=utf-8",
+    )
+
+
 @app.get("/health")
 def health():
     db_ok = db.ping_db()
     email_status = email_service.get_email_status()
+    google_token, bing_token, google_file = _seo_verification_tokens()
     return jsonify(
         {
             "status": "ok" if db_ok else "degraded",
@@ -3368,6 +3570,8 @@ def health():
             "email_configured": bool(email_status["configured"]),
             "email_provider": email_status["provider"],
             "email_last_error": email_status["last_error"],
+            "seo_google_verification_set": bool(google_token or google_file),
+            "seo_bing_verification_set": bool(bing_token),
         }
     )
 
