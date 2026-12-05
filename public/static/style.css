@@ -5503,7 +5503,7 @@ body.result-mode .test-title-block small {
   }
 
   .result-stats {
-    grid-template-columns: repeat(6, 1fr) !important;
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)) !important;
     gap: 8px !important;
     margin: 10px 0 16px !important
   }
@@ -6402,6 +6402,12 @@ body.result-mode .test-title-block small {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap
+}
+
+.review-time-badge.is-unrecorded {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #64748b
 }
 
 /* Admin Chapter Test & Paper Timer Controls */

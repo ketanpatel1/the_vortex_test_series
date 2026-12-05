@@ -1359,7 +1359,7 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
-    assert 'test.js?v=6' in fresh_html
+    assert 'test.js?v=7' in fresh_html
     fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
     assert fresh_match is not None
     fresh_payload = _json.loads(fresh_match.group(1))

@@ -137,7 +137,7 @@
     return `${s}s`;
   }
 
-  function flushActiveQuestionTime() {
+  function flushActiveQuestionTime(roundOnSubmit = false) {
     if (!started || paused || resultData || activeQNum === null || activeQStartedAt <= 0) {
       return;
     }
@@ -145,14 +145,21 @@
     const delta = Math.max(0, now - activeQStartedAt);
     const key = String(activeQNum);
     questionTimeMs[key] = (questionTimeMs[key] || 0) + delta;
-    questionTimes[key] = Math.max(0, Math.floor(questionTimeMs[key] / 1000));
+    const msVal = questionTimeMs[key];
+    questionTimes[key] = Math.max(
+      0,
+      roundOnSubmit ? Math.round(msVal / 1000) : Math.floor(msVal / 1000)
+    );
     activeQStartedAt = now;
   }
 
   function startQuestionClockFor(q) {
-    flushActiveQuestionTime();
+    flushActiveQuestionTime(false);
     if (started && !paused && !resultData && q) {
       activeQNum = q.number;
+      const key = String(q.number);
+      if (questionTimes[key] === undefined) questionTimes[key] = 0;
+      if (questionTimeMs[key] === undefined) questionTimeMs[key] = 0;
       activeQStartedAt = Date.now();
     } else {
       activeQStartedAt = 0;
@@ -647,13 +654,15 @@
       const rawSpent = answer.time_spent_seconds !== undefined && answer.time_spent_seconds !== null
         ? answer.time_spent_seconds
         : (resultData.question_times ? resultData.question_times[String(q.number)] : null);
-      if (rawSpent !== null && rawSpent !== undefined) {
-        const timeBadge = document.createElement('span');
-        timeBadge.className = 'review-time-badge';
-        timeBadge.title = 'Time spent on this question';
-        timeBadge.textContent = `⏱ ${formatSpentLabel(rawSpent)}`;
-        headRight.appendChild(timeBadge);
-      }
+      const hasSpentTime = rawSpent !== null && rawSpent !== undefined;
+      const spentLabel = hasSpentTime ? formatSpentLabel(rawSpent) : 'Not recorded';
+
+      const timeBadge = document.createElement('span');
+      timeBadge.className = `review-time-badge${hasSpentTime ? '' : ' is-unrecorded'}`;
+      timeBadge.title = 'Time spent on this question during the test';
+      timeBadge.textContent = `⏱ Time spent: ${spentLabel}`;
+      headRight.appendChild(timeBadge);
+
       if (questionMarked) {
         const markBadge = document.createElement('span');
         markBadge.className = 'review-marked-badge';
@@ -713,7 +722,7 @@
         : 'Not available';
       const answerLine = document.createElement('p');
       answerLine.className = 'review-result-answer';
-      answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${correctDisplay}`;
+      answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${correctDisplay} · Time spent: ${spentLabel}`;
       card.appendChild(answerLine);
       frag.appendChild(card);
     });
@@ -728,7 +737,7 @@
   }
 
   async function redirectToLoginForResult() {
-    flushActiveQuestionTime();
+    flushActiveQuestionTime(true);
     activeQStartedAt = 0;
     saveState();
     try {
@@ -747,7 +756,7 @@
   async function submitTest(auto = false, silent = false) {
     if (submitting || resultData) return;
     if (!auto && !window.confirm('Submit this paper now? You will need to login/verify to view your score and response sheet.')) return;
-    flushActiveQuestionTime();
+    flushActiveQuestionTime(true);
     activeQStartedAt = 0;
     submitting = true;
     clearInterval(timerInterval);
@@ -942,7 +951,7 @@
     // keep paused progress intact when paused; otherwise save & auto-submit.
     window.addEventListener('pagehide', () => {
       if (started && !resultData && !submitting) {
-        flushActiveQuestionTime();
+        flushActiveQuestionTime(true);
         saveState();
         if (paused) {
           if (isLoggedIn && navigator.sendBeacon) {
