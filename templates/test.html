@@ -8,7 +8,7 @@
 {% set seo_title = display_title ~ ' · The Vortex Test Series' %}
 {% set seo_desc = 'Practice ' ~ display_title ~ ' online (' ~ paper.question_count ~ ' questions · ' ~ duration_label_en ~ ') with instant solutions and analytics on The Vortex.' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=17">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=18">
 </head>
 <body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
@@ -149,11 +149,18 @@
       <article class="question-card" id="questionCard" aria-live="polite">
         <div class="question-card-head">
           <div><span class="question-number" id="questionNumber">Question 1</span><span class="question-section" id="questionSection">English</span></div>
-          <div class="lang-switch-wrap" id="questionLangWrap" hidden>
-            <span class="lang-switch-label">Language:</span>
-            <div class="lang-toggle" role="group" aria-label="Select question language">
-              <button type="button" class="lang-btn is-active" data-lang="en">English</button>
-              <button type="button" class="lang-btn" data-lang="gu">ગુજરાતી</button>
+          <div class="question-head-right">
+            <span class="question-time-pill" id="questionTimeBadge" title="Time spent on this question">
+              <span class="q-time-icon" aria-hidden="true">⏱</span>
+              <span class="q-time-label">Time</span>
+              <strong id="questionTimeSpent">00:00</strong>
+            </span>
+            <div class="lang-switch-wrap" id="questionLangWrap" hidden>
+              <span class="lang-switch-label">Language:</span>
+              <div class="lang-toggle" role="group" aria-label="Select question language">
+                <button type="button" class="lang-btn is-active" data-lang="en">English</button>
+                <button type="button" class="lang-btn" data-lang="gu">ગુજરાતી</button>
+              </div>
             </div>
           </div>
         </div>
@@ -352,6 +359,6 @@
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=6"></script>
 </body>
 </html>

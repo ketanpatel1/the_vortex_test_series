@@ -75,7 +75,7 @@
           {% if series_key == 'cce_chapter' %}
           <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-gu="{{ paper.duration_display_gu|default('') }}">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
           {% elif series_key in ('civil', 'gpsc', 'gpsc_civil') %}
-          <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-min="{{ paper.duration_minutes }}">{{ paper.question_count }} Questions · {{ paper.duration_minutes }} Min</span>
+          <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-gu="{{ paper.duration_display_gu|default('') }}" data-dur-min="{{ paper.duration_minutes }}">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
           {% endif %}
           {% if paper.is_pro_paper and not is_pro_user %}
           <span class="paper-box-status">🔒 PRO ₹99</span>

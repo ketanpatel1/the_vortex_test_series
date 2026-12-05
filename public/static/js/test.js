@@ -20,6 +20,7 @@
   const headerBackLink = el('headerBackLink');
   const timerEl = el('timer');
   const timerBox = el('timerBox');
+  const questionTimeSpentEl = el('questionTimeSpent');
   const questionCard = el('questionCard');
   const questionActionsDock = el('questionActionsDock');
   const pauseOverlayCard = el('pauseOverlayCard');
@@ -37,6 +38,10 @@
   let questions = [];
   let answers = {};
   let marked = [];
+  let questionTimes = {};
+  let questionTimeMs = {};
+  let activeQNum = null;
+  let activeQStartedAt = 0;
   let currentIndex = 0;
   let deadline = 0;
   let started = false;
@@ -100,6 +105,75 @@
     toastTimeout = setTimeout(() => toast.classList.remove('show'), 2200);
   }
 
+  function hydrateQuestionTimes(rawTimes) {
+    questionTimes = {};
+    questionTimeMs = {};
+    if (!rawTimes || typeof rawTimes !== 'object') return;
+    Object.entries(rawTimes).forEach(([k, v]) => {
+      const sec = Math.max(0, Math.round(Number(v) || 0));
+      questionTimes[String(k)] = sec;
+      questionTimeMs[String(k)] = sec * 1000;
+    });
+  }
+
+  function formatQuestionClock(seconds) {
+    const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    if (h > 0) {
+      return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+    }
+    return [m, s].map(v => String(v).padStart(2, '0')).join(':');
+  }
+
+  function formatSpentLabel(seconds) {
+    const safe = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    const s = safe % 60;
+    if (h > 0) return `${h}h ${m}m ${s}s`;
+    if (m > 0) return `${m}m ${s}s`;
+    return `${s}s`;
+  }
+
+  function flushActiveQuestionTime() {
+    if (!started || paused || resultData || activeQNum === null || activeQStartedAt <= 0) {
+      return;
+    }
+    const now = Date.now();
+    const delta = Math.max(0, now - activeQStartedAt);
+    const key = String(activeQNum);
+    questionTimeMs[key] = (questionTimeMs[key] || 0) + delta;
+    questionTimes[key] = Math.max(0, Math.floor(questionTimeMs[key] / 1000));
+    activeQStartedAt = now;
+  }
+
+  function startQuestionClockFor(q) {
+    flushActiveQuestionTime();
+    if (started && !paused && !resultData && q) {
+      activeQNum = q.number;
+      activeQStartedAt = Date.now();
+    } else {
+      activeQStartedAt = 0;
+    }
+  }
+
+  function updateQuestionTimeUI() {
+    if (!questionTimeSpentEl) return;
+    const q = currentQuestion();
+    if (!q) {
+      questionTimeSpentEl.textContent = '00:00';
+      return;
+    }
+    const key = String(q.number);
+    let totalMs = questionTimeMs[key] ?? ((questionTimes[key] || 0) * 1000);
+    if (started && !paused && !resultData && activeQNum === q.number && activeQStartedAt > 0) {
+      totalMs += Math.max(0, Date.now() - activeQStartedAt);
+    }
+    questionTimeSpentEl.textContent = formatQuestionClock(Math.floor(totalMs / 1000));
+  }
+
   function readSavedState() {
     try {
       const raw = localStorage.getItem(storageKey);
@@ -110,6 +184,7 @@
   }
 
   function saveState() {
+    flushActiveQuestionTime();
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         started,
@@ -117,6 +192,7 @@
         remainingSeconds: paused ? remainingSecondsPaused : 0,
         answers,
         marked,
+        questionTimes,
         currentIndex,
         deadline,
         result: resultData,
@@ -176,6 +252,8 @@
     const q = currentQuestion();
     if (!q) return;
 
+    startQuestionClockFor(q);
+    updateQuestionTimeUI();
     el('questionCounter').textContent = `${currentIndex + 1} / ${questions.length}`;
     el('questionNumber').textContent = `Question ${q.number}`;
     el('questionSection').textContent = q.section || 'General';
@@ -293,6 +371,7 @@
     const warnThreshold = Math.min(300, Math.max(30, Math.floor(totalSec * 0.25)));
     timerEl.textContent = formatTime(remaining);
     timerBox.classList.toggle('warning', remaining <= warnThreshold);
+    updateQuestionTimeUI();
     if (remaining <= 0) {
       clearInterval(timerInterval);
       submitTest(true);
@@ -341,6 +420,7 @@
       body: JSON.stringify({
         answers,
         marked,
+        question_times: questionTimes,
         remaining_seconds: remSec,
         current_index: currentIndex,
       }),
@@ -349,6 +429,8 @@
 
   function pauseTest() {
     if (!started || resultData || submitting || paused) return;
+    flushActiveQuestionTime();
+    activeQStartedAt = 0;
     const rem = deadline > 0
       ? Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
       : Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
@@ -369,6 +451,8 @@
     const sec = Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()));
     paused = false;
     remainingSecondsPaused = 0;
+    activeQNum = null;
+    activeQStartedAt = 0;
     deadline = Date.now() + sec * 1000;
     saveState();
     if (isLoggedIn) {
@@ -435,6 +519,8 @@
   }
 
   function renderResults(data) {
+    flushActiveQuestionTime();
+    activeQStartedAt = 0;
     resultData = data;
     started = true;
     paused = false;
@@ -469,14 +555,18 @@
     const accuracyVal = attemptedQ > 0 ? Number(((correctNum * 100) / attemptedQ).toFixed(2)) : 0;
 
     const stats = el('resultStats');
-    stats.replaceChildren(
+    const statCards = [
       buildStat('Score', `${data.score} / ${data.max_score}`),
       buildStat('Correct', data.correct),
       buildStat('Incorrect', data.wrong),
       buildStat('Unanswered', data.unanswered),
       buildStat('Percentage', `${percentageVal}%`),
       buildStat('Accuracy', `${accuracyVal}%`),
-    );
+    ];
+    if (typeof data.total_time_seconds === 'number' && data.total_time_seconds >= 0) {
+      statCards.push(buildStat('Time Taken', formatSpentLabel(data.total_time_seconds)));
+    }
+    stats.replaceChildren(...statCards);
     el('reviewFilter').value = 'all';
     renderReviewPalette();
     renderReview();
@@ -554,6 +644,16 @@
 
       const headRight = document.createElement('div');
       headRight.className = 'review-head-actions';
+      const rawSpent = answer.time_spent_seconds !== undefined && answer.time_spent_seconds !== null
+        ? answer.time_spent_seconds
+        : (resultData.question_times ? resultData.question_times[String(q.number)] : null);
+      if (rawSpent !== null && rawSpent !== undefined) {
+        const timeBadge = document.createElement('span');
+        timeBadge.className = 'review-time-badge';
+        timeBadge.title = 'Time spent on this question';
+        timeBadge.textContent = `⏱ ${formatSpentLabel(rawSpent)}`;
+        headRight.appendChild(timeBadge);
+      }
       if (questionMarked) {
         const markBadge = document.createElement('span');
         markBadge.className = 'review-marked-badge';
@@ -628,12 +728,14 @@
   }
 
   async function redirectToLoginForResult() {
+    flushActiveQuestionTime();
+    activeQStartedAt = 0;
     saveState();
     try {
       const res = await fetch(`/api/pending-submit/${paperId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answers, marked }),
+        body: JSON.stringify({ answers, marked, question_times: questionTimes }),
       });
       const data = await res.json().catch(() => ({}));
       window.location.href = data.redirect || `/login?next=${encodeURIComponent('/test/' + paperId)}&from_submit=1`;
@@ -645,6 +747,8 @@
   async function submitTest(auto = false, silent = false) {
     if (submitting || resultData) return;
     if (!auto && !window.confirm('Submit this paper now? You will need to login/verify to view your score and response sheet.')) return;
+    flushActiveQuestionTime();
+    activeQStartedAt = 0;
     submitting = true;
     clearInterval(timerInterval);
     el('submitBtn').disabled = true;
@@ -661,7 +765,7 @@
       const response = await fetch(`/api/submit/${paperId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ answers, marked }),
+        body: JSON.stringify({ answers, marked, question_times: questionTimes }),
       });
       if (response.status === 401) {
         await redirectToLoginForResult();
@@ -838,6 +942,7 @@
     // keep paused progress intact when paused; otherwise save & auto-submit.
     window.addEventListener('pagehide', () => {
       if (started && !resultData && !submitting) {
+        flushActiveQuestionTime();
         saveState();
         if (paused) {
           if (isLoggedIn && navigator.sendBeacon) {
@@ -848,6 +953,7 @@
                   JSON.stringify({
                     answers,
                     marked,
+                    question_times: questionTimes,
                     remaining_seconds: Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds())),
                     current_index: currentIndex,
                   }),
@@ -862,7 +968,7 @@
           const endpoint = isLoggedIn ? `/api/submit/${paperId}` : `/api/pending-submit/${paperId}`;
           navigator.sendBeacon(
             endpoint,
-            new Blob([JSON.stringify({ answers, marked })], { type: 'application/json' }),
+            new Blob([JSON.stringify({ answers, marked, question_times: questionTimes })], { type: 'application/json' }),
           );
         }
       }
@@ -899,6 +1005,7 @@
       if (isLoggedIn && serverAttempt && serverAttempt.submitted && serverAttempt.result) {
         answers = serverAttempt.answers || {};
         marked = serverAttempt.marked || [];
+        hydrateQuestionTimes(serverAttempt.result.question_times || serverAttempt.question_times || {});
         started = true;
         paused = false;
         resultData = serverAttempt.result;
@@ -906,6 +1013,10 @@
       } else if (isLoggedIn && serverAttempt && serverAttempt.started && serverAttempt.paused) {
         answers = serverAttempt.answers || (saved && saved.answers) || {};
         marked = serverAttempt.marked || (saved && saved.marked) || [];
+        const pausedTimes = (serverAttempt.question_times && Object.keys(serverAttempt.question_times).length)
+          ? serverAttempt.question_times
+          : ((saved && saved.questionTimes) || {});
+        hydrateQuestionTimes(pausedTimes);
         currentIndex = Math.max(
           0,
           Math.min(questions.length - 1, Number(serverAttempt.current_index ?? (saved && saved.currentIndex) ?? 0))
@@ -921,6 +1032,7 @@
       } else if (saved && !serverResetForReattempt) {
         answers = saved.answers || {};
         marked = saved.marked || [];
+        hydrateQuestionTimes(saved.questionTimes || {});
         currentIndex = Math.max(0, Math.min(questions.length - 1, Number(saved.currentIndex || 0)));
         deadline = Number(saved.deadline || 0);
         started = Boolean(saved.started || (serverAttempt && serverAttempt.started));
@@ -931,6 +1043,7 @@
         const validSavedResult = saved.result && Array.isArray(saved.result.review) ? saved.result : null;
         resultData = isLoggedIn ? validSavedResult : null;
       } else if (serverAttempt && serverAttempt.started) {
+        hydrateQuestionTimes(serverAttempt.question_times || {});
         started = true;
       } else if (isLoggedIn && userId > 0) {
         try {
@@ -940,6 +1053,7 @@
             if (guestSaved && guestSaved.started) {
               answers = guestSaved.answers || {};
               marked = guestSaved.marked || [];
+              hydrateQuestionTimes(guestSaved.questionTimes || {});
               started = true;
               localStorage.removeItem(guestStorageKey);
             }

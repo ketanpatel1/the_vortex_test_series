@@ -523,10 +523,10 @@ def _paper_shift_info(paper: dict) -> dict:
 def _paper_duration_meta(paper: dict) -> dict[str, Any]:
     """Return exact duration_seconds and readable English/Gujarati duration strings."""
     raw_sec = paper.get("duration_seconds")
-    if raw_sec is not None:
-        total_sec = max(0, int(raw_sec))
+    if raw_sec is not None and int(raw_sec) > 0:
+        total_sec = max(1, int(raw_sec))
     else:
-        total_sec = max(0, int(paper.get("duration_minutes") or 120)) * 60
+        total_sec = max(1, int(paper.get("duration_minutes") or 120)) * 60
     mins, secs = divmod(total_sec, 60)
     if secs:
         label_en = f"{mins} Min {secs} Sec" if mins else f"{secs} Sec"
@@ -785,8 +785,28 @@ def _compute_result_metrics(
     return pct, acc
 
 
+def _normalize_question_times(
+    paper: dict, raw_times: Any
+) -> dict[str, int] | None:
+    """Sanitize per-question spent seconds keyed by question number."""
+    if not isinstance(raw_times, dict):
+        return None
+    valid_nums = {int(q["number"]) for q in paper.get("questions", [])}
+    normalized: dict[str, int] = {}
+    for q_num in valid_nums:
+        raw_val = raw_times.get(str(q_num), raw_times.get(q_num))
+        if raw_val is None or raw_val == "":
+            continue
+        try:
+            sec = int(round(float(raw_val)))
+        except (TypeError, ValueError):
+            continue
+        normalized[str(q_num)] = max(0, min(86400, sec))
+    return normalized
+
+
 def _enrich_attempt_result(attempt: dict | None) -> dict | None:
-    """Backfill current percentage and accuracy formulas onto saved attempt results."""
+    """Backfill current percentage, accuracy, and question-time metrics onto saved attempt results."""
     if not attempt or not isinstance(attempt.get("result"), dict):
         return attempt
     res = dict(attempt["result"])
@@ -803,17 +823,45 @@ def _enrich_attempt_result(attempt: dict | None) -> dict | None:
     res["attempted"] = attempted_q
     res["percentage"] = pct
     res["accuracy"] = acc
+
+    q_times = res.get("question_times")
+    if not isinstance(q_times, dict) and isinstance(attempt.get("question_times"), dict) and attempt["question_times"]:
+        q_times = attempt["question_times"]
+    if isinstance(q_times, dict):
+        res["question_times"] = q_times
+        if res.get("total_time_seconds") is None:
+            res["total_time_seconds"] = sum(
+                max(0, int(v)) for v in q_times.values() if isinstance(v, (int, float))
+            )
+        if isinstance(res.get("review"), list):
+            enriched_review = []
+            for item in res["review"]:
+                if isinstance(item, dict) and item.get("time_spent_seconds") is None:
+                    q_key = str(item.get("number"))
+                    item_copy = dict(item)
+                    item_copy["time_spent_seconds"] = max(0, int(q_times.get(q_key, 0) or 0))
+                    enriched_review.append(item_copy)
+                else:
+                    enriched_review.append(item)
+            res["review"] = enriched_review
+
     updated = dict(attempt)
     updated["result"] = res
     return updated
 
 
-def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tuple[dict, dict, list]:
+def _evaluate_submission(
+    paper: dict,
+    raw_answers: dict,
+    raw_marked: list,
+    raw_question_times: dict | None = None,
+) -> tuple[dict, dict, list]:
     """Grade answers against paper key and return (normalized_answers, normalized_marked, result_data)."""
     if not isinstance(raw_answers, dict):
         raw_answers = {}
     if not isinstance(raw_marked, list):
         raw_marked = []
+    norm_times = _normalize_question_times(paper, raw_question_times)
 
     correct = 0
     wrong = 0
@@ -851,13 +899,16 @@ def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tu
         elif valid_keys:
             wrong += 1
 
-        review.append({
+        review_item: dict[str, Any] = {
             "number": q_num,
             "selected": selected,
             "correct_option": key,
             "correct_options": valid_keys,
             "is_correct": is_correct,
-        })
+        }
+        if norm_times is not None:
+            review_item["time_spent_seconds"] = norm_times.get(str(q_num), 0)
+        review.append(review_item)
 
     raw_score = round(correct * MARKS_PER_CORRECT + wrong * MARKS_PER_WRONG, 2)
     score = int(raw_score) if raw_score == int(raw_score) else raw_score
@@ -865,7 +916,7 @@ def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tu
     max_score = total_questions * MARKS_PER_CORRECT
     attempted_count = sum(1 for item in review if item["selected"] is not None)
     percentage, accuracy = _compute_result_metrics(score, correct, attempted_count, total_questions)
-    result_data = {
+    result_data: dict[str, Any] = {
         "correct": correct,
         "wrong": wrong,
         "unanswered": unanswered,
@@ -877,6 +928,9 @@ def _evaluate_submission(paper: dict, raw_answers: dict, raw_marked: list) -> tu
         "accuracy": accuracy,
         "review": review,
     }
+    if norm_times is not None:
+        result_data["question_times"] = norm_times
+        result_data["total_time_seconds"] = sum(norm_times.values())
     return normalized_answers, raw_marked, result_data
 
 
@@ -899,6 +953,7 @@ def _finalize_pending_submission(user_id: int) -> int | None:
         paper,
         pending.get("answers", {}),
         pending.get("marked", []),
+        pending.get("question_times"),
     )
     db.save_attempt_submission(user_id, paper_id, norm_answers, norm_marked, result_data)
     return paper_id
@@ -2053,6 +2108,7 @@ def pause_attempt_api(paper_id: int):
         current_index = 0
 
     if g.current_user is not None:
+        norm_times = _normalize_question_times(paper, payload.get("question_times"))
         db.save_paused_attempt(
             g.current_user["id"],
             paper_id,
@@ -2060,6 +2116,7 @@ def pause_attempt_api(paper_id: int):
             marked=raw_marked,
             remaining_seconds=remaining_seconds,
             current_index=current_index,
+            question_times=norm_times,
         )
     return jsonify({"status": "paused", "remaining_seconds": remaining_seconds})
 
@@ -2107,15 +2164,20 @@ def pending_submit_api(paper_id: int):
     payload = request.get_json(silent=True) or {}
     raw_answers = payload.get("answers", {})
     raw_marked = payload.get("marked", [])
+    raw_q_times = payload.get("question_times")
     if not isinstance(raw_answers, dict):
         raw_answers = {}
     if not isinstance(raw_marked, list):
         raw_marked = []
-    session["pending_submission"] = {
+    norm_q_times = _normalize_question_times(paper, raw_q_times)
+    pending_doc: dict[str, Any] = {
         "paper_id": paper_id,
         "answers": raw_answers,
         "marked": raw_marked,
     }
+    if norm_q_times is not None:
+        pending_doc["question_times"] = norm_q_times
+    session["pending_submission"] = pending_doc
     return jsonify({
         "status": "login_required",
         "redirect": url_for(
@@ -2159,7 +2221,7 @@ def submit_api(paper_id: int):
         raw_marked = []
 
     norm_answers, norm_marked, result_data = _evaluate_submission(
-        paper, raw_answers, raw_marked
+        paper, raw_answers, raw_marked, payload.get("question_times")
     )
     db.save_attempt_submission(
         g.current_user["id"], paper_id, norm_answers, norm_marked, result_data
@@ -2255,6 +2317,7 @@ def admin_page():
         "admin.html",
         papers=papers,
         categories=categories,
+        chapter_subjects=CCE_CHAPTER_SUBJECTS,
         selected_paper_id=selected_paper_id,
         sync_status=sync_status,
     )
@@ -2271,6 +2334,7 @@ def admin_paper_detail_page(paper_id: int):
         "admin.html",
         papers=papers,
         categories=categories,
+        chapter_subjects=CCE_CHAPTER_SUBJECTS,
         selected_paper_id=paper_id,
         sync_status=sync_status,
     )
@@ -2343,27 +2407,108 @@ def admin_list_papers():
 @app.put("/api/admin/papers/<int:paper_id>")
 @admin_required
 def admin_update_paper(paper_id: int):
-    paper, data, series_key = _find_paper_and_dataset(paper_id)
-    if paper is None or data is None:
+    found = db.get_paper_by_id(paper_id)
+    if found is None:
         return jsonify({"error": "Paper not found"}), 404
+    paper, _ = found
 
     payload = request.get_json(silent=True) or {}
-    date = str(payload.get("date") or paper["date"]).strip()
-    time_val = str(payload.get("time") or paper["time"]).strip()
-    try:
-        duration = int(payload.get("duration_minutes") or paper["duration_minutes"])
-    except (TypeError, ValueError):
-        return jsonify({"error": "Duration must be a number"}), 400
-    if duration < 1 or duration > 600:
-        return jsonify({"error": "Duration must be between 1 and 600 minutes"}), 400
+    date = str(payload["date"]).strip() if "date" in payload and payload["date"] is not None else str(paper.get("date") or "")
+    time_val = str(payload["time"]).strip() if "time" in payload and payload["time"] is not None else str(paper.get("time") or "")
 
-    paper["date"] = date
-    paper["time"] = time_val
-    paper["duration_minutes"] = duration
-    if "duration_seconds" in paper:
-        paper["duration_seconds"] = duration * 60
-    _save_data(data, series=series_key)
-    return jsonify({"status": "updated"})
+    if payload.get("duration_seconds") is not None:
+        try:
+            duration_seconds = int(payload["duration_seconds"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "Duration must be a number"}), 400
+        if duration_seconds < 1 or duration_seconds > 36000:
+            return jsonify({"error": "Duration must be between 1 second and 600 minutes"}), 400
+        duration_minutes = max(1, min(600, round(duration_seconds / 60)))
+    else:
+        try:
+            raw_min = payload.get("duration_minutes")
+            duration_minutes = int(raw_min if raw_min is not None else (paper.get("duration_minutes") or 120))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Duration must be a number"}), 400
+        if duration_minutes < 1 or duration_minutes > 600:
+            return jsonify({"error": "Duration must be between 1 and 600 minutes"}), 400
+        duration_seconds = duration_minutes * 60
+
+    if not db.update_paper_metadata(
+        paper_id,
+        {
+            "date": date,
+            "time": time_val,
+            "duration_minutes": duration_minutes,
+            "duration_seconds": duration_seconds,
+        },
+    ):
+        return jsonify({"error": "Paper not found"}), 404
+    _clear_all_paper_caches()
+    dur_meta = _paper_duration_meta(
+        {"duration_minutes": duration_minutes, "duration_seconds": duration_seconds}
+    )
+    return jsonify({
+        "status": "updated",
+        "paper_id": paper_id,
+        "duration_minutes": duration_minutes,
+        **dur_meta,
+    })
+
+
+@app.post("/api/admin/papers/bulk-timer")
+@admin_required
+def admin_bulk_update_timers():
+    """Bulk-update test timers across CCE Chapter Tests (by subject or all) or a series."""
+    payload = request.get_json(silent=True) or {}
+    series = str(payload.get("series") or "cce_chapter").strip().lower()
+    if series not in db.KNOWN_SERIES_KEYS:
+        return jsonify({"error": "Invalid test series"}), 400
+    subject_slug = str(payload.get("subject_slug") or "all").strip().lower()
+    if subject_slug != "all" and subject_slug not in CCE_CHAPTER_SUBJECT_MAP:
+        return jsonify({"error": "Invalid chapter subject"}), 400
+    mode = str(payload.get("mode") or "per_question").strip().lower()
+    if mode not in ("per_question", "fixed"):
+        return jsonify({"error": "Mode must be per_question or fixed"}), 400
+
+    seconds_per_question = 40
+    total_seconds = 0
+    if mode == "per_question":
+        try:
+            seconds_per_question = int(payload.get("seconds_per_question"))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Seconds per question must be a number"}), 400
+        if seconds_per_question < 1 or seconds_per_question > 600:
+            return jsonify({"error": "Seconds per question must be between 1 and 600"}), 400
+    else:
+        if payload.get("duration_seconds") is not None:
+            try:
+                total_seconds = int(payload["duration_seconds"])
+            except (TypeError, ValueError):
+                return jsonify({"error": "Duration must be a number"}), 400
+        else:
+            try:
+                total_seconds = int(payload.get("duration_minutes") or 0) * 60
+            except (TypeError, ValueError):
+                return jsonify({"error": "Duration must be a number"}), 400
+        if total_seconds < 1 or total_seconds > 36000:
+            return jsonify({"error": "Duration must be between 1 second and 600 minutes"}), 400
+
+    updated_count = db.bulk_update_paper_timers(
+        series=series,
+        subject_slug=subject_slug,
+        mode=mode,
+        seconds_per_question=seconds_per_question,
+        duration_seconds=total_seconds,
+    )
+    _clear_all_paper_caches()
+    return jsonify({
+        "status": "updated",
+        "updated_count": updated_count,
+        "series": series,
+        "subject_slug": subject_slug,
+        "mode": mode,
+    })
 
 
 @app.delete("/api/admin/papers/<int:paper_id>")

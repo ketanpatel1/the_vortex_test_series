@@ -1359,7 +1359,7 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
-    assert 'test.js?v=5' in fresh_html
+    assert 'test.js?v=6' in fresh_html
     fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
     assert fresh_match is not None
     fresh_payload = _json.loads(fresh_match.group(1))
@@ -4023,6 +4023,286 @@ def test_seo_sitemap_robots_llms_opengraph_and_webmaster_verification(monkeypatc
     assert "# The Vortex Test Series" in llms_body
     assert "https://vortex.example.in/cce-test-series" in llms_body
     assert "https://vortex.example.in/sitemap.xml" in llms_body
+
+
+def test_per_question_time_tracking_across_pause_submit_and_guest_flow():
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "series": "cce",
+                    "title": "Paper 1",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 120,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": idx,
+                            "section": "Reasoning",
+                            "text": f"Question {idx}",
+                            "options": [{"id": o, "text": f"Opt {o}", "images": []} for o in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                        for idx in range(1, 4)
+                    ],
+                }
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    user = db.create_user("Time User", "timeuser@example.com", "Password123", phone="9876540001")
+    db.upgrade_user_to_pro(user["id"])
+    client = vortex_app.app.test_client()
+    login_html = client.get("/login").get_data(as_text=True)
+    csrf = _extract_csrf(login_html)
+    client.post(
+        "/login",
+        data={"csrf_token": csrf, "identifier": "timeuser@example.com", "password": "Password123"},
+    )
+
+    test_html = client.get("/test/1").get_data(as_text=True)
+    assert 'id="questionTimeSpent"' in test_html
+
+    # Pause persists per-question times in attempt
+    pause_resp = client.post(
+        "/api/attempt/pause/1",
+        json={
+            "answers": {"1": 1},
+            "marked": [2],
+            "remaining_seconds": 7000,
+            "current_index": 1,
+            "question_times": {"1": 18, "2": 7},
+        },
+    )
+    assert pause_resp.status_code == 200
+    paused_payload = client.get("/api/paper/1").get_json()
+    assert paused_payload["attempt"]["question_times"] == {"1": 18, "2": 7}
+
+    # Submit persists exact per-question times & total time taken
+    sub_resp = client.post(
+        "/api/submit/1",
+        json={
+            "answers": {"1": 1, "2": 2},
+            "marked": [2],
+            "question_times": {"1": 24, "2": 15, "3": 0},
+        },
+    )
+    assert sub_resp.status_code == 200
+    sub_json = sub_resp.get_json()
+    assert sub_json["total_time_seconds"] == 39
+    assert sub_json["question_times"] == {"1": 24, "2": 15, "3": 0}
+    assert [item["time_spent_seconds"] for item in sub_json["review"]] == [24, 15, 0]
+
+    # Reloading paper from DB preserves per-question time_spent_seconds
+    reloaded = client.get("/api/paper/1").get_json()
+    assert reloaded["attempt"]["result"]["total_time_seconds"] == 39
+    assert [item["time_spent_seconds"] for item in reloaded["attempt"]["result"]["review"]] == [24, 15, 0]
+
+    # Re-attempt clears stored question_times
+    assert client.post("/api/paper/1/reattempt").status_code == 200
+    reset_attempt = db.get_attempt(user["id"], 1)
+    assert reset_attempt is not None
+    assert reset_attempt["question_times"] == {}
+
+    # Guest pending submit preserves question_times after login
+    db.create_user("Guest Time", "guesttime@example.com", "Password123", phone="9876540002")
+    guest = vortex_app.app.test_client()
+    pend = guest.post(
+        "/api/pending-submit/1",
+        json={"answers": {"1": 1}, "marked": [], "question_times": {"1": 31, "2": 9}},
+    )
+    assert pend.status_code == 200
+    g_csrf = _extract_csrf(guest.get("/login").get_data(as_text=True))
+    guest.post(
+        "/login",
+        data={"csrf_token": g_csrf, "identifier": "guesttime@example.com", "password": "Password123"},
+    )
+    guest_attempt = db.get_attempt(db.get_user_by_email("guesttime@example.com")["id"], 1)
+    assert guest_attempt is not None
+    assert guest_attempt["result"]["total_time_seconds"] == 40
+    assert guest_attempt["result"]["review"][0]["time_spent_seconds"] == 31
+
+
+def test_admin_edit_paper_timer_and_chapter_bulk_timers():
+    db.save_series_dataset(
+        "cce",
+        {
+            "papers": [
+                {
+                    "id": 1,
+                    "series": "cce",
+                    "title": "Paper 1",
+                    "date": "27/09/2026",
+                    "time": "9:00 AM - 11:00 AM",
+                    "duration_minutes": 120,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": i,
+                            "section": "Reasoning",
+                            "text": f"CCE Q{i}",
+                            "options": [{"id": o, "text": f"O{o}", "images": []} for o in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                        for i in range(1, 3)
+                    ],
+                }
+            ]
+        },
+    )
+    db.save_series_dataset(
+        "cce_chapter",
+        {
+            "papers": [
+                {
+                    "id": 2001,
+                    "series": "cce_chapter",
+                    "subject_slug": "reasoning",
+                    "subject_label": "Reasoning",
+                    "chapter_number": 1,
+                    "display_num": 1,
+                    "title": "01. Blood Relation",
+                    "date": "CCE 2026 PYQs",
+                    "time": "Reasoning · Chapter 1",
+                    "duration_minutes": 2,
+                    "duration_seconds": 120,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": i,
+                            "section": "Reasoning",
+                            "text": f"R1 Q{i}",
+                            "options": [{"id": o, "text": f"O{o}", "images": []} for o in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                        for i in range(1, 4)
+                    ],
+                },
+                {
+                    "id": 2002,
+                    "series": "cce_chapter",
+                    "subject_slug": "reasoning",
+                    "subject_label": "Reasoning",
+                    "chapter_number": 2,
+                    "display_num": 2,
+                    "title": "02. Coding",
+                    "date": "CCE 2026 PYQs",
+                    "time": "Reasoning · Chapter 2",
+                    "duration_minutes": 4,
+                    "duration_seconds": 240,
+                    "is_pro": False,
+                    "sections": ["Reasoning"],
+                    "questions": [
+                        {
+                            "number": i,
+                            "section": "Reasoning",
+                            "text": f"R2 Q{i}",
+                            "options": [{"id": o, "text": f"O{o}", "images": []} for o in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                        for i in range(1, 7)
+                    ],
+                },
+                {
+                    "id": 2003,
+                    "series": "cce_chapter",
+                    "subject_slug": "gujarati",
+                    "subject_label": "Gujarati",
+                    "chapter_number": 1,
+                    "display_num": 1,
+                    "title": "01. Sandhi",
+                    "date": "CCE 2026 PYQs",
+                    "time": "Gujarati · Chapter 1",
+                    "duration_minutes": 2,
+                    "duration_seconds": 100,
+                    "is_pro": False,
+                    "sections": ["Gujarati"],
+                    "questions": [
+                        {
+                            "number": i,
+                            "section": "Gujarati",
+                            "text": f"G1 Q{i}",
+                            "options": [{"id": o, "text": f"O{o}", "images": []} for o in range(1, 5)],
+                            "correct_option": 1,
+                        }
+                        for i in range(1, 6)
+                    ],
+                },
+            ]
+        },
+    )
+    vortex_app._clear_all_paper_caches()
+
+    db.create_user("Normal User", "normal@example.com", "Password123", phone="9876540010")
+    db.create_user("Timer Admin", "timeradmin@example.com", "Password123", phone="9876540011", role="admin")
+
+    user_client = vortex_app.app.test_client()
+    u_csrf = _extract_csrf(user_client.get("/login").get_data(as_text=True))
+    user_client.post("/login", data={"csrf_token": u_csrf, "identifier": "normal@example.com", "password": "Password123"})
+    assert user_client.put("/api/admin/papers/1", json={"duration_seconds": 600}).status_code == 403
+    assert user_client.post("/api/admin/papers/bulk-timer", json={"series": "cce_chapter", "mode": "per_question", "seconds_per_question": 30}).status_code == 403
+
+    adm = vortex_app.app.test_client()
+    a_csrf = _extract_csrf(adm.get("/login").get_data(as_text=True))
+    adm.post("/login", data={"csrf_token": a_csrf, "identifier": "timeradmin@example.com", "password": "Password123"})
+
+    admin_html = adm.get("/admin").get_data(as_text=True)
+    assert 'id="bulkTimerForm"' in admin_html
+    assert 'id="pSecPerQInput"' in admin_html
+    assert 'id="pDurationSecInput"' in admin_html
+    assert 'data-edit-timer-id="2001"' in admin_html
+
+    # 1. Single paper exact timer edit (45m 30s = 2730s)
+    upd = adm.put("/api/admin/papers/1", json={"duration_seconds": 2730})
+    assert upd.status_code == 200
+    assert upd.get_json()["duration_seconds"] == 2730
+    assert upd.get_json()["duration_short"] == "45m 30s"
+    test1_html = adm.get("/test/1").get_data(as_text=True)
+    assert "45 Min 30 Sec" in test1_html
+    assert "00:45:30" in test1_html
+
+    # 2. Bulk chapter timer by subject (per_question: 50s/Q for Reasoning -> 150s and 300s)
+    bulk_reason = adm.post(
+        "/api/admin/papers/bulk-timer",
+        json={
+            "series": "cce_chapter",
+            "subject_slug": "reasoning",
+            "mode": "per_question",
+            "seconds_per_question": 50,
+        },
+    )
+    assert bulk_reason.status_code == 200
+    assert bulk_reason.get_json()["updated_count"] == 2
+    assert vortex_app.get_paper(2001)["duration_seconds"] == 150
+    assert vortex_app.get_paper(2002)["duration_seconds"] == 300
+    # Gujarati untouched
+    assert vortex_app.get_paper(2003)["duration_seconds"] == 100
+
+    # 3. Bulk chapter timer fixed mode (7m 30s = 450s for Gujarati)
+    bulk_guj = adm.post(
+        "/api/admin/papers/bulk-timer",
+        json={
+            "series": "cce_chapter",
+            "subject_slug": "gujarati",
+            "mode": "fixed",
+            "duration_seconds": 450,
+        },
+    )
+    assert bulk_guj.status_code == 200
+    assert bulk_guj.get_json()["updated_count"] == 1
+    guj_page = adm.get("/cce-test-series/chapter-test/gujarati").get_data(as_text=True)
+    assert "7m 30s" in guj_page
+    guj_test = adm.get("/test/2003").get_data(as_text=True)
+    assert "7 Min 30 Sec" in guj_test
+    assert "00:07:30" in guj_test
+
 
 
 

@@ -21,6 +21,7 @@
   let activeInfoSection = 'contact';
   let editingInfoPointId = null;
   let currentPaperId = null;
+  let editingModalPaperId = null;
   let activeCategory = 'all';
   let editingUserId = null;
 
@@ -988,9 +989,34 @@
   // Papers & Questions
   // -------------------------------------------------------------------------
 
+  function formatShortDur(totalSec) {
+    const safe = Math.max(0, Math.round(Number(totalSec) || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    if (secs > 0) return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+    return `${mins} Min`;
+  }
+
+  function formatPaperMetaLine(p) {
+    if (!p) return '';
+    const durText = p.duration_display || formatShortDur(p.duration_seconds || (p.duration_minutes * 60));
+    return `${p.date}${p.time ? ' · ' + p.time : ''} · ${p.question_count} Questions · ⏱ ${durText}`;
+  }
+
+  function syncGridCardDurations() {
+    papersCache.forEach((p) => {
+      const durEl = document.querySelector(`[data-paper-dur="${p.id}"]`);
+      if (durEl) {
+        durEl.textContent = p.duration_display || formatShortDur(p.duration_seconds || (p.duration_minutes * 60));
+      }
+    });
+  }
+
   async function refreshPapersCache() {
     const data = await apiJson('/api/admin/papers');
     papersCache = data.papers || [];
+    syncGridCardDurations();
+    updateBulkTimerPreview();
   }
 
   function filterAdminPapersGrid(sync = true) {
@@ -1026,9 +1052,7 @@
     el('adminPaperQuestionsView').hidden = false;
     const p = papersCache.find(item => item.id === currentPaperId);
     el('adminSelectedPaperTitle').textContent = p ? (p.title || `Paper ${p.display_num}`) : `Paper ${currentPaperId}`;
-    el('adminSelectedPaperMeta').textContent = p
-      ? `${p.date}${p.time ? ' · ' + p.time : ''} · ${p.question_count} Questions`
-      : '';
+    el('adminSelectedPaperMeta').textContent = formatPaperMetaLine(p);
     if (!preservePage) el('adminQSearch').value = '';
     syncAdminUrl({ push });
     await loadQuestions({ preservePage });
@@ -1211,39 +1235,206 @@
     }
   }
 
-  el('editPaperBtn').addEventListener('click', () => {
-    const paperId = Number(currentPaperId);
-    const p = papersCache.find(item => item.id === paperId);
+  function updatePaperModalHint() {
+    const p = papersCache.find(item => item.id === Number(editingModalPaperId));
+    const qCount = Number(p?.question_count || 0);
+    const mins = Math.max(0, Number(el('pDurationInput')?.value || 0));
+    const secs = Math.max(0, Math.min(59, Number(el('pDurationSecInput')?.value || 0)));
+    const totalSec = mins * 60 + secs;
+    const hint = el('pTimerCalcHint');
+    if (!hint) return;
+    if (totalSec <= 0) {
+      hint.textContent = 'Enter at least 1 second (or enter Seconds / Question above).';
+      return;
+    }
+    const avgPart = qCount > 0 ? ` (~${Math.round(totalSec / qCount)}s / question across ${qCount} Qs)` : '';
+    hint.textContent = `Total Timer: ${formatShortDur(totalSec)} (${totalSec}s)${avgPart}`;
+  }
+
+  function openPaperModal(paperId) {
+    const p = papersCache.find(item => item.id === Number(paperId));
     if (!p) return;
-    el('pDateInput').value = p.date;
-    el('pTimeInput').value = p.time;
-    el('pDurationInput').value = p.duration_minutes;
+    editingModalPaperId = p.id;
+    const totalSec = Number(p.duration_seconds) > 0
+      ? Number(p.duration_seconds)
+      : (Math.max(1, Number(p.duration_minutes || 120)) * 60);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    const qCount = Number(p.question_count || 0);
+
+    const summaryEl = el('pModalPaperSummary');
+    if (summaryEl) {
+      summaryEl.textContent = `${p.title || ('Paper ' + p.display_num)} · ${qCount} Questions`;
+    }
+    el('pDateInput').value = p.date || '';
+    el('pTimeInput').value = p.time || '';
+    el('pDurationInput').value = mins;
+    if (el('pDurationSecInput')) el('pDurationSecInput').value = secs;
+    if (el('pSecPerQInput')) {
+      el('pSecPerQInput').value = qCount > 0 ? Math.max(1, Math.round(totalSec / qCount)) : '';
+    }
+    updatePaperModalHint();
     el('paperModal').hidden = false;
+  }
+
+  if (el('pSecPerQInput')) {
+    el('pSecPerQInput').addEventListener('input', () => {
+      const p = papersCache.find(item => item.id === Number(editingModalPaperId));
+      const qCount = Number(p?.question_count || 0);
+      const secPerQ = Number(el('pSecPerQInput').value || 0);
+      if (qCount > 0 && secPerQ > 0) {
+        const totalSec = Math.min(36000, Math.max(1, Math.round(qCount * secPerQ)));
+        el('pDurationInput').value = Math.floor(totalSec / 60);
+        if (el('pDurationSecInput')) el('pDurationSecInput').value = totalSec % 60;
+      }
+      updatePaperModalHint();
+    });
+  }
+
+  if (el('pDurationInput')) {
+    el('pDurationInput').addEventListener('input', updatePaperModalHint);
+  }
+  if (el('pDurationSecInput')) {
+    el('pDurationSecInput').addEventListener('input', updatePaperModalHint);
+  }
+
+  el('editPaperBtn').addEventListener('click', () => {
+    openPaperModal(Number(currentPaperId));
   });
 
   el('paperForm').addEventListener('submit', async (event) => {
     event.preventDefault();
-    const paperId = Number(currentPaperId);
+    const paperId = Number(editingModalPaperId || currentPaperId);
+    const mins = Math.max(0, Number(el('pDurationInput').value || 0));
+    const secs = Math.max(0, Math.min(59, Number(el('pDurationSecInput')?.value || 0)));
+    const totalSec = mins * 60 + secs;
+    if (totalSec < 1 || totalSec > 36000) {
+      showToast('Total duration must be between 1 second and 600 minutes.');
+      return;
+    }
     try {
       await apiJson(`/api/admin/papers/${paperId}`, {
         method: 'PUT',
         body: JSON.stringify({
           date: el('pDateInput').value,
           time: el('pTimeInput').value,
-          duration_minutes: Number(el('pDurationInput').value),
+          duration_seconds: totalSec,
+          duration_minutes: Math.max(1, Math.round(totalSec / 60)),
         }),
       });
       el('paperModal').hidden = true;
       await refreshPapersCache();
-      const updated = papersCache.find(item => item.id === paperId);
-      if (updated) {
-        el('adminSelectedPaperMeta').textContent = `${updated.date}${updated.time ? ' · ' + updated.time : ''} · ${updated.question_count} Questions`;
+      if (Number(currentPaperId) === paperId) {
+        const updated = papersCache.find(item => item.id === paperId);
+        if (updated) {
+          el('adminSelectedPaperMeta').textContent = formatPaperMetaLine(updated);
+        }
       }
-      showToast('Paper details updated.');
+      showToast('Paper & timer updated.');
     } catch (err) {
       showToast(err.message);
     }
   });
+
+  function parseBulkTimerTarget() {
+    const raw = (el('bulkTimerTargetSelect')?.value || 'cce_chapter:all').split(':');
+    return {
+      series: raw[0] || 'cce_chapter',
+      subjectSlug: raw[1] || 'all',
+    };
+  }
+
+  function updateBulkTimerPreview() {
+    const previewEl = el('bulkTimerPreview');
+    if (!previewEl) return;
+    const { series, subjectSlug } = parseBulkTimerTarget();
+    const mode = el('bulkTimerModeSelect')?.value || 'per_question';
+    const matching = papersCache.filter((p) => {
+      if (p.series !== series) return false;
+      if (subjectSlug !== 'all' && p.subject_slug !== subjectSlug) return false;
+      return true;
+    });
+    if (!matching.length) {
+      previewEl.textContent = 'No papers currently loaded for this selection.';
+      return;
+    }
+    const sample = matching[0];
+    const sampleQs = Number(sample.question_count || 0);
+    if (mode === 'per_question') {
+      const secPerQ = Math.max(1, Number(el('bulkSecPerQInput')?.value || 40));
+      const exSec = sampleQs > 0 ? sampleQs * secPerQ : secPerQ;
+      previewEl.textContent = `Updates ${matching.length} test(s) using ${secPerQ}s/question (e.g., "${sample.title || ('Paper ' + sample.display_num)}" · ${sampleQs} Qs → ${formatShortDur(exSec)}).`;
+    } else {
+      const mins = Math.max(0, Number(el('bulkFixedMinInput')?.value || 0));
+      const secs = Math.max(0, Math.min(59, Number(el('bulkFixedSecInput')?.value || 0)));
+      const totalSec = mins * 60 + secs;
+      previewEl.textContent = totalSec > 0
+        ? `Sets fixed timer of ${formatShortDur(totalSec)} across ${matching.length} test(s).`
+        : 'Enter at least 1 second.';
+    }
+  }
+
+  if (el('bulkTimerModeSelect')) {
+    el('bulkTimerModeSelect').addEventListener('change', () => {
+      const isFixed = el('bulkTimerModeSelect').value === 'fixed';
+      if (el('bulkPerQGroup')) el('bulkPerQGroup').hidden = isFixed;
+      if (el('bulkFixedGroup')) el('bulkFixedGroup').hidden = !isFixed;
+      updateBulkTimerPreview();
+    });
+  }
+  if (el('bulkTimerTargetSelect')) el('bulkTimerTargetSelect').addEventListener('change', updateBulkTimerPreview);
+  if (el('bulkSecPerQInput')) el('bulkSecPerQInput').addEventListener('input', updateBulkTimerPreview);
+  if (el('bulkFixedMinInput')) el('bulkFixedMinInput').addEventListener('input', updateBulkTimerPreview);
+  if (el('bulkFixedSecInput')) el('bulkFixedSecInput').addEventListener('input', updateBulkTimerPreview);
+
+  if (el('bulkTimerForm')) {
+    el('bulkTimerForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const { series, subjectSlug } = parseBulkTimerTarget();
+      const mode = el('bulkTimerModeSelect')?.value || 'per_question';
+      const bodyPayload = {
+        series,
+        subject_slug: subjectSlug,
+        mode,
+      };
+      if (mode === 'per_question') {
+        const secPerQ = Number(el('bulkSecPerQInput')?.value || 0);
+        if (secPerQ < 1 || secPerQ > 600) {
+          showToast('Seconds per question must be between 1 and 600.');
+          return;
+        }
+        bodyPayload.seconds_per_question = secPerQ;
+      } else {
+        const mins = Math.max(0, Number(el('bulkFixedMinInput')?.value || 0));
+        const secs = Math.max(0, Math.min(59, Number(el('bulkFixedSecInput')?.value || 0)));
+        const totalSec = mins * 60 + secs;
+        if (totalSec < 1 || totalSec > 36000) {
+          showToast('Total duration must be between 1 second and 600 minutes.');
+          return;
+        }
+        bodyPayload.duration_seconds = totalSec;
+      }
+
+      const btn = el('applyBulkTimerBtn');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiJson('/api/admin/papers/bulk-timer', {
+          method: 'POST',
+          body: JSON.stringify(bodyPayload),
+        });
+        await refreshPapersCache();
+        if (currentPaperId) {
+          const updated = papersCache.find(item => item.id === Number(currentPaperId));
+          if (updated) el('adminSelectedPaperMeta').textContent = formatPaperMetaLine(updated);
+        }
+        showToast(`Updated timers for ${res.updated_count || 0} test(s).`);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
 
   el('deletePaperBtn').addEventListener('click', async () => {
     const paperId = Number(currentPaperId);
@@ -2053,6 +2244,13 @@
         e.preventDefault();
         openAdminPaper(Number(card.dataset.paperId));
       }
+    });
+  });
+
+  document.querySelectorAll('#adminPapersGrid .admin-card-timer-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openPaperModal(Number(btn.dataset.editTimerId));
     });
   });
 

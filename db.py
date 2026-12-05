@@ -939,6 +939,8 @@ def _doc_to_attempt(doc: dict[str, Any] | None) -> dict[str, Any] | None:
         "max_score": doc.get("max_score"),
         "answers": doc.get("answers") or {},
         "marked": doc.get("marked") or [],
+        "question_times": doc.get("question_times") or {},
+        "total_time_seconds": doc.get("total_time_seconds"),
         "result": doc.get("result"),
         "started_at": doc.get("started_at"),
         "paused_at": doc.get("paused_at") if paused else None,
@@ -1270,6 +1272,8 @@ def mark_attempt_started(user_id: int, paper_id: int) -> None:
                 "unanswered_count": None,
                 "answers": {},
                 "marked": [],
+                "question_times": {},
+                "total_time_seconds": None,
                 "result": None,
                 "started_at": _utc_now(),
                 "paused_at": None,
@@ -1288,6 +1292,7 @@ def save_paused_attempt(
     marked: list[Any],
     remaining_seconds: int,
     current_index: int = 0,
+    question_times: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """Persist an in-progress paused test so the student can resume later without auto-submitting."""
     database = get_db()
@@ -1295,7 +1300,7 @@ def save_paused_attempt(
     pid = int(paper_id)
     now = _utc_now()
     attempts = database["attempts"]
-    pause_fields = {
+    pause_fields: dict[str, Any] = {
         "started": True,
         "submitted": False,
         "paused": True,
@@ -1305,6 +1310,8 @@ def save_paused_attempt(
         "marked": marked,
         "paused_at": now,
     }
+    if isinstance(question_times, dict):
+        pause_fields["question_times"] = question_times
     updated = attempts.find_one_and_update(
         {"user_id": uid, "paper_id": pid, "submitted": {"$ne": True}},
         {"$set": pause_fields},
@@ -1380,6 +1387,8 @@ def save_attempt_submission(
         "unanswered_count": result_data["unanswered"],
         "answers": answers,
         "marked": marked,
+        "question_times": result_data.get("question_times") or {},
+        "total_time_seconds": result_data.get("total_time_seconds"),
         "result": result_data,
         "submitted_at": now,
     }
@@ -1436,6 +1445,8 @@ def reset_attempt_for_reattempt(
                 "current_index": 0,
                 "answers": {},
                 "marked": [],
+                "question_times": {},
+                "total_time_seconds": None,
                 "result": None,
                 "paused_at": None,
                 "submitted_at": None,
@@ -1932,6 +1943,90 @@ def set_paper_pro_status(paper_id: int, is_pro: bool) -> bool:
     if res.matched_count > 0:
         _bump_cache_epoch()
     return res.matched_count > 0
+
+
+def update_paper_metadata(paper_id: int, fields: dict[str, Any]) -> bool:
+    """Update paper metadata fields (date, time, duration_minutes, duration_seconds) in MongoDB."""
+    allowed_keys = ("date", "time", "duration_minutes", "duration_seconds")
+    clean_fields = {k: fields[k] for k in allowed_keys if k in fields}
+    if not clean_fields:
+        return False
+    database = get_db()
+    res = database["papers"].update_one(
+        {"id": int(paper_id)},
+        {"$set": clean_fields},
+    )
+    if res.matched_count > 0:
+        _bump_cache_epoch()
+    return res.matched_count > 0
+
+
+def bulk_update_paper_timers(
+    *,
+    series: str = "cce_chapter",
+    subject_slug: str = "all",
+    mode: str = "per_question",
+    seconds_per_question: int = 40,
+    duration_seconds: int = 0,
+) -> int:
+    """Bulk-update test timers across a series or chapter subject and bump cache epoch."""
+    database = get_db()
+    query: dict[str, Any] = {"_series_key": str(series or "cce_chapter").strip().lower()}
+    clean_slug = str(subject_slug or "all").strip().lower()
+    if clean_slug and clean_slug != "all":
+        query["subject_slug"] = clean_slug
+
+    if mode == "fixed":
+        total_sec = max(1, min(36000, int(duration_seconds)))
+        approx_min = max(1, min(600, round(total_sec / 60)))
+        res = database["papers"].update_many(
+            query,
+            {
+                "$set": {
+                    "duration_seconds": int(total_sec),
+                    "duration_minutes": int(approx_min),
+                }
+            },
+        )
+        updated_count = int(res.matched_count)
+        if updated_count > 0:
+            _bump_cache_epoch()
+        return updated_count
+
+    docs = list(
+        database["papers"].find(
+            query,
+            {"_id": 0, "id": 1, "question_count": 1, "questions": 1},
+        )
+    )
+    if not docs:
+        return 0
+
+    updated_count = 0
+    for doc in docs:
+        pid = int(doc["id"])
+        q_count = int(doc.get("question_count") or len(doc.get("questions") or []) or 0)
+        total_sec = (
+            max(1, min(36000, q_count * max(1, int(seconds_per_question))))
+            if q_count > 0
+            else max(1, min(36000, int(seconds_per_question)))
+        )
+        approx_min = max(1, min(600, round(total_sec / 60)))
+        res = database["papers"].update_one(
+            {"id": pid},
+            {
+                "$set": {
+                    "duration_seconds": int(total_sec),
+                    "duration_minutes": int(approx_min),
+                }
+            },
+        )
+        if res.matched_count > 0:
+            updated_count += 1
+
+    if updated_count > 0:
+        _bump_cache_epoch()
+    return updated_count
 
 
 def _hash_reset_token(raw_token: str) -> str:

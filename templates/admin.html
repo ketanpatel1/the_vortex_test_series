@@ -9,7 +9,7 @@
 {% set seo_title = 'Admin Panel · The Vortex' %}
 {% set seo_robots = 'noindex, nofollow' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=16">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=18">
 </head>
 
 <body class="home-page">
@@ -110,6 +110,56 @@
         </details>
       </div>
 
+      <!-- Chapter Test & Series Timer Settings -->
+      <div id="adminChapterTimerCard" class="admin-card" style="margin-bottom:18px;">
+        <div class="admin-toolbar" style="margin-bottom:12px;">
+          <div>
+            <h2>Chapter Test &amp; Series Timer Settings</h2>
+            <p class="admin-subtext">Decide time per question (auto-multiplies by total questions) or set a fixed test timer for any Chapter Test subject or series.</p>
+          </div>
+        </div>
+        <form id="bulkTimerForm" class="admin-bulk-timer-grid">
+          <div>
+            <label class="report-field-label" for="bulkTimerTargetSelect">Test / Chapter Subject</label>
+            <select id="bulkTimerTargetSelect" class="section-filter">
+              <option value="cce_chapter:all">CCE Chapter Tests — All Subjects</option>
+              {% for subj in chapter_subjects %}
+              <option value="cce_chapter:{{ subj.slug }}">CCE Chapter — {{ subj.label }}</option>
+              {% endfor %}
+              <option value="cce:all">CCE Full Length Tests</option>
+              <option value="gpsc:all">GPSC Test Series</option>
+              <option value="civil:all">Civil Engineering Test</option>
+              <option value="gpsc_civil:all">GPSC Civil Engineering Test</option>
+            </select>
+          </div>
+          <div>
+            <label class="report-field-label" for="bulkTimerModeSelect">Timer Mode</label>
+            <select id="bulkTimerModeSelect" class="section-filter">
+              <option value="per_question">Seconds per Question</option>
+              <option value="fixed">Fixed Total Time (Min + Sec)</option>
+            </select>
+          </div>
+          <div id="bulkPerQGroup">
+            <label class="report-field-label" for="bulkSecPerQInput">Seconds / Question</label>
+            <input id="bulkSecPerQInput" class="auth-input" type="number" min="1" max="600" value="40">
+          </div>
+          <div id="bulkFixedGroup" class="admin-timer-pair" hidden>
+            <div>
+              <label class="report-field-label" for="bulkFixedMinInput">Minutes</label>
+              <input id="bulkFixedMinInput" class="auth-input" type="number" min="0" max="600" value="30">
+            </div>
+            <div>
+              <label class="report-field-label" for="bulkFixedSecInput">Seconds</label>
+              <input id="bulkFixedSecInput" class="auth-input" type="number" min="0" max="59" value="0">
+            </div>
+          </div>
+          <div class="admin-bulk-timer-action">
+            <button type="submit" class="button button-primary" id="applyBulkTimerBtn">Apply Timer</button>
+          </div>
+        </form>
+        <p class="admin-subtext" id="bulkTimerPreview" style="margin-top:10px;"></p>
+      </div>
+
       <!-- Papers Grid View -->
       <div id="adminPapersGridView" class="admin-card">
         <div class="admin-toolbar">
@@ -148,14 +198,17 @@
               {{ p.date }}{% if p.time %} · {{ p.time }}{% endif %}
             </div>
             <div class="paper-browser-foot">
-              <span>{{ p.question_count }} Questions</span>
-              <label class="pro-toggle-wrap" onclick="event.stopPropagation()"
-                title="Toggle Pro Mode (₹99) for this paper">
-                <input type="checkbox" class="pro-toggle-input" data-pro-paper-id="{{ p.id }}" {% if p.is_pro_paper
-                  %}checked{% endif %}>
-                <span class="pro-toggle-slider"></span>
-                <span class="pro-toggle-label">{{ 'Pro ₹99' if p.is_pro_paper else 'Free' }}</span>
-              </label>
+              <span>{{ p.question_count }} Qs · <strong class="admin-card-dur" data-paper-dur="{{ p.id }}">{{ p.duration_display }}</strong></span>
+              <div class="admin-card-foot-controls" onclick="event.stopPropagation()">
+                <button type="button" class="button button-soft admin-btn-sm admin-card-timer-btn"
+                  data-edit-timer-id="{{ p.id }}" title="Edit timer &amp; paper details">⏱ Edit Timer</button>
+                <label class="pro-toggle-wrap" title="Toggle Pro Mode (₹99) for this paper">
+                  <input type="checkbox" class="pro-toggle-input" data-pro-paper-id="{{ p.id }}" {% if p.is_pro_paper
+                    %}checked{% endif %}>
+                  <span class="pro-toggle-slider"></span>
+                  <span class="pro-toggle-label">{{ 'Pro ₹99' if p.is_pro_paper else 'Free' }}</span>
+                </label>
+              </div>
             </div>
           </div>
           {% endfor %}
@@ -173,7 +226,7 @@
             <p id="adminSelectedPaperMeta" class="admin-subtext"></p>
           </div>
           <div class="admin-toolbar-actions">
-            <button type="button" class="button button-outline" id="editPaperBtn">Edit Paper Details</button>
+            <button type="button" class="button button-outline" id="editPaperBtn">Edit Paper &amp; Timer</button>
             <button type="button" class="button button-danger" id="deletePaperBtn">Delete Paper</button>
             <button type="button" class="button button-primary" id="addQuestionBtn">+ Add Question</button>
           </div>
@@ -449,22 +502,35 @@
     <div class="report-modal-backdrop" id="paperModalBackdrop"></div>
     <div class="report-modal-card">
       <div class="report-modal-head">
-        <h3>Edit Paper Details</h3>
+        <h3>Edit Paper &amp; Timer Details</h3>
         <button type="button" class="report-close-btn" id="paperModalClose">×</button>
       </div>
+      <p class="report-target-label" id="pModalPaperSummary"></p>
       <form id="paperForm" class="admin-modal-form">
-        <label class="report-field-label" for="pDateInput">Exam Date</label>
+        <label class="report-field-label" for="pDateInput">Exam Date / Source</label>
         <input id="pDateInput" class="auth-input" type="text" required>
 
-        <label class="report-field-label" for="pTimeInput">Shift Time</label>
-        <input id="pTimeInput" class="auth-input" type="text" required>
+        <label class="report-field-label" for="pTimeInput">Shift Time / Chapter Label</label>
+        <input id="pTimeInput" class="auth-input" type="text">
 
-        <label class="report-field-label" for="pDurationInput">Duration (minutes)</label>
-        <input id="pDurationInput" class="auth-input" type="number" min="1" max="600" required>
+        <label class="report-field-label" for="pSecPerQInput">Time per Question (seconds · auto-calculates total)</label>
+        <input id="pSecPerQInput" class="auth-input" type="number" min="1" max="600" placeholder="e.g., 40">
+
+        <div class="admin-timer-pair">
+          <div>
+            <label class="report-field-label" for="pDurationInput">Total Minutes</label>
+            <input id="pDurationInput" class="auth-input" type="number" min="0" max="600" required>
+          </div>
+          <div>
+            <label class="report-field-label" for="pDurationSecInput">Extra Seconds (0–59)</label>
+            <input id="pDurationSecInput" class="auth-input" type="number" min="0" max="59" value="0" required>
+          </div>
+        </div>
+        <p class="admin-subtext" id="pTimerCalcHint" style="margin:6px 0 0;"></p>
 
         <div class="report-modal-actions">
           <button type="button" class="button button-soft" id="paperModalCancel">Cancel</button>
-          <button type="submit" class="button button-primary">Save Paper</button>
+          <button type="submit" class="button button-primary">Save Paper &amp; Timer</button>
         </div>
       </form>
     </div>
@@ -567,7 +633,7 @@
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='js/question_editor.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=4"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=5"></script>
 </body>
 
 </html>

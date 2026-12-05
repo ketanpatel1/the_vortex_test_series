@@ -6351,3 +6351,119 @@ body.result-mode .test-title-block small {
   gap: 12px;
   flex-wrap: wrap
 }
+
+/* Per-question live timer & review time badge */
+.question-card-head {
+  flex-wrap: wrap
+}
+
+.question-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap
+}
+
+.question-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap
+}
+
+.question-time-pill .q-time-label {
+  color: #64748b;
+  font-weight: 600
+}
+
+.question-time-pill strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #0f172a
+}
+
+.review-time-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap
+}
+
+/* Admin Chapter Test & Paper Timer Controls */
+.admin-bulk-timer-grid {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.3fr) minmax(175px, 1fr) minmax(150px, .9fr) auto;
+  gap: 12px;
+  align-items: end
+}
+
+.admin-timer-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px
+}
+
+.admin-bulk-timer-action {
+  display: flex;
+  align-items: flex-end
+}
+
+.admin-bulk-timer-action .button {
+  white-space: nowrap;
+  height: 40px
+}
+
+.admin-card-foot-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap
+}
+
+.admin-card-dur {
+  color: #1e3a8a
+}
+
+.admin-card-timer-btn {
+  padding: 4px 9px !important;
+  font-size: 11px !important;
+  line-height: 1.2
+}
+
+@media (max-width: 900px) {
+  .admin-bulk-timer-grid {
+    grid-template-columns: 1fr 1fr
+  }
+  .admin-bulk-timer-action {
+    grid-column: 1 / -1
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-bulk-timer-grid {
+    grid-template-columns: 1fr
+  }
+  .question-time-pill .q-time-label {
+    display: none
+  }
+  .paper-browser-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px
+  }
+}
