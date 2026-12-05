@@ -3948,13 +3948,21 @@ def test_seo_sitemap_robots_llms_opengraph_and_webmaster_verification(monkeypatc
     )
     vortex_app._clear_all_paper_caches()
 
+    anon = vortex_app.app.test_client()
+    proxy_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vortex.example.in"}
+
+    # Default Google Search Console verification token + prefix= format both normalize cleanly
+    assert vortex_app._extract_verification_token(
+        "google-site-verification=7v3crGzDFxj4p7InLCXYJ0fzAks5YdYpW9eXAr2XJKI"
+    ) == "7v3crGzDFxj4p7InLCXYJ0fzAks5YdYpW9eXAr2XJKI"
+    monkeypatch.delenv("VORTEX_GOOGLE_SITE_VERIFICATION", raising=False)
+    default_home = anon.get("/", headers=proxy_headers).get_data(as_text=True)
+    assert '<meta name="google-site-verification" content="7v3crGzDFxj4p7InLCXYJ0fzAks5YdYpW9eXAr2XJKI">' in default_home
+
     monkeypatch.setenv("VORTEX_GOOGLE_SITE_VERIFICATION", '<meta name="google-site-verification" content="g_token_12345" />')
     monkeypatch.setenv("VORTEX_BING_SITE_VERIFICATION", "bing_token_67890")
     monkeypatch.setenv("VORTEX_GOOGLE_VERIFICATION_FILE", "google1234567890abcdef.html")
     monkeypatch.delenv("VORTEX_SITE_URL", raising=False)
-
-    anon = vortex_app.app.test_client()
-    proxy_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vortex.example.in"}
 
     # 1 & 5. Google Search Console + Bing Webmaster meta tags & Google HTML verification file + /health
     home_res = anon.get("/", headers=proxy_headers)

@@ -649,22 +649,29 @@ def _paper_lock_default_message(paper: dict) -> str:
 
 _META_CONTENT_ATTR_RE = re.compile(r'content\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
 _GOOGLE_VERIFICATION_FILE_RE = re.compile(r"^(google[A-Za-z0-9_-]{8,64})\.html$")
+_DEFAULT_GOOGLE_SITE_VERIFICATION = "7v3crGzDFxj4p7InLCXYJ0fzAks5YdYpW9eXAr2XJKI"
 
 
 def _extract_verification_token(raw_val: str | None) -> str:
-    """Normalize either a raw token or a pasted HTML <meta ... content='...'> tag."""
+    """Normalize a raw token, prefix=token string, or pasted <meta ... content='...'> tag."""
     val = (raw_val or "").strip()
     if not val:
         return ""
     match = _META_CONTENT_ATTR_RE.search(val)
     if match:
-        return match.group(1).strip()
-    return val.strip('"').strip("'")
+        val = match.group(1).strip()
+    val = val.strip('"').strip("'")
+    if val.lower().startswith("google-site-verification="):
+        val = val.split("=", 1)[1].strip()
+    return val
 
 
 def _seo_verification_tokens() -> tuple[str, str, str]:
     """Return (google_meta_token, bing_meta_token, google_verification_filename)."""
-    google_token = _extract_verification_token(os.environ.get("VORTEX_GOOGLE_SITE_VERIFICATION"))
+    raw_google = os.environ.get("VORTEX_GOOGLE_SITE_VERIFICATION")
+    google_token = _extract_verification_token(
+        raw_google if raw_google is not None else _DEFAULT_GOOGLE_SITE_VERIFICATION
+    )
     bing_token = _extract_verification_token(os.environ.get("VORTEX_BING_SITE_VERIFICATION"))
     raw_file = (os.environ.get("VORTEX_GOOGLE_VERIFICATION_FILE") or "").strip().lstrip("/")
     google_file = raw_file if _GOOGLE_VERIFICATION_FILE_RE.match(raw_file) else ""
