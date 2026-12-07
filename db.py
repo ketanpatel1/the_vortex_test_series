@@ -175,22 +175,39 @@ _GU_LIGATURE_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     # Join whitespace inserted inside a word before Gujarati dependent signs / anusvara / virama
     (re.compile(r"([\u0a85-\u0ab9\u0ab3\u0ae0])\s+([\u0a81-\u0a83\u0abc\u0abe-\u0acd\u0ae2\u0ae3]+)"), r"\1\2"),
     # Normalize PDF font-split independent vowels and broken combined vowel signs
+    (re.compile(r"\u0abe\u0abe"), "\u0abe"),   # ાા -> ા (collapse double aa before vowel splits)
+    (re.compile(r"\u0abe\u0ac1\u0a82"), "\u0abe\u0a82"),  # ાુું -> ાં (e.g. માું -> માં)
+    (re.compile(r"\u0ac1\u0abe"), "\u0ac1"),   # ુા -> ુ (e.g. કયુાં -> કયું)
+    (re.compile(r"\u0a85\u0abe"), "\u0a86"),   # અા -> આ
     (re.compile(r"\u0a85\u0ac7"), "\u0a8f"),   # અે -> એ
     (re.compile(r"\u0a85\u0acb"), "\u0a93"),   # અો -> ઓ
-    (re.compile(r"\u0a86\u0abe"), "\u0a86"),   # આા -> આ
-    (re.compile(r"\u0abe\u0acb"), "\u0acb"),   # ાો -> ો
-    (re.compile(r"\u0abe\u0acc"), "\u0acc"),   # ાૌ -> ૌ
+    (re.compile(r"\u0a85\u0acc"), "\u0a94"),   # અૌ -> ઔ
+    (re.compile(r"\u0a8f\u0abe"), "\u0a86"),   # એા -> આ
     (re.compile(r"\u0a8f\u0ac7"), "\u0a8f"),   # એે -> એ
     (re.compile(r"\u0a8f\u0acb"), "\u0a93"),   # એો -> ઓ
+    (re.compile(r"\u0a86\u0abe"), "\u0a86"),   # આા -> આ
+    (re.compile(r"\u0a86\u0ac7"), "\u0a93"),   # આે -> ઓ
+    (re.compile(r"\u0a8a\u0abe"), "\u0a8a"),   # ઊા -> ઊ (e.g. ઊાંચું -> ઊંચું)
+    (re.compile(r"\u0abe\u0ac7"), "\u0acb"),   # ાે -> ો (e.g. નાે -> નો)
+    (re.compile(r"\u0abe\u0ac8"), "\u0acc"),   # ાૈ -> ૌ (e.g. ગાૈરવ -> ગૌરવ)
+    (re.compile(r"\u0abe\u0acb"), "\u0acb"),   # ાો -> ો
+    (re.compile(r"\u0abe\u0acc"), "\u0acc"),   # ાૌ -> ૌ
+    (re.compile(r"\u0ac1\u0ac1"), "\u0ac1"),   # ુુ -> ુ (e.g. શુું -> શું)
+    (re.compile(r"\u0ac7\u0ac7"), "\u0ac7"),   # ેે -> ે
+    (re.compile(r"\u0abf\u0abf"), "\u0abf"),   # િિ -> િ
     (re.compile(r"ઓા"), "આ"),
     (re.compile(r"ઓે"), "એ"),
-    # Common Gujarati PDF OCR fixes for math/question phrases preserved when source has images
+    # Common Gujarati PDF OCR fixes for math/reasoning/question phrases preserved when source has images
     (re.compile(r"સાદ\s*ું\s*રૂપ\s*આા?પાો|સાદું\s+રૂપ\s+આપાો"), "સાદું રૂપ આપો"),
     (re.compile(r"ન\s*ું\s+મૂલ્ય?\s+શાોધાો|ન\s*ું\s+મૂલ્\s+શાોધાો"), "નું મૂલ્ય શોધો"),
     (re.compile(r"ન\s*ું\s+મૂલ્\s+કોટલ\s*ું\s+છો\s*\?"), "નું મૂલ્ય કેટલું છે?"),
     (re.compile(r"કોટલ\s*ું\s+છો"), "કેટલું છે"),
     (re.compile(r"શાોધાો(?![\u0a80-\u0aff])"), "શોધો"),
     (re.compile(r"આાપાો(?![\u0a80-\u0aff])"), "આપો"),
+    (re.compile(r"મૂલ્([ોા])"), r"મૂલ્ય\1"),
+    (re.compile(r"વાક્([ોા])"), r"વાક્ય\1"),
+    (re.compile(r"શબ્([ોે])"), r"શબ્દ\1"),
+    (re.compile(r"પ્રશ્([ોા])"), r"પ્રશ્ન\1"),
     (re.compile(r"મૂલ્(?![\u0a80-\u0aff\u0aaf])"), "મૂલ્ય"),
     (re.compile(r"સુંખ્યાઆાો"), "સંખ્યાઓ"),
     (re.compile(r"પદાવનલ"), "પદાવલિ"),
@@ -203,12 +220,33 @@ _GU_LIGATURE_FIXES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"તાો(?![\u0a80-\u0aff])"), "તો"),
     (re.compile(r"જ્ાું(?![\u0a80-\u0aff])"), "જ્યાં"),
     (re.compile(r"આનો(?![\u0a80-\u0aff])"), "અને"),
+    (re.compile(r"(?<![\u0a80-\u0aff])(?:આેક|ઓોક)(?![\u0a80-\u0aff])"), "એક"),
+    (re.compile(r"(?<![\u0a80-\u0aff])(?:આને|એને|ઓિો)(?![\u0a80-\u0aff])"), "અને"),
     (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ક(?![\u0a80-\u0aff])"), "એક"),
     (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ને(?![\u0a80-\u0aff])"), "અને"),
     (re.compile(r"(?<![\u0a80-\u0aff])એ\s+ન(?![\u0a80-\u0aff])"), "અને"),
     (re.compile(r"(?<![\u0a80-\u0aff])છ\s*\.(?=\s|$)"), "છે."),
     (re.compile(r"(?<![\u0a80-\u0aff])છ\s*\?(?=\s|$)"), "છે?"),
     (re.compile(r"(?<![\u0a80-\u0aff])શ\s*ું\s+છ(?=\s*\?)"), "શું છે"),
+    (re.compile(r"ક્ષબિંદુ|ક્ષબિંદ|બબિંદુ|બબિંદ"), "બિંદુ"),
+    (re.compile(r"જિાબ"), "જવાબ"),
+    (re.compile(r"આપિા"), "આપવા"),
+    (re.compile(r"અથિા"), "અથવા"),
+    (re.compile(r"નિીં"), "નહીં"),
+    (re.compile(r"દદશા"), "દિશા"),
+    (re.compile(r"દદિસ"), "દિવસ"),
+    (re.compile(r"સોન્ટન્ટમીટર"), "સેન્ટિમીટર"),
+    (re.compile(r"સમીકિણ"), "સમીકરણ"),
+    (re.compile(r"ક્ષોત્રફળ|ક્ષોિફળ"), "ક્ષેત્રફળ"),
+    (re.compile(r"ઉત્સોધકોણ"), "ઉત્સેધકોણ"),
+    (re.compile(r"ચાેક્કસિકક|ચોક્કસિકક"), "ચોક્કસ તર્ક"),
+    (re.compile(r"તવકલ્પ"), "વિકલ્પ"),
+    (re.compile(r"ર્ર્ીને"), "વળીને"),
+    (re.compile(r"ર્ર્ળે|ર્ળે(?![\u0a80-\u0aff])"), "વળે"),
+    (re.compile(r"ર્ળાંક"), "વળાંક"),
+    (re.compile(r"એટકે"), "અટકે"),
+    (re.compile(r"પિશે"), "પડશે"),
+    (re.compile(r"જેઈએ"), "જોઈએ"),
 )
 
 
@@ -257,6 +295,7 @@ def repair_gujarati_pdf_text(
     txt = str(raw_text or "")
     if not txt:
         return txt
+    txt = re.sub(r"[\u200b\u200c\u200d\ufeff\ufffd]", "", txt)
     if unwrap_lines:
         txt = unwrap_pdf_linebreaks(txt)
     for _ in range(3):

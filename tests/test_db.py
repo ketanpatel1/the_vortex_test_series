@@ -4304,6 +4304,70 @@ def test_admin_edit_paper_timer_and_chapter_bulk_timers():
     assert "00:07:30" in guj_test
 
 
+def test_gujarati_pdf_normalization_and_cleaned_papers_dataset():
+    """Verify extended Gujarati PDF ligature/zero-width normalization and clean papers.json invariants."""
+    import json
+    import re
+    from pathlib import Path
+
+    sample = (
+        "ક્ષબિંદુ A\u200b થી પૂર્વ\u200c દદશા માં શુું જિાબ માું કયુાં ઊાંચું "
+        "ગાૈરવ અૌર 50 સોન્ટન્ટમીટર ક્ષોત્રફળ?\u200d"
+    )
+    fixed = db.repair_gujarati_pdf_text(sample, format_blocks=False)
+    for zw in ("\u200b", "\u200c", "\u200d", "\ufeff"):
+        assert zw not in fixed
+    assert "બિંદુ A થી પૂર્વ દિશા માં શું જવાબ માં કયું ઊંચું ગૌરવ ઔર 50 સેન્ટિમીટર ક્ષેત્રફળ?" == fixed
+
+    papers_file = Path(__file__).resolve().parent.parent / "data" / "papers.json"
+    dataset = json.loads(papers_file.read_text(encoding="utf-8"))
+    cce_qs = [
+        q
+        for p in dataset["papers"]
+        if (p.get("_series_key") or p.get("series")) == "cce"
+        for q in p.get("questions", [])
+    ]
+    chap_qs = [
+        q
+        for p in dataset["papers"]
+        if (p.get("_series_key") or p.get("series")) == "cce_chapter"
+        for q in p.get("questions", [])
+    ]
+    assert len(cce_qs) == 6000
+    assert len(chap_qs) == 5977
+
+    # No invisible zero-width artifacts or verified general typos outside spelling/grammar distractors
+    skip_markers = (
+        "જોડણી",
+        "શબ્દશુદ્ધિ",
+        "ભાષાશુદ્ધિ",
+        "લેખનશુદ્ધિ",
+        "spelt",
+        "spelling",
+        "misspelt",
+        "misspelled",
+        "સરનામાં",
+        "સરનામા",
+        "H. No.",
+        "House No",
+    )
+    banned_words = re.compile(
+        r"(?<![\u0a80-\u0aff])(?:અંગેજી|નીચેમાંથી|કેન્દ્રિય|રાખવામા|અઠવાડીયાના|પ્રતિક|હારોળમાં|લાગેશે|મઘ્યક|સમિક્ષા)(?![\u0a80-\u0aff])"
+        r"|\bbleeting\b"
+    )
+    for q in cce_qs + chap_qs:
+        stem = str(q.get("text") or "")
+        assert not re.search(r"[\u200b\u200c\u200d\ufeff\ufffd]", stem)
+        assert not banned_words.search(stem), f"Remaining typo in stem: {stem[:80]}"
+        skip_opts = any(m in stem for m in skip_markers)
+        for opt in q.get("options", []):
+            ot = str(opt.get("text") or "")
+            assert not re.search(r"[\u200b\u200c\u200d\ufeff\ufffd]", ot)
+            if not skip_opts:
+                assert not banned_words.search(ot), f"Remaining typo in option: {ot[:80]}"
+
+
+
 
 
 
