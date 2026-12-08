@@ -474,7 +474,7 @@ def format_questions_list_tables(questions: list[dict[str, Any]]) -> list[dict[s
     out: list[dict[str, Any]] = []
     for q in questions or []:
         q_copy = dict(q)
-        for fld in ("text", "text_en", "text_gu"):
+        for fld in ("text", "text_en", "text_gu", "solution", "solution_en", "solution_gu"):
             if q_copy.get(fld):
                 q_copy[fld] = format_question_tables(str(q_copy[fld]))
         out.append(q_copy)
@@ -490,6 +490,12 @@ def clean_cce_chapter_questions(questions: list[dict[str, Any]]) -> list[dict[st
         q_copy["text"] = format_question_tables(
             repair_gujarati_pdf_text(raw_stem, format_blocks=True, unwrap_lines=True)
         )
+        for sol_fld in ("solution", "solution_en", "solution_gu"):
+            if q.get(sol_fld):
+                raw_sol = strip_cce_exam_shift_tags(str(q.get(sol_fld) or ""))
+                q_copy[sol_fld] = format_question_tables(
+                    repair_gujarati_pdf_text(raw_sol, format_blocks=False)
+                )
         q_copy.pop("exam", None)
         cleaned_opts = []
         for opt in q.get("options") or []:

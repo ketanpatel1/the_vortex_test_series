@@ -805,8 +805,23 @@ def _normalize_question_times(
     return normalized
 
 
-def _enrich_attempt_result(attempt: dict | None) -> dict | None:
-    """Backfill current percentage, accuracy, and question-time metrics onto saved attempt results."""
+def _attach_question_solution(target: dict[str, Any], question: dict[str, Any]) -> None:
+    """Copy non-empty question solution text/images onto a post-submission review entry."""
+    for key in ("solution", "solution_en", "solution_gu"):
+        val = str(question.get(key) or "").strip()
+        if val:
+            target[key] = val
+        else:
+            target.pop(key, None)
+    sol_imgs = question.get("solution_images")
+    if isinstance(sol_imgs, list) and sol_imgs:
+        target["solution_images"] = list(sol_imgs)
+    else:
+        target.pop("solution_images", None)
+
+
+def _enrich_attempt_result(attempt: dict | None, paper: dict | None = None) -> dict | None:
+    """Backfill percentage, accuracy, question-time metrics, and live solutions onto saved attempts."""
     if not attempt or not isinstance(attempt.get("result"), dict):
         return attempt
     res = dict(attempt["result"])
@@ -824,6 +839,11 @@ def _enrich_attempt_result(attempt: dict | None) -> dict | None:
     res["percentage"] = pct
     res["accuracy"] = acc
 
+    q_by_num = (
+        {str(q.get("number")): q for q in (paper.get("questions") or []) if isinstance(q, dict)}
+        if isinstance(paper, dict)
+        else {}
+    )
     q_times = res.get("question_times")
     if not isinstance(q_times, dict) and isinstance(attempt.get("question_times"), dict) and attempt["question_times"]:
         q_times = attempt["question_times"]
@@ -833,17 +853,21 @@ def _enrich_attempt_result(attempt: dict | None) -> dict | None:
             res["total_time_seconds"] = sum(
                 max(0, int(v)) for v in q_times.values() if isinstance(v, (int, float))
             )
-        if isinstance(res.get("review"), list):
-            enriched_review = []
-            for item in res["review"]:
-                if isinstance(item, dict) and item.get("time_spent_seconds") is None:
-                    q_key = str(item.get("number"))
-                    item_copy = dict(item)
-                    item_copy["time_spent_seconds"] = max(0, int(q_times.get(q_key, 0) or 0))
-                    enriched_review.append(item_copy)
-                else:
-                    enriched_review.append(item)
-            res["review"] = enriched_review
+
+    if isinstance(res.get("review"), list):
+        enriched_review = []
+        for item in res["review"]:
+            if not isinstance(item, dict):
+                enriched_review.append(item)
+                continue
+            q_key = str(item.get("number"))
+            item_copy = dict(item)
+            if isinstance(q_times, dict) and item_copy.get("time_spent_seconds") is None:
+                item_copy["time_spent_seconds"] = max(0, int(q_times.get(q_key, 0) or 0))
+            if attempt.get("submitted") and q_key in q_by_num:
+                _attach_question_solution(item_copy, q_by_num[q_key])
+            enriched_review.append(item_copy)
+        res["review"] = enriched_review
 
     updated = dict(attempt)
     updated["result"] = res
@@ -906,6 +930,7 @@ def _evaluate_submission(
             "correct_options": valid_keys,
             "is_correct": is_correct,
         }
+        _attach_question_solution(review_item, q)
         if norm_times is not None:
             review_item["time_spent_seconds"] = norm_times.get(str(q_num), 0)
         review.append(review_item)
@@ -1816,7 +1841,8 @@ def test_page(paper_id: int):
     if g.current_user is not None:
         _finalize_pending_submission(g.current_user["id"])
     attempt = _enrich_attempt_result(
-        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None,
+        paper=paper,
     )
     has_submitted_attempt = bool(
         attempt and attempt.get("submitted") and attempt.get("result")
@@ -2048,7 +2074,8 @@ def paper_api(paper_id: int):
         ), 403
 
     attempt = _enrich_attempt_result(
-        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None
+        db.get_attempt(g.current_user["id"], paper_id) if g.current_user else None,
+        paper=paper,
     )
     return jsonify(_build_client_paper_payload(paper, attempt=attempt))
 
@@ -2205,7 +2232,7 @@ def submit_api(paper_id: int):
             }
         ), 403
 
-    existing = _enrich_attempt_result(db.get_attempt(g.current_user["id"], paper_id))
+    existing = _enrich_attempt_result(db.get_attempt(g.current_user["id"], paper_id), paper=paper)
     max_attempts = 2 if _is_user_pro(g.current_user) else 1
     if existing and existing["submitted"] and existing["result"]:
         if existing.get("attempt_count", 1) >= max_attempts:
@@ -2602,12 +2629,22 @@ def _parse_question_payload(
         correct_opt = 0
     if correct_opt not in (1, 2, 3, 4):
         return None, "Correct option must be 1, 2, 3, or 4."
+    has_solution = "solution" in payload
+    solution = str(payload.get("solution") or "").strip() if has_solution else None
+    has_solution_images = "solution_images" in payload
+    solution_images = (
+        _sanitize_image_paths(payload.get("solution_images"))
+        if has_solution_images
+        else None
+    )
     return {
         "section": section,
         "text": text,
         "stem_images": stem_images if has_stem_images_key else None,
         "options": options,
         "correct_option": correct_opt,
+        "solution": solution,
+        "solution_images": solution_images,
     }, None
 
 
@@ -2669,6 +2706,10 @@ def admin_add_question(paper_id: int):
         "correct_options": [parsed["correct_option"]],
         "stem_images": list(parsed["stem_images"] or []),
     }
+    if parsed["solution"]:
+        new_q["solution"] = parsed["solution"]
+    if parsed["solution_images"]:
+        new_q["solution_images"] = list(parsed["solution_images"])
     paper["questions"].append(new_q)
     paper["question_count"] = len(paper["questions"])
     if parsed["section"] not in paper["sections"]:
@@ -2710,6 +2751,16 @@ def admin_update_question(paper_id: int, q_num: int):
     question["options"] = clean_options
     question["correct_option"] = parsed["correct_option"]
     question["correct_options"] = [parsed["correct_option"]]
+    if parsed["solution"] is not None:
+        if parsed["solution"]:
+            question["solution"] = parsed["solution"]
+        else:
+            question.pop("solution", None)
+    if parsed["solution_images"] is not None:
+        if parsed["solution_images"]:
+            question["solution_images"] = list(parsed["solution_images"])
+        else:
+            question.pop("solution_images", None)
     if parsed["section"] not in paper["sections"]:
         paper["sections"].append(parsed["section"])
     _save_data(data, series=series_key)

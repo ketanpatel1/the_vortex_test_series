@@ -1359,7 +1359,7 @@ def test_completed_paper_skips_instructions_page_on_reopen():
     assert '<body class="test-page">' in fresh_html
     assert '<main class="instructions-layout" id="instructionsLayout">' in fresh_html
     assert '<main class="result-layout" id="resultLayout" hidden>' in fresh_html
-    assert 'test.js?v=7' in fresh_html
+    assert 'test.js?v=8' in fresh_html
     fresh_match = _re.search(r"window\.VORTEX_INITIAL_PAPER = (\{.*?\});", fresh_html)
     assert fresh_match is not None
     fresh_payload = _json.loads(fresh_match.group(1))
@@ -3545,7 +3545,7 @@ def test_admin_edit_questions_and_upload_images_from_papers_and_admin():
         assert 'id="qStemAddImgBtn"' in page_html
         assert 'data-opt-img-add="1"' in page_html
         assert 'data-opt-img-add="4"' in page_html
-        assert "question_editor.js?v=1" in page_html
+        assert "question_editor.js?v=2" in page_html
     assert 'id="addPaperQuestionBtn"' in adm.get("/papers").get_data(as_text=True)
 
     # Reject non-raster files safely
@@ -4365,6 +4365,134 @@ def test_gujarati_pdf_normalization_and_cleaned_papers_dataset():
             assert not re.search(r"[\u200b\u200c\u200d\ufeff\ufffd]", ot)
             if not skip_opts:
                 assert not banned_words.search(ot), f"Remaining typo in option: {ot[:80]}"
+
+
+def test_response_sheet_solutions_toggle_and_admin_solution_crud(tmp_path: Path):
+    """Verify per-question Solutions UI hooks, post-submit solution delivery, and Admin solution editing."""
+    root = Path(__file__).resolve().parent.parent
+    test_html = (root / "templates" / "test.html").read_text(encoding="utf-8")
+    test_js = (root / "public" / "static" / "js" / "test.js").read_text(encoding="utf-8")
+    modal_html = (root / "templates" / "_question_edit_modal.html").read_text(encoding="utf-8")
+    assert 'id="toggleAllSolutionsBtn"' in test_html
+    assert "review-solution-btn" in test_js
+    assert "review-solution-panel" in test_js
+    assert "buildSolutionPanel" in test_js
+    assert 'id="qSolutionInput"' in modal_html
+    assert 'id="qSolAddImgBtn"' in modal_html
+
+    dataset = {
+        "schema_version": 1,
+        "papers": [
+            {
+                "id": 910,
+                "series": "cce",
+                "title": "CCE Solution Check",
+                "date": "2026-10-01",
+                "time": "10:00 AM",
+                "duration_minutes": 10,
+                "question_count": 2,
+                "is_pro": False,
+                "sections": ["Maths"],
+                "bilingual": False,
+                "questions": [
+                    {
+                        "number": 1,
+                        "section": "Maths",
+                        "text": "What is 15 + 25?",
+                        "options": [
+                            {"id": 1, "text": "30"},
+                            {"id": 2, "text": "40"},
+                            {"id": 3, "text": "45"},
+                            {"id": 4, "text": "50"},
+                        ],
+                        "correct_option": 2,
+                        "correct_options": [2],
+                        "solution": "Add 15 and 25 to get 40.",
+                        "solution_images": ["images/p910_sol1.png"],
+                    },
+                    {
+                        "number": 2,
+                        "section": "Maths",
+                        "text": "What is 6 x 7?",
+                        "options": [
+                            {"id": 1, "text": "36"},
+                            {"id": 2, "text": "42"},
+                            {"id": 3, "text": "48"},
+                            {"id": 4, "text": "49"},
+                        ],
+                        "correct_option": 2,
+                        "correct_options": [2],
+                    },
+                ],
+            }
+        ],
+    }
+    db.save_series_dataset("cce", dataset)
+    vortex_app._clear_all_paper_caches()
+
+    student_client = vortex_app.app.test_client()
+    stu_user = db.create_user(
+        "Student One",
+        "solstudent@example.com",
+        "Password123",
+        phone="9111222333",
+    )
+    with student_client.session_transaction() as sess:
+        sess["user_id"] = stu_user["id"]
+        sess["role"] = "user"
+
+    # Before submit, solution details must NOT leak in paper payload
+    pre_resp = student_client.get("/api/paper/910")
+    assert pre_resp.status_code == 200
+    pre_q1 = pre_resp.get_json()["questions"][0]
+    assert "solution" not in pre_q1
+    assert "solution_images" not in pre_q1
+    assert "correct_option" not in pre_q1
+
+    # Submit attempt -> review includes Q1 solution & image
+    sub_resp = student_client.post(
+        "/api/submit/910",
+        json={"answers": {"1": 2, "2": 1}, "marked": [], "question_times": {"1": 12, "2": 8}},
+    )
+    assert sub_resp.status_code == 200
+    review_map = {r["number"]: r for r in sub_resp.get_json()["review"]}
+    assert review_map[1]["solution"] == "Add 15 and 25 to get 40."
+    assert review_map[1]["solution_images"] == ["images/p910_sol1.png"]
+    assert "solution" not in review_map[2]
+
+    # Admin updates Q2 with a solution; student revisiting /api/paper/910 gets live updated solution
+    admin_client = vortex_app.app.test_client()
+    adm_user = db.create_user(
+        "Admin Two",
+        "soladmin@example.com",
+        "Password123",
+        role="admin",
+        phone="9111222444",
+    )
+    with admin_client.session_transaction() as sess:
+        sess["user_id"] = adm_user["id"]
+        sess["role"] = "admin"
+
+    upd_resp = admin_client.put(
+        "/api/admin/papers/910/questions/2",
+        json={
+            "section": "Maths",
+            "text": "What is 6 x 7?",
+            "options": [{"text": "36"}, {"text": "42"}, {"text": "48"}, {"text": "49"}],
+            "correct_option": 2,
+            "solution": "6 multiplied by 7 equals 42.",
+            "solution_images": ["images/p910_sol2.png"],
+        },
+    )
+    assert upd_resp.status_code == 200
+    assert upd_resp.get_json()["question"]["solution"] == "6 multiplied by 7 equals 42."
+
+    post_resp = student_client.get("/api/paper/910")
+    assert post_resp.status_code == 200
+    post_review = {r["number"]: r for r in post_resp.get_json()["attempt"]["result"]["review"]}
+    assert post_review[2]["solution"] == "6 multiplied by 7 equals 42."
+    assert post_review[2]["solution_images"] == ["images/p910_sol2.png"]
+
 
 
 

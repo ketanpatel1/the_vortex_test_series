@@ -1171,6 +1171,27 @@
         window.VortexQuestionEditor.appendImageStrip(drawer, q.stem_images, `Question ${q.number}`, 220);
       }
       drawer.append(opts);
+      const solPreviewText = q.solution || q.solution_en || q.solution_gu || '';
+      if (solPreviewText || (q.solution_images && q.solution_images.length)) {
+        const solBox = document.createElement('div');
+        solBox.className = 'admin-solution-preview';
+        const solHead = document.createElement('strong');
+        solHead.textContent = '💡 Solution: ';
+        solBox.appendChild(solHead);
+        if (solPreviewText) {
+          const solSpan = document.createElement('div');
+          if (window.VortexQuestionRenderer) {
+            window.VortexQuestionRenderer.renderRichText(solSpan, solPreviewText);
+          } else {
+            solSpan.textContent = solPreviewText;
+          }
+          solBox.appendChild(solSpan);
+        }
+        if (q.solution_images && q.solution_images.length && window.VortexQuestionEditor) {
+          window.VortexQuestionEditor.appendImageStrip(solBox, q.solution_images, `Question ${q.number} Solution`, 180);
+        }
+        drawer.appendChild(solBox);
+      }
 
       const optsBtn = document.createElement('button');
       optsBtn.type = 'button';

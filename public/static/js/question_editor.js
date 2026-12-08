@@ -26,6 +26,7 @@
     let editingQuestionNumber = null;
     let stemImages = [];
     let optImages = [[], [], [], []];
+    let solutionImages = [];
     let uploadingCount = 0;
 
     const notify = (msg) => {
@@ -71,6 +72,10 @@
           renderAllPreviews();
         });
       }
+      renderImageChips(el('qSolImgsPreview'), solutionImages, (idx) => {
+        solutionImages.splice(idx, 1);
+        renderAllPreviews();
+      });
     }
 
     async function uploadFiles(files, targetList, triggerBtn, idleLabel) {
@@ -131,6 +136,9 @@
         ? q.correct_options[0]
         : (q?.correct_option || 1);
       el('qCorrectSelect').value = String(fallbackCorrect);
+      const solInput = el('qSolutionInput');
+      if (solInput) solInput.value = q ? (q.solution || q.solution_en || q.solution_gu || '') : '';
+      solutionImages = q && Array.isArray(q.solution_images) ? [...q.solution_images] : [];
       renderAllPreviews();
       modal.hidden = false;
     }
@@ -149,6 +157,18 @@
       });
       stemInput.addEventListener('change', () => {
         uploadFiles(stemInput.files, stemImages, stemBtn, '+ Add Image');
+      });
+    }
+
+    const solBtn = el('qSolAddImgBtn');
+    const solImgInput = el('qSolImgFileInput');
+    if (solBtn && solImgInput) {
+      solBtn.addEventListener('click', () => {
+        solImgInput.value = '';
+        solImgInput.click();
+      });
+      solImgInput.addEventListener('change', () => {
+        uploadFiles(solImgInput.files, solutionImages, solBtn, '+ Add Image');
       });
     }
 
@@ -195,6 +215,8 @@
           images: [...optImages[i]],
         })),
         correct_option: Number(el('qCorrectSelect').value),
+        solution: (el('qSolutionInput')?.value || '').trim(),
+        solution_images: [...solutionImages],
       };
 
       const saveBtn = el('qQuestionSaveBtn');

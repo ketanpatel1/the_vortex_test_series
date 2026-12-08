@@ -8,7 +8,7 @@
 {% set seo_title = display_title ~ ' · The Vortex Test Series' %}
 {% set seo_desc = 'Practice ' ~ display_title ~ ' online (' ~ paper.question_count ~ ' questions · ' ~ duration_label_en ~ ') with instant solutions and analytics on The Vortex.' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=19">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=22">
 </head>
 <body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
@@ -294,6 +294,7 @@
                 <button type="button" class="lang-btn" data-lang="gu">ગુજરાતી</button>
               </div>
             </div>
+            <button type="button" class="button button-outline review-solutions-toggle-all" id="toggleAllSolutionsBtn" aria-pressed="false">💡 Show All Solutions</button>
             <label class="review-filter-label">Show <select id="reviewFilter" class="section-filter"><option value="all">All questions</option><option value="wrong">Incorrect</option><option value="unanswered">Unanswered</option><option value="correct">Correct</option><option value="marked">Marked for review</option></select></label>
           </div>
         </div>
@@ -359,6 +360,6 @@
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=7"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=8"></script>
 </body>
 </html>

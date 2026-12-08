@@ -9,7 +9,7 @@
 {% set seo_title = 'Admin Panel · The Vortex' %}
 {% set seo_robots = 'noindex, nofollow' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=18">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=22">
 </head>
 
 <body class="home-page">
@@ -632,8 +632,8 @@
     window.VORTEX_SYNC_STATUS = {{ (sync_status or {}) | tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/question_editor.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/admin.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='js/question_editor.js') }}?v=2"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=6"></script>
 </body>
 
 </html>

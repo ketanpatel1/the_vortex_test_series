@@ -55,10 +55,20 @@
   let isBilingual = false;
   let currentLang = 'en';
   const langStorageKey = `the-vortex-lang-${paperId}`;
+  let expandedSolutions = new Set();
+  let showAllSolutions = false;
 
   function getQuestionText(q) {
     if (!isBilingual) return q.text || '';
     return currentLang === 'gu' ? (q.text_gu || q.text || '') : (q.text_en || q.text || '');
+  }
+
+  function getSolutionText(answer) {
+    if (!answer) return '';
+    if (!isBilingual) return answer.solution || '';
+    return currentLang === 'gu'
+      ? (answer.solution_gu || answer.solution || '')
+      : (answer.solution_en || answer.solution || '');
   }
 
   function renderRichQuestion(targetEl, rawText) {
@@ -575,6 +585,9 @@
     }
     stats.replaceChildren(...statCards);
     el('reviewFilter').value = 'all';
+    expandedSolutions.clear();
+    showAllSolutions = false;
+    syncAllSolutionsToggleUI();
     renderReviewPalette();
     renderReview();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -619,6 +632,128 @@
       frag.appendChild(button);
     });
     reviewPalette.replaceChildren(frag);
+  }
+
+  function isSolutionExpanded(qNum) {
+    return showAllSolutions || expandedSolutions.has(Number(qNum));
+  }
+
+  function syncAllSolutionsToggleUI() {
+    const toggleAllBtn = el('toggleAllSolutionsBtn');
+    if (!toggleAllBtn) return;
+    const panels = Array.from(document.querySelectorAll('#reviewList .review-solution-panel'));
+    const allOpen = showAllSolutions || (panels.length > 0 && panels.every(p => !p.hidden));
+    toggleAllBtn.textContent = allOpen ? 'Hide All Solutions ▴' : '💡 Show All Solutions';
+    toggleAllBtn.setAttribute('aria-pressed', allOpen ? 'true' : 'false');
+    toggleAllBtn.classList.toggle('is-active', allOpen);
+  }
+
+  function buildSolutionPanel(q, answer, validCorrectSet, status, spentLabel) {
+    const qNum = Number(q.number);
+    const isOpen = isSolutionExpanded(qNum);
+    const panel = document.createElement('div');
+    panel.className = 'review-solution-panel';
+    panel.dataset.solutionPanel = String(qNum);
+    panel.hidden = !isOpen;
+
+    const head = document.createElement('div');
+    head.className = 'review-solution-head';
+    const title = document.createElement('strong');
+    title.className = 'review-solution-title';
+    title.textContent = `💡 Solution · Q.${qNum}`;
+    const marksBadge = document.createElement('span');
+    marksBadge.className = `review-solution-marks ${status}`;
+    marksBadge.textContent = status === 'correct'
+      ? '+1 mark · Correct'
+      : status === 'incorrect'
+        ? '-0.25 mark · Incorrect'
+        : '0 marks · Not answered';
+    head.append(title, marksBadge);
+    panel.appendChild(head);
+
+    const answerBox = document.createElement('div');
+    answerBox.className = 'review-solution-answer-box';
+    const answerHeading = document.createElement('div');
+    answerHeading.className = 'review-solution-sublabel';
+    answerHeading.textContent = 'Correct Answer';
+    answerBox.appendChild(answerHeading);
+
+    const correctOptions = (q.options || []).filter(opt => validCorrectSet.has(Number(opt.id)));
+    if (correctOptions.length) {
+      correctOptions.forEach((opt) => {
+        const optRow = document.createElement('div');
+        optRow.className = 'review-solution-correct-item';
+        const optLabel = getOptionText(opt);
+        const optTxt = document.createElement('div');
+        optTxt.textContent = optLabel ? `Option ${opt.id}: ${optLabel}` : `Option ${opt.id}`;
+        optRow.appendChild(optTxt);
+        if (opt.images?.length) appendImages(optRow, opt.images);
+        answerBox.appendChild(optRow);
+      });
+    } else {
+      const noKey = document.createElement('div');
+      noKey.className = 'review-solution-muted';
+      noKey.textContent = 'Answer key is not available for this question.';
+      answerBox.appendChild(noKey);
+    }
+    panel.appendChild(answerBox);
+
+    const body = document.createElement('div');
+    body.className = 'review-solution-content';
+    const solText = getSolutionText(answer);
+    const solImages = Array.isArray(answer.solution_images) ? answer.solution_images : [];
+
+    if (solText || solImages.length) {
+      const expHeading = document.createElement('div');
+      expHeading.className = 'review-solution-sublabel';
+      expHeading.textContent = 'Explanation';
+      body.appendChild(expHeading);
+      if (solText) {
+        const expTextEl = document.createElement('div');
+        expTextEl.className = 'review-solution-text';
+        renderRichQuestion(expTextEl, solText);
+        body.appendChild(expTextEl);
+      }
+      if (solImages.length) {
+        const media = document.createElement('div');
+        media.className = 'question-media';
+        appendImages(media, solImages);
+        body.appendChild(media);
+      }
+    } else {
+      const summary = document.createElement('div');
+      summary.className = 'review-solution-summary';
+      const selectedOpt = (q.options || []).find(opt => Number(opt.id) === Number(answer.selected));
+      const selectedDesc = answer.selected === null
+        ? 'You did not attempt this question.'
+        : (selectedOpt && getOptionText(selectedOpt)
+          ? `You selected Option ${answer.selected}: ${getOptionText(selectedOpt)}.`
+          : `You selected Option ${answer.selected}.`);
+      const secText = q.section ? ` · Section: ${q.section}` : '';
+      summary.textContent = `${selectedDesc} Time spent: ${spentLabel}${secText}.`;
+      body.appendChild(summary);
+
+      if (isBilingual && q.text_en && q.text_gu && q.text_en !== q.text_gu) {
+        const altWrap = document.createElement('div');
+        altWrap.className = 'review-solution-alt-lang';
+        const altLabel = document.createElement('span');
+        altLabel.className = 'review-solution-sublabel';
+        altLabel.textContent = currentLang === 'gu' ? 'Question in English:' : 'પ્રશ્ન ગુજરાતીમાં:';
+        const altText = document.createElement('div');
+        altText.className = 'review-solution-alt-text';
+        renderRichQuestion(altText, currentLang === 'gu' ? q.text_en : q.text_gu);
+        altWrap.append(altLabel, altText);
+        body.appendChild(altWrap);
+      }
+
+      const note = document.createElement('p');
+      note.className = 'review-solution-muted';
+      note.textContent = 'Verified answer key shown above. Detailed step-by-step write-up has not been added for this question yet.';
+      body.appendChild(note);
+    }
+
+    panel.appendChild(body);
+    return panel;
   }
 
   function renderReview() {
@@ -720,10 +855,47 @@
       const correctDisplay = validCorrectSet.size
         ? Array.from(validCorrectSet).join(' or ')
         : 'Not available';
+      const footerRow = document.createElement('div');
+      footerRow.className = 'review-card-footer';
+
       const answerLine = document.createElement('p');
       answerLine.className = 'review-result-answer';
       answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${correctDisplay} · Time spent: ${spentLabel}`;
-      card.appendChild(answerLine);
+
+      const solOpen = isSolutionExpanded(q.number);
+      const solPanel = buildSolutionPanel(q, answer, validCorrectSet, status, spentLabel);
+
+      const solBtn = document.createElement('button');
+      solBtn.type = 'button';
+      solBtn.className = `review-solution-btn${solOpen ? ' is-open' : ''}`;
+      solBtn.dataset.solutionBtn = String(q.number);
+      solBtn.setAttribute('aria-expanded', solOpen ? 'true' : 'false');
+      solBtn.textContent = solOpen ? 'Hide Solution ▴' : '💡 Solution ▾';
+      solBtn.addEventListener('click', () => {
+        const qNum = Number(q.number);
+        const currentlyOpen = !solPanel.hidden;
+        if (currentlyOpen) {
+          if (showAllSolutions) {
+            showAllSolutions = false;
+            document.querySelectorAll('#reviewList .review-solution-panel').forEach((p) => {
+              const pn = Number(p.dataset.solutionPanel);
+              if (pn !== qNum && !p.hidden) expandedSolutions.add(pn);
+            });
+          }
+          expandedSolutions.delete(qNum);
+        } else {
+          expandedSolutions.add(qNum);
+        }
+        const nowOpen = !currentlyOpen;
+        solPanel.hidden = !nowOpen;
+        solBtn.classList.toggle('is-open', nowOpen);
+        solBtn.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+        solBtn.textContent = nowOpen ? 'Hide Solution ▴' : '💡 Solution ▾';
+        syncAllSolutionsToggleUI();
+      });
+
+      footerRow.append(answerLine, solBtn);
+      card.append(footerRow, solPanel);
       frag.appendChild(card);
     });
 
@@ -734,6 +906,7 @@
       frag.appendChild(empty);
     }
     list.replaceChildren(frag);
+    syncAllSolutionsToggleUI();
   }
 
   async function redirectToLoginForResult() {
@@ -913,6 +1086,27 @@
     el('reviewPaletteHideBtn').addEventListener('click', () => closePalette(resultLayout, 'reviewPaletteBackdrop'));
     el('reviewPaletteBackdrop').addEventListener('click', () => closePalette(resultLayout, 'reviewPaletteBackdrop'));
     el('reviewFilter').addEventListener('change', renderReview);
+    const toggleAllSolBtn = el('toggleAllSolutionsBtn');
+    if (toggleAllSolBtn) {
+      toggleAllSolBtn.addEventListener('click', () => {
+        const panels = Array.from(document.querySelectorAll('#reviewList .review-solution-panel'));
+        const currentlyAllOpen = showAllSolutions || (panels.length > 0 && panels.every(p => !p.hidden));
+        showAllSolutions = !currentlyAllOpen;
+        expandedSolutions.clear();
+        panels.forEach((panel) => {
+          const qNum = Number(panel.dataset.solutionPanel);
+          if (showAllSolutions) expandedSolutions.add(qNum);
+          panel.hidden = !showAllSolutions;
+          const btn = panel.parentElement?.querySelector(`.review-solution-btn[data-solution-btn="${qNum}"]`);
+          if (btn) {
+            btn.classList.toggle('is-open', showAllSolutions);
+            btn.setAttribute('aria-expanded', showAllSolutions ? 'true' : 'false');
+            btn.textContent = showAllSolutions ? 'Hide Solution ▴' : '💡 Solution ▾';
+          }
+        });
+        syncAllSolutionsToggleUI();
+      });
+    }
     document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
       btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
     });

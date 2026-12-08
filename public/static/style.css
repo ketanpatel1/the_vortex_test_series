@@ -3868,7 +3868,7 @@ body.result-mode .test-title-block small {
 }
 
 .admin-modal-wide {
-  width: min(620px, 100%)
+  width: min(840px, calc(100vw - 24px))
 }
 
 .admin-modal-form {
@@ -3879,7 +3879,7 @@ body.result-mode .test-title-block small {
 .admin-options-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px
+  gap: 8px 12px
 }
 
 @media(max-width:760px) {
@@ -5435,6 +5435,8 @@ body.result-mode .test-title-block small {
   .result-actions,
   .report-btn,
   .review-filter-label,
+  .review-solutions-toggle-all,
+  .review-solution-btn,
   .lang-switch-wrap,
   .toast,
   .report-modal,
@@ -6153,8 +6155,111 @@ body.result-mode .test-title-block small {
 }
 
 .report-modal-card.admin-modal-wide {
-  max-height: 90vh;
-  overflow-y: auto
+  width: min(1040px, calc(100vw - 24px));
+  max-height: 94vh;
+  max-height: 94dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden
+}
+
+.admin-modal-wide .report-modal-head {
+  padding: 10px 18px;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0
+}
+
+.admin-modal-wide .admin-modal-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 0
+}
+
+.q-editor-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 18px
+}
+
+.q-editor-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr);
+  gap: 14px;
+  align-items: start
+}
+
+.q-editor-col-main {
+  display: grid;
+  gap: 6px;
+  align-content: start
+}
+
+.q-editor-col-opts .admin-options-grid {
+  grid-template-columns: 1fr;
+  gap: 6px
+}
+
+.q-editor-meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 10px;
+  align-items: end
+}
+
+.q-editor-meta-row .report-field-label {
+  margin: 0 0 3px
+}
+
+.admin-modal-wide .auth-input,
+.admin-modal-wide .section-filter {
+  padding: 6px 10px;
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box
+}
+
+.admin-modal-wide .report-textarea {
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  min-height: 0
+}
+
+.admin-modal-wide .report-modal-actions {
+  margin: 0;
+  padding: 9px 18px;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+  flex-shrink: 0
+}
+
+@media (max-width: 820px) {
+  .q-editor-two-col {
+    grid-template-columns: 1fr;
+    gap: 10px
+  }
+  .q-editor-col-opts .admin-options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px
+  }
+}
+
+@media (max-width: 600px) {
+  .q-editor-meta-row,
+  .q-editor-col-opts .admin-options-grid {
+    grid-template-columns: 1fr
+  }
+  .admin-modal-wide .report-modal-head,
+  .q-editor-scroll-body,
+  .admin-modal-wide .report-modal-actions {
+    padding-left: 14px;
+    padding-right: 14px
+  }
 }
 
 .q-editor-img-header {
@@ -6471,5 +6576,197 @@ body.result-mode .test-title-block small {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px
+  }
+}
+
+/* Response Sheet Solution Toggle & Drawer */
+.review-solutions-toggle-all {
+  padding: 7px 13px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  border-radius: 10px !important;
+  white-space: nowrap;
+  border-color: #cbd5e1 !important;
+  background: #fff !important;
+  color: #1e3a8a !important
+}
+
+.review-solutions-toggle-all:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important
+}
+
+.review-solutions-toggle-all.is-active {
+  background: #1e3a8a !important;
+  color: #fff !important;
+  border-color: #1e3a8a !important
+}
+
+.review-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px
+}
+
+.review-card-footer .review-result-answer {
+  margin-top: 0
+}
+
+.review-solution-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 9px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, color .16s ease;
+  white-space: nowrap
+}
+
+.review-solution-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd
+}
+
+.review-solution-btn.is-open {
+  background: #1e3a8a;
+  border-color: #1e3a8a;
+  color: #fff
+}
+
+.review-solution-panel {
+  margin-top: 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 11px;
+  background: #f8fbff;
+  overflow: hidden
+}
+
+.review-solution-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  background: #eef4ff;
+  border-bottom: 1px solid #dbeafe;
+  flex-wrap: wrap
+}
+
+.review-solution-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #1e3a8a
+}
+
+.review-solution-marks {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px
+}
+
+.review-solution-marks.correct {
+  background: #dcfce7;
+  color: #166534
+}
+
+.review-solution-marks.incorrect {
+  background: #fee2e2;
+  color: #991b1b
+}
+
+.review-solution-marks.unanswered {
+  background: #fef3c7;
+  color: #92400e
+}
+
+.review-solution-answer-box {
+  padding: 11px 14px;
+  background: #f0fdf4;
+  border-bottom: 1px solid #dcfce7
+}
+
+.review-solution-sublabel {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: #475467;
+  margin-bottom: 4px
+}
+
+.review-solution-answer-box .review-solution-sublabel {
+  color: #15803d
+}
+
+.review-solution-correct-item {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #14532d;
+  line-height: 1.55
+}
+
+.review-solution-content {
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px
+}
+
+.review-solution-text,
+.review-solution-alt-text {
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: #1e293b;
+  white-space: pre-wrap
+}
+
+.review-solution-summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+  line-height: 1.55
+}
+
+.review-solution-alt-lang {
+  padding: 9px 11px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px
+}
+
+.review-solution-muted {
+  font-size: 12px;
+  color: #64748b;
+  margin: 0
+}
+
+.admin-solution-preview {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: #f8fbff;
+  border: 1px solid #dbeafe;
+  border-radius: 9px;
+  font-size: 13px;
+  color: #1e293b
+}
+
+@media (max-width: 600px) {
+  .review-card-footer {
+    flex-direction: column;
+    align-items: flex-start
+  }
+  .review-solution-btn {
+    width: 100%;
+    justify-content: center
   }
 }
