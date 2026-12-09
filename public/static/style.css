@@ -859,6 +859,45 @@ h2 {
   color: #475569
 }
 
+.instructions-lang-box {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: #f8fbff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap
+}
+
+.instructions-lang-box[hidden] {
+  display: none
+}
+
+.instructions-lang-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px
+}
+
+.instructions-lang-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b
+}
+
+.instructions-lang-sub {
+  font-size: 12.5px;
+  color: #475569
+}
+
+.instructions-lang-toggle .lang-btn {
+  padding: 7px 14px;
+  font-size: 13px
+}
+
 .instructions-consent {
   margin-top: 24px;
   padding-top: 20px;

@@ -87,8 +87,10 @@
   }
 
   function syncLanguageUI() {
+    const iWrap = el('instructionsLangWrap');
     const qWrap = el('questionLangWrap');
     const rWrap = el('reviewLangWrap');
+    if (iWrap) iWrap.hidden = !isBilingual;
     if (qWrap) qWrap.hidden = !isBilingual;
     if (rWrap) rWrap.hidden = !isBilingual;
     document.querySelectorAll('.lang-btn[data-lang]').forEach((btn) => {
