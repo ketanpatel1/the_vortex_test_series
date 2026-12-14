@@ -808,40 +808,8 @@
       answerLine.className = 'review-result-answer';
       answerLine.textContent = `Your answer: ${answer.selected === null ? 'Not answered' : answer.selected} · Correct answer: ${correctDisplay} · Time spent: ${spentLabel}`;
 
-      const solOpen = isSolutionExpanded(q.number);
-      const solPanel = buildSolutionPanel(q, answer, validCorrectSet, status, spentLabel);
-
-      const solBtn = document.createElement('button');
-      solBtn.type = 'button';
-      solBtn.className = `review-solution-btn${solOpen ? ' is-open' : ''}`;
-      solBtn.dataset.solutionBtn = String(q.number);
-      solBtn.setAttribute('aria-expanded', solOpen ? 'true' : 'false');
-      solBtn.textContent = solOpen ? 'Hide Solution ▴' : '💡 Solution ▾';
-      solBtn.addEventListener('click', () => {
-        const qNum = Number(q.number);
-        const currentlyOpen = !solPanel.hidden;
-        if (currentlyOpen) {
-          if (showAllSolutions) {
-            showAllSolutions = false;
-            document.querySelectorAll('#reviewList .review-solution-panel').forEach((p) => {
-              const pn = Number(p.dataset.solutionPanel);
-              if (pn !== qNum && !p.hidden) expandedSolutions.add(pn);
-            });
-          }
-          expandedSolutions.delete(qNum);
-        } else {
-          expandedSolutions.add(qNum);
-        }
-        const nowOpen = !currentlyOpen;
-        solPanel.hidden = !nowOpen;
-        solBtn.classList.toggle('is-open', nowOpen);
-        solBtn.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
-        solBtn.textContent = nowOpen ? 'Hide Solution ▴' : '💡 Solution ▾';
-        syncAllSolutionsToggleUI();
-      });
-
-      footerRow.append(answerLine, solBtn);
-      card.append(footerRow, solPanel);
+      footerRow.append(answerLine);
+      card.append(footerRow);
       frag.appendChild(card);
     });
 
