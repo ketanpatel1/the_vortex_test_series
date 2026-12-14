@@ -699,62 +699,6 @@
       answerBox.appendChild(noKey);
     }
     panel.appendChild(answerBox);
-
-    const body = document.createElement('div');
-    body.className = 'review-solution-content';
-    const solText = getSolutionText(answer);
-    const solImages = Array.isArray(answer.solution_images) ? answer.solution_images : [];
-
-    if (solText || solImages.length) {
-      const expHeading = document.createElement('div');
-      expHeading.className = 'review-solution-sublabel';
-      expHeading.textContent = 'Explanation';
-      body.appendChild(expHeading);
-      if (solText) {
-        const expTextEl = document.createElement('div');
-        expTextEl.className = 'review-solution-text';
-        renderRichQuestion(expTextEl, solText);
-        body.appendChild(expTextEl);
-      }
-      if (solImages.length) {
-        const media = document.createElement('div');
-        media.className = 'question-media';
-        appendImages(media, solImages);
-        body.appendChild(media);
-      }
-    } else {
-      const summary = document.createElement('div');
-      summary.className = 'review-solution-summary';
-      const selectedOpt = (q.options || []).find(opt => Number(opt.id) === Number(answer.selected));
-      const selectedDesc = answer.selected === null
-        ? 'You did not attempt this question.'
-        : (selectedOpt && getOptionText(selectedOpt)
-          ? `You selected Option ${answer.selected}: ${getOptionText(selectedOpt)}.`
-          : `You selected Option ${answer.selected}.`);
-      const secText = q.section ? ` · Section: ${q.section}` : '';
-      summary.textContent = `${selectedDesc} Time spent: ${spentLabel}${secText}.`;
-      body.appendChild(summary);
-
-      if (isBilingual && q.text_en && q.text_gu && q.text_en !== q.text_gu) {
-        const altWrap = document.createElement('div');
-        altWrap.className = 'review-solution-alt-lang';
-        const altLabel = document.createElement('span');
-        altLabel.className = 'review-solution-sublabel';
-        altLabel.textContent = currentLang === 'gu' ? 'Question in English:' : 'પ્રશ્ન ગુજરાતીમાં:';
-        const altText = document.createElement('div');
-        altText.className = 'review-solution-alt-text';
-        renderRichQuestion(altText, currentLang === 'gu' ? q.text_en : q.text_gu);
-        altWrap.append(altLabel, altText);
-        body.appendChild(altWrap);
-      }
-
-      const note = document.createElement('p');
-      note.className = 'review-solution-muted';
-      note.textContent = 'Verified answer key shown above. Detailed step-by-step write-up has not been added for this question yet.';
-      body.appendChild(note);
-    }
-
-    panel.appendChild(body);
     return panel;
   }
 

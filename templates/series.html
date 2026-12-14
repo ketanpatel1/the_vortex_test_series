@@ -64,14 +64,14 @@
       <div class="papers-grid" id="papersGrid">
         {% for paper in papers %}
         <a
-          class="paper-box{% if series_key == 'cce_chapter' %} paper-box--chapter{% endif %}"
+          class="paper-box{% if series_key in ('cce_chapter', 'civil', 'gpsc_civil') %} paper-box--chapter{% endif %}"
           href="{{ url_for('test_page', paper_id=paper.id) }}"
           data-paper-id="{{ paper.id }}"
           data-locked="{{ '1' if (paper.is_pro_paper and not is_pro_user) else '0' }}"
-          data-search="{{ (paper.title|lower ~ (' ' ~ paper.title_gu|lower if paper.title_gu else '') ~ ' chapter ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) if series_key == 'cce_chapter' else ('paper ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) }}"
+          data-search="{{ (paper.title|lower ~ (' ' ~ paper.title_gu|lower if paper.title_gu else '') ~ ' chapter ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) if series_key in ('cce_chapter', 'civil', 'gpsc_civil') else ('paper ' ~ paper.display_num ~ ' ' ~ ('%02d'|format(paper.display_num))) }}"
           style="--box-bg: {{ paper.bg_color }}; --box-ink: {{ paper.text_color }};"
         >
-          <span class="paper-box-title"{% if series_key == 'cce_chapter' and paper.title_gu %} data-title-gu="{{ paper.title_gu }}"{% endif %}>{{ paper.title if series_key == 'cce_chapter' else ('Paper ' ~ paper.display_num) }}</span>
+          <span class="paper-box-title"{% if series_key == 'cce_chapter' and paper.title_gu %} data-title-gu="{{ paper.title_gu }}"{% endif %}>{{ paper.title if series_key in ('cce_chapter', 'civil', 'gpsc_civil') else ('Paper ' ~ paper.display_num) }}</span>
           {% if series_key == 'cce_chapter' %}
           <span class="paper-box-sub" data-q-count="{{ paper.question_count }}" data-dur-gu="{{ paper.duration_display_gu|default('') }}">{{ paper.question_count }} Questions · {{ paper.duration_display }}</span>
           {% elif series_key in ('civil', 'gpsc', 'gpsc_civil') %}
