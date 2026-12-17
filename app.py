@@ -3600,6 +3600,18 @@ def razorpay_verify_payment():
     )
 
 
+@app.get("/sw.js")
+def service_worker():
+    """Serve the offline/slow-network test cache Service Worker at root scope."""
+    sw_path = Path(app.static_folder) / "sw.js"
+    if not sw_path.exists():
+        abort(404)
+    resp = Response(sw_path.read_text(encoding="utf-8"), mimetype="application/javascript; charset=utf-8")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
 @app.get("/static/images/<path:filename>")
 def serve_binary_image(filename: str):
     """Serve question/option binary images stored in MongoDB."""

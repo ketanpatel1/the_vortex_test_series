@@ -50,6 +50,7 @@
   let resultData = null;
   let timerInterval = null;
   let submitting = false;
+  let pendingSubmit = false;
   let toastTimeout = null;
   let reportingQuestionNumber = null;
   let isBilingual = false;
@@ -213,6 +214,7 @@
       localStorage.setItem(storageKey, JSON.stringify({
         started,
         paused,
+        pendingSubmit,
         remainingSeconds: remSec,
         answers,
         marked,
@@ -597,6 +599,7 @@
     syncAllSolutionsToggleUI();
     renderReviewPalette();
     renderReview();
+    clearPaperOfflineCache();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -864,9 +867,11 @@
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       submitting = false;
+      pendingSubmit = true;
+      saveState();
       el('submitBtn').disabled = false;
       if (!silent) {
-        showToast('No internet connection. Your progress is saved locally — reconnect and click Submit again.');
+        showToast('No internet connection. Your answers are saved locally — will auto-submit when back online, or click Submit again.');
         if (!testLayout.hidden && !paused && deadline > 0) {
           updateTimer();
           timerInterval = setInterval(updateTimer, 1000);
@@ -875,18 +880,23 @@
       return;
     }
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
     try {
       const response = await fetch(`/api/submit/${paperId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ answers, marked, question_times: questionTimes }),
+        signal: controller ? controller.signal : undefined,
       });
+      if (timeoutId) clearTimeout(timeoutId);
       if (response.status === 401) {
         await redirectToLoginForResult();
         return;
       }
       if (!response.ok) throw new Error('Unable to submit the paper.');
       const data = await response.json();
+      pendingSubmit = false;
       if (silent) {
         resultData = data;
         saveState();
@@ -894,12 +904,18 @@
         renderResults(data);
       }
     } catch (error) {
+      if (timeoutId) clearTimeout(timeoutId);
       submitting = false;
+      pendingSubmit = true;
+      saveState();
       el('submitBtn').disabled = false;
       if (!silent) {
-        showToast(error.message || 'Submission failed. Please try again.');
+        const msg = (error && error.name === 'AbortError')
+          ? 'Network is too slow. Your answers are saved locally — will auto-submit when stable, or click Submit again.'
+          : (error.message || 'Submission failed. Your answers are saved locally — please try again.');
+        showToast(msg);
         if (bootCard && !bootCard.hidden) {
-          if (bootMsg) bootMsg.textContent = error.message || 'Could not load your answer sheet. Please try again.';
+          if (bootMsg) bootMsg.textContent = msg;
           if (bootActions) bootActions.hidden = false;
           return;
         }
@@ -1083,6 +1099,11 @@
           saveState();
           showToast('Internet disconnected. Your answers & timer are saved locally.');
         } else {
+          if (pendingSubmit && !submitting) {
+            showToast('Back online — submitting your saved answers…');
+            submitTest(true, false);
+            return;
+          }
           if (paused) persistPauseToServer();
           showToast('Back online — your test progress is synced.');
         }
@@ -1128,6 +1149,50 @@
     });
   }
 
+  function collectPaperImageUrls() {
+    const urls = new Set();
+    questions.forEach((q) => {
+      (q.stem_images || []).forEach((p) => { if (p) urls.add(`/static/${p}`); });
+      (q.options || []).forEach((opt) => {
+        (opt.images || []).forEach((p) => { if (p) urls.add(`/static/${p}`); });
+      });
+    });
+    return Array.from(urls);
+  }
+
+  function precachePaperForOffline() {
+    const imgUrls = collectPaperImageUrls();
+    const allUrls = [window.location.pathname, ...imgUrls];
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((reg) => {
+        const sw = reg.active || reg.waiting || reg.installing;
+        if (sw) {
+          sw.postMessage({ type: 'PRECACHE_PAPER', urls: allUrls });
+        }
+        navigator.serviceWorker.ready.then((readyReg) => {
+          if (readyReg.active) {
+            readyReg.active.postMessage({ type: 'PRECACHE_PAPER', urls: allUrls });
+          }
+        }).catch(() => {});
+      }).catch(() => {});
+    }
+    // Also warm browser image cache immediately in background
+    imgUrls.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+  }
+
+  function clearPaperOfflineCache() {
+    const imgUrls = collectPaperImageUrls();
+    if (!imgUrls.length || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.ready.then((reg) => {
+      if (reg.active) {
+        reg.active.postMessage({ type: 'CLEAR_PAPER_CACHE', urls: imgUrls });
+      }
+    }).catch(() => {});
+  }
+
   async function init() {
     try {
       if (window.VORTEX_INITIAL_PAPER && Number(window.VORTEX_INITIAL_PAPER.id) === paperId) {
@@ -1139,6 +1204,7 @@
       }
       questions = paper.questions || [];
       if (!questions.length) throw new Error('This paper has no questions.');
+      precachePaperForOffline();
       isBilingual = Boolean(paper.bilingual || questions.some(q => q.text_en && q.text_gu));
       try {
         const savedLang = localStorage.getItem(langStorageKey);
@@ -1190,6 +1256,7 @@
         deadline = Number(saved.deadline || 0);
         started = Boolean(saved.started || (serverAttempt && serverAttempt.started));
         paused = Boolean(saved.paused && (!serverAttempt || !serverAttempt.started || serverAttempt.paused));
+        pendingSubmit = Boolean(saved.pendingSubmit);
         remainingSecondsPaused = paused
           ? Math.max(1, Number(saved.remainingSeconds || getPaperDurationSeconds()))
           : 0;
