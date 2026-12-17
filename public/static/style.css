@@ -859,6 +859,21 @@ h2 {
   color: #475569
 }
 
+.offline-notice-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
+  line-height: 1.45
+}
+
+.offline-notice-banner[hidden] {
+  display: none
+}
+
 .instructions-lang-box {
   margin-top: 20px;
   padding: 14px 16px;

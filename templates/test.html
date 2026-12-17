@@ -8,7 +8,7 @@
 {% set seo_title = display_title ~ ' · The Vortex Test Series' %}
 {% set seo_desc = 'Practice ' ~ display_title ~ ' online (' ~ paper.question_count ~ ' questions · ' ~ duration_label_en ~ ') with instant solutions and analytics on The Vortex.' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=23">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=24">
 </head>
 <body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
@@ -118,8 +118,8 @@
           <span class="inst-gu"><strong>Pause અને Resume સુવિધા:</strong> લાંબા ટેસ્ટમાં બ્રેક લેવા માટે Question Palette ની બાજુના <strong>Pause (⏸)</strong> બટનથી ટાઈમર અટકાવી શકો છો અને પછીથી ફરી શરૂ કરી શકો છો.</span>
         </li>
         <li>
-          <span class="inst-en">If you exit, refresh, or navigate away <strong>without pausing</strong>, the test will be automatically submitted and on your next visit you will only view the answers.</span>
-          <span class="inst-gu">જો તમે ટેસ્ટને <strong>Pause કર્યા વગર</strong> બહાર નીકળશો કે પેજ રિફ્રેશ કરશો, તો ટેસ્ટ આપોઆપ સબમિટ થઈ જશે અને આગલી વખતે ફક્ત જવાબો જ જોઈ શકશો.</span>
+          <span class="inst-en">Your progress is automatically saved on every action. If you refresh, lose internet connection, or exit midway, your test will <strong>not</strong> be submitted — you can continue from where you stopped.</span>
+          <span class="inst-gu">તમારી પ્રગતિ દરેક ક્રિયા સાથે આપોઆપ સાચવવામાં આવે છે. જો તમે પેજ રિફ્રેશ કરશો, ઇન્ટરનેટ કનેક્શન તૂટી જશે કે અધવચ્ચેથી બહાર નીકળશો, તો ટેસ્ટ સબમિટ <strong>નહીં</strong> થાય — તમે જ્યાંથી અટક્યા હતા ત્યાંથી જ ફરી ચાલુ કરી શકશો.</span>
         </li>
       </ul>
 
@@ -151,6 +151,9 @@
 
   <main class="test-layout" id="testLayout" hidden>
     <section class="test-main">
+      <div class="offline-notice-banner" id="offlineNoticeBanner" role="status" aria-live="polite" hidden>
+        <strong>⚠ Internet disconnected</strong> — your answers and timer are saved locally. You can keep answering or resume after reconnecting.
+      </div>
       <div class="test-summary-bar">
         <div><span class="summary-label">QUESTION</span><strong id="questionCounter">1 / {{ paper.question_count }}</strong></div>
         <div><span class="summary-label">SECTION</span><strong id="sectionName">English</strong></div>
@@ -370,6 +373,6 @@
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=9"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=10"></script>
 </body>
 </html>

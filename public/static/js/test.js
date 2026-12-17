@@ -204,11 +204,16 @@
 
   function saveState() {
     flushActiveQuestionTime();
+    const remSec = paused
+      ? Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()))
+      : (deadline > 0
+        ? Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
+        : getPaperDurationSeconds());
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         started,
         paused,
-        remainingSeconds: paused ? remainingSecondsPaused : 0,
+        remainingSeconds: remSec,
         answers,
         marked,
         questionTimes,
@@ -857,6 +862,19 @@
       return;
     }
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      submitting = false;
+      el('submitBtn').disabled = false;
+      if (!silent) {
+        showToast('No internet connection. Your progress is saved locally — reconnect and click Submit again.');
+        if (!testLayout.hidden && !paused && deadline > 0) {
+          updateTimer();
+          timerInterval = setInterval(updateTimer, 1000);
+        }
+      }
+      return;
+    }
+
     try {
       const response = await fetch(`/api/submit/${paperId}`, {
         method: 'POST',
@@ -954,13 +972,12 @@
     headerBackLink.addEventListener('click', async (event) => {
       if (started && !resultData) {
         event.preventDefault();
-        if (paused) {
+        if (!paused) {
+          pauseTest();
+        } else {
           saveState();
-          await persistPauseToServer();
-          window.location.href = headerBackLink.href;
-          return;
         }
-        await submitTest(true, true);
+        await persistPauseToServer();
         window.location.href = headerBackLink.href;
       }
     });
@@ -1055,37 +1072,56 @@
       }
     });
 
-    // If the user leaves, closes, or refreshes after starting:
-    // keep paused progress intact when paused; otherwise save & auto-submit.
+    function syncOnlineStatus(fromEvent = false) {
+      const offlineBanner = el('offlineNoticeBanner');
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (offlineBanner) {
+        offlineBanner.hidden = !isOffline;
+      }
+      if (fromEvent && started && !resultData) {
+        if (isOffline) {
+          saveState();
+          showToast('Internet disconnected. Your answers & timer are saved locally.');
+        } else {
+          if (paused) persistPauseToServer();
+          showToast('Back online — your test progress is synced.');
+        }
+      }
+    }
+
+    window.addEventListener('offline', () => syncOnlineStatus(true));
+    window.addEventListener('online', () => syncOnlineStatus(true));
+    syncOnlineStatus(false);
+
+    // If the user leaves, closes, refreshes, or loses connection after starting:
+    // never auto-submit; save progress as paused so they can continue where they stopped.
     window.addEventListener('pagehide', () => {
       if (started && !resultData && !submitting) {
         flushActiveQuestionTime(true);
+        const rem = paused
+          ? Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds()))
+          : (deadline > 0
+            ? Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
+            : Math.max(1, Number(getPaperDurationSeconds())));
+        paused = true;
+        remainingSecondsPaused = rem;
+        deadline = 0;
         saveState();
-        if (paused) {
-          if (isLoggedIn && navigator.sendBeacon) {
-            navigator.sendBeacon(
-              `/api/attempt/pause/${paperId}`,
-              new Blob(
-                [
-                  JSON.stringify({
-                    answers,
-                    marked,
-                    question_times: questionTimes,
-                    remaining_seconds: Math.max(1, Number(remainingSecondsPaused || getPaperDurationSeconds())),
-                    current_index: currentIndex,
-                  }),
-                ],
-                { type: 'application/json' },
-              ),
-            );
-          }
-          return;
-        }
-        if (navigator.sendBeacon) {
-          const endpoint = isLoggedIn ? `/api/submit/${paperId}` : `/api/pending-submit/${paperId}`;
+        if (isLoggedIn && navigator.sendBeacon) {
           navigator.sendBeacon(
-            endpoint,
-            new Blob([JSON.stringify({ answers, marked, question_times: questionTimes })], { type: 'application/json' }),
+            `/api/attempt/pause/${paperId}`,
+            new Blob(
+              [
+                JSON.stringify({
+                  answers,
+                  marked,
+                  question_times: questionTimes,
+                  remaining_seconds: rem,
+                  current_index: currentIndex,
+                }),
+              ],
+              { type: 'application/json' },
+            ),
           );
         }
       }
@@ -1198,8 +1234,18 @@
         return;
       }
 
-      // Restore paused test directly into Paused screen (frozen timer until user clicks Play).
-      if (started && paused) {
+      // If started previously (e.g., refreshed, disconnected, or paused),
+      // never auto-submit; restore into Resume screen so user can continue where they stopped.
+      if (started) {
+        if (!paused) {
+          const rem = deadline > 0
+            ? Math.max(1, Math.ceil((deadline - Date.now()) / 1000))
+            : Math.max(1, Number((saved && saved.remainingSeconds) || getPaperDurationSeconds()));
+          paused = true;
+          remainingSecondsPaused = rem;
+          deadline = 0;
+          saveState();
+        }
         document.body.classList.remove('result-mode', 'instructions-mode');
         if (bootCard) bootCard.hidden = true;
         instructionsLayout.hidden = true;
@@ -1208,12 +1254,6 @@
         timerBox.hidden = false;
         renderQuestion();
         syncPauseUI();
-        return;
-      }
-
-      // If started previously and exited/reloaded without pausing, auto-submit immediately.
-      if (started) {
-        await submitTest(true, false);
         return;
       }
 
