@@ -8,7 +8,7 @@
 {% set seo_title = display_title ~ ' · The Vortex Test Series' %}
 {% set seo_desc = 'Practice ' ~ display_title ~ ' online (' ~ paper.question_count ~ ' questions · ' ~ duration_label_en ~ ') with instant solutions and analytics on The Vortex.' %}
 {% include '_seo_head.html' %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=24">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=25">
 </head>
 <body class="test-page{% if has_submitted_attempt %} result-mode{% endif %}">
   <header class="test-header">
@@ -243,10 +243,10 @@
           <button type="button" class="palette-collapse-btn" id="paletteHideBtn" title="Hide question palette" aria-label="Hide question palette">&gt;</button>
         </div>
         <div class="legend-grid">
-          <span><i class="legend-dot dot-answered"></i> Answered</span>
-          <span><i class="legend-dot dot-review"></i> Review</span>
+          <span><i class="legend-dot dot-answered"></i> Answered <strong id="legendAnsweredCount">0</strong></span>
+          <span><i class="legend-dot dot-review"></i> Review <strong id="legendReviewCount">0</strong></span>
           <span><i class="legend-dot dot-current"></i> Current</span>
-          <span><i class="legend-dot dot-empty"></i> Not answered</span>
+          <span><i class="legend-dot dot-empty"></i> Not answered <strong id="legendUnansweredCount">0</strong></span>
         </div>
         <label class="filter-label" for="sectionFilter">Show question numbers</label>
         <select id="sectionFilter" class="section-filter"><option value="all">All sections</option></select>
@@ -324,14 +324,15 @@
             <button type="button" class="palette-collapse-btn" id="reviewPaletteHideBtn" title="Hide question palette" aria-label="Hide question palette">&gt;</button>
           </div>
           <div class="legend-grid">
-            <span><i class="legend-dot dot-answered"></i> Correct</span>
-            <span><i class="legend-dot dot-incorrect"></i> Incorrect</span>
-            <span><i class="legend-dot dot-review"></i> Marked</span>
-            <span><i class="legend-dot dot-empty"></i> Not answered</span>
+            <span><i class="legend-dot dot-answered"></i> Correct <strong id="reviewLegendCorrect">0</strong></span>
+            <span><i class="legend-dot dot-incorrect"></i> Incorrect <strong id="reviewLegendIncorrect">0</strong></span>
+            <span><i class="legend-dot dot-review"></i> Marked <strong id="reviewLegendMarked">0</strong></span>
+            <span><i class="legend-dot dot-empty"></i> Not answered <strong id="reviewLegendUnanswered">0</strong></span>
           </div>
           <label class="filter-label" for="reviewSectionFilter">Show question numbers</label>
           <select id="reviewSectionFilter" class="section-filter"><option value="all">All sections</option></select>
           <div class="question-palette" id="reviewPalette" aria-label="Review question navigation"></div>
+          <div class="review-section-summary" id="reviewSectionSummary" hidden></div>
         </div>
       </aside>
     </div>
@@ -373,6 +374,6 @@
     window.VORTEX_INITIAL_PAPER = {{ paper_payload|tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/question_table.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='js/test.js') }}?v=11"></script>
+  <script src="{{ url_for('static', filename='js/test.js') }}?v=12"></script>
 </body>
 </html>

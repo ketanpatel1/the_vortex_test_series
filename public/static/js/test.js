@@ -266,6 +266,13 @@
     });
     palette.replaceChildren(frag);
 
+    const listAnswered = list.filter(q => Boolean(answers[q.number])).length;
+    const listReview = list.filter(q => isMarked(q.number)).length;
+    const listUnanswered = list.length - listAnswered;
+    if (el('legendAnsweredCount')) el('legendAnsweredCount').textContent = String(listAnswered);
+    if (el('legendReviewCount')) el('legendReviewCount').textContent = String(listReview);
+    if (el('legendUnansweredCount')) el('legendUnansweredCount').textContent = String(listUnanswered);
+
     const count = Object.keys(answers).filter(key => answers[key]).length;
     const total = questions.length;
     el('answeredCount').textContent = `${count} / ${total}`;
@@ -627,9 +634,18 @@
     const list = questions.filter(q => sectionFilter === 'all' || q.section === sectionFilter);
     const frag = document.createDocumentFragment();
 
+    let corrCnt = 0;
+    let incorrCnt = 0;
+    let markedCnt = 0;
+    let unansCnt = 0;
+
     list.forEach((q) => {
       const answer = resultByNumber.get(Number(q.number));
       const status = !answer || answer.selected === null ? 'unanswered' : (answer.is_correct ? 'correct' : 'incorrect');
+      if (status === 'correct') corrCnt++;
+      else if (status === 'incorrect') incorrCnt++;
+      else unansCnt++;
+      if (isMarked(q.number)) markedCnt++;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'palette-button';
@@ -642,6 +658,67 @@
       frag.appendChild(button);
     });
     reviewPalette.replaceChildren(frag);
+
+    if (el('reviewLegendCorrect')) el('reviewLegendCorrect').textContent = String(corrCnt);
+    if (el('reviewLegendIncorrect')) el('reviewLegendIncorrect').textContent = String(incorrCnt);
+    if (el('reviewLegendMarked')) el('reviewLegendMarked').textContent = String(markedCnt);
+    if (el('reviewLegendUnanswered')) el('reviewLegendUnanswered').textContent = String(unansCnt);
+
+    const summaryEl = el('reviewSectionSummary');
+    if (summaryEl) {
+      const bySection = new Map();
+      questions.forEach((q) => {
+        const sec = q.section || 'General';
+        if (!bySection.has(sec)) {
+          bySection.set(sec, { correct: 0, incorrect: 0, unanswered: 0, total: 0 });
+        }
+        const entry = bySection.get(sec);
+        entry.total++;
+        const ans = resultByNumber.get(Number(q.number));
+        if (!ans || ans.selected === null) entry.unanswered++;
+        else if (ans.is_correct) entry.correct++;
+        else entry.incorrect++;
+      });
+
+      const sFrag = document.createDocumentFragment();
+      const head = document.createElement('div');
+      head.className = 'review-section-summary-head';
+      head.textContent = 'Section-wise Score';
+      sFrag.appendChild(head);
+
+      bySection.forEach((counts, secName) => {
+        const row = document.createElement('div');
+        row.className = 'review-section-summary-row';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'review-section-summary-name';
+        nameEl.textContent = secName;
+
+        const numsEl = document.createElement('span');
+        numsEl.className = 'review-section-summary-nums';
+
+        const cBadge = document.createElement('span');
+        cBadge.className = 'sec-stat-pill is-correct';
+        cBadge.title = 'Correct';
+        cBadge.textContent = `✓ ${counts.correct}`;
+
+        const wBadge = document.createElement('span');
+        wBadge.className = 'sec-stat-pill is-incorrect';
+        wBadge.title = 'Incorrect';
+        wBadge.textContent = `✕ ${counts.incorrect}`;
+
+        const uBadge = document.createElement('span');
+        uBadge.className = 'sec-stat-pill is-unanswered';
+        uBadge.title = 'Not answered';
+        uBadge.textContent = `– ${counts.unanswered}`;
+
+        numsEl.append(cBadge, wBadge, uBadge);
+        row.append(nameEl, numsEl);
+        sFrag.appendChild(row);
+      });
+
+      summaryEl.replaceChildren(sFrag);
+      summaryEl.hidden = bySection.size === 0;
+    }
   }
 
   function isSolutionExpanded(qNum) {
